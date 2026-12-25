@@ -10,8 +10,8 @@ siempre, en una Mac: que se pinten, se muevan, se estiren, se minimicen, se agra
   isla · clasico   la ventana con ese estilo, con el ratón de verdad (guion_mac.py)
   retina           las dos a doble escala, como en la pantalla de una Mac de la persona (la de GitHub es de 1024×768 sin Retina)
   recorrido        el de capturas_web/guion_isla.py: del estilo de siempre a Isla, sus páginas, soltar un evento y volver
-  abrir            (solo código) si al abrir parpadea y cuánto se va en buscar una letra que no hay: como está y con los dos remedios
-                   (LANZAR, MAC_PARCHE=1); nada más informa
+  abrir            (solo código) si al abrir parpadea (Qt rehace la ventana al llegar la primera pieza QML), con el ancla de trailer_xv y sin ella
+                   (TRAILER_RHI=0). MEDIDO en macOS 26 (25-dic): sin ella, una vez en los dos estilos; con ella, ninguna
   primera          (solo compilado) abrirlo tal cual, como la primera vez que lo abre la persona, con cada estilo
 
 El programa compilado no trae las herramientas: se prueba una COPIA con el guion dentro (Contents/Frameworks/medir_fluidez.py, el gancho
@@ -48,32 +48,9 @@ def ver(w):                                          # desde que sale: el guion 
 
 
 QWidget.show = ver
-ruta = os.path.join(%(prog)r, "interfaz", "trailer_xv.py")
-sys.argv = [ruta]
-if os.environ.get("MAC_PARCHE") == "1":
-    # dos remedios a prueba, sin tocar el programa: que la ventana nazca ya compuesta por la tarjeta (el _ancla_rhi de Windows) y que cada
-    # pieza QML nazca con la letra de la ventana («Segoe UI», la de fábrica, no existe en la Mac y Qt recorre todas las que hay)
-    import types
-    from PySide6.QtQuickWidgets import QQuickWidget
-    pone = QQuickWidget.setSource
-
-    def con_letra(q, url):
-        if q.parentWidget() is not None:
-            q.setInitialProperties({"familia": q.parentWidget().font().family()})
-        pone(q, url)
-    QQuickWidget.setSource = con_letra
-    with open(ruta, encoding="utf-8") as f:
-        s = f.read()
-    si = 'if rutas.ES_WIN and os.environ.get("TRAILER_RHI") != "0":'
-    if s.count(si) != 1:
-        print("NOTA: ya no está la línea del ancla en trailer_xv.py", flush=True)
-    m = sys.modules["trailer_xv"] = types.ModuleType("trailer_xv")
-    m.__file__ = ruta
-    exec(compile(s.replace(si, "if True:"), ruta, "exec"), m.__dict__)
-    m.main()
-else:
-    import trailer_xv
-    trailer_xv.main()
+sys.argv = [os.path.join(%(prog)r, "interfaz", "trailer_xv.py")]
+import trailer_xv
+trailer_xv.main()
 """
 
 
@@ -140,7 +117,10 @@ class Prueba:
             with open(os.path.join(self.salida, nombre + "_salida.txt"), encoding="utf-8", errors="replace") as f:
                 lineas = ["%-6s recorrido: %s" % ("OK" if x[:4] == "BIEN" else "FALLA", x[6:].strip()) for x in f.read().splitlines() if x.startswith(("BIEN  ", "MAL   "))]
         for x in lineas:
-            self.di(*x.split(None, 1))
+            que, texto = x.split(None, 1)
+            if que == "FALLA" and texto.endswith("con sus plantillas") and orden[0] == sys.executable:
+                que, texto = "NOTA", texto + ": con el código no están (van cifradas en el repositorio); se ve con el compilado"
+            self.di(que, texto)
         if not lineas:
             self.di("FALLA", "%s: la ventana no llegó a mirarse (código %s): %s" % (nombre, cod, self.cola(nombre)))
         cierra = os.path.join(suya, "cierra.txt")
@@ -284,8 +264,8 @@ def main(args):
                 p.di("NOTA", "recorrido: sin ffmpeg no hay material de prueba")
         if "abrir" in solo and not app:
             for estilo in ("isla", "clasico"):
-                for parche in ("", "1"):
-                    p.correr(orden, "abre_%s%s" % (estilo, "_con_remedio" if parche else ""), MAC_PASO="abre", MAC_LENTO="1", TRAILER_ESTILO=estilo, MAC_PARCHE=parche)
+                for rhi in (None, "0"):
+                    p.correr(orden, "abre_%s%s" % (estilo, "_sin_ancla" if rhi else ""), MAC_PASO="abre", MAC_LENTO="1", TRAILER_ESTILO=estilo, TRAILER_RHI=rhi)
         if "primera" in solo and app:
             for estilo in ("isla", "clasico"):
                 p.primera(app, estilo)

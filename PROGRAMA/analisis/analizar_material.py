@@ -5169,6 +5169,16 @@ def _ver_con_ia(cache, lista, log):
         import vision_ia
     except Exception:
         return
+    # (25-dic, VISTO por un revisor: tras un evento «Otro», la boda siguiente se miraba con las preguntas de «Otro» si se soltaba antes de
+    # elegir el tipo, y al elegir «Boda» ya no se le preguntaba nada: 0 tomas con novios) lo mirado como «Otro» no dice nada de una
+    # fiesta: se mira otra vez, una sola. Lo mirado como fiesta no se toca
+    import otro
+    if not otro.activo():
+        pend = [cache[_clave(r)] for _t, r in lista if otro.es(((cache.get(_clave(r)) or {}).get("ia") or {}).get("tema"))]
+        # (solo si la IA puede contestar ahora: si no, la toma se quedaría también sin lo útil —piso, techo, «no sirve»—)
+        if pend and vision_ia.modo_vista() != "ligera" and vision_ia.modelo(log) and vision_ia.en_gpu():
+            for d in pend:
+                d["ia"] = {}
     _de_nuevo_con_la_grande(cache, lista, log, vision_ia)
     falta = [(t, r) for t, r in lista if _clave(r) in cache and not cache[_clave(r)].get("error")
              and (cache[_clave(r)].get("ia") or {}).get("v", 0) < vision_ia.VERSION]

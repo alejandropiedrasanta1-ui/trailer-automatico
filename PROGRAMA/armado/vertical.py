@@ -164,7 +164,9 @@ def _ia_lista():
             return
         try:
             import vision_ia
-            if vision_ia.modelo() and not vision_ia.en_gpu():
+            if not vision_ia.modelo():
+                _gasto["apagada"] = True          # no hay IA grande a quien preguntar
+            elif not vision_ia.en_gpu():
                 _gasto["apagada"] = True          # en el procesador: 5-10 veces mas lenta; con las caras alcanza
                 if _gasto.get("log"):
                     _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (%s): se encuadra con las caras." %
@@ -330,6 +332,8 @@ def sabida(item, ini, dur, firma=None, tipo=None):
             out["cabeza"] = 1
         if any(m.get("buscada") for m in ms):
             out["buscada"] = 1
+        if any(m.get("novios") for m in ms):
+            out["novios"] = 1
         return out
     return None
 
@@ -870,6 +874,8 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
     if vieja is None and ia:                         # (mejora 2805) lo medido para un tramo casi igual
         vieja = sabida(item, ini, dur, str(_firma_protas(ps)), tipo)
     if vieja is not None and not (ahi and (_sin_buscar(vieja) or (por_cabeza and not vieja.get("cabeza")))):
+        return vieja
+    if vieja is not None and not _sin_buscar(vieja) and _sin_la_grande():
         return vieja
     try:
         import numpy as np

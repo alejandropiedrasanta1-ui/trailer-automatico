@@ -328,6 +328,8 @@ class Reparto:
             x += float(h["dur"])
         for t in tomas:
             t.sumas()
+        # con pocas tomas, más trozos de cada una: con 3, un solo video repetía sus 3 mejores momentos todo el rato
+        self.trozos = max(TROZOS, int(math.ceil(2.0 * len(huecos) / max(1, len(tomas)))))
         self.cand = [self._candidatos(i) for i in range(len(huecos))]
         self.elegido = [None] * len(huecos)
 
@@ -390,12 +392,12 @@ class Reparto:
         nulo = lambda x: None if np.isnan(x) else float(x)        # noqa: E731
         for k in np.argsort(-s):                         # de cada toma, sus mejores trozos sin pisarse
             ya = por.setdefault(int(de[k]), [])
-            if len(ya) >= TROZOS or any(abs(xs[k] - y) < aparte for y in ya):
+            if len(ya) >= self.trozos or any(abs(xs[k] - y) < aparte for y in ya):
                 continue
             ya.append(xs[k])
             van.append({"t": self.tomas[int(de[k])], "x": float(xs[k]), "s": float(s[k]), "clip": nulo(c[k]), "cam": nulo(m[k]),
                         "plano": nulo(pl[k]), "q": float(q[k]), "flojo": bool(flojo[k])})
-            if len(van) >= CANDIDATOS:
+            if len(van) >= max(CANDIDATOS, 2 * len(self.huecos)):
                 break
         return van
 

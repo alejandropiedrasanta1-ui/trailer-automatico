@@ -120,7 +120,7 @@ Item {
                 x: raiz.ex(f0 + raiz.im.x); y: raiz.ey(raiz._mix(raiz._fde[1], raiz._fa[1], raiz.p) + raiz.im.y); width: raiz._mix(raiz._fde[2], raiz._fa[2], raiz.p) * raiz.k; height: raiz._mix(raiz._fde[3], raiz._fa[3], raiz.p) * raiz.k; radio: raiz._mix(raiz._fde[4], raiz._fa[4], raiz.p) * raiz.k
                 fuente: raiz.modo === "horizontal" ? ho.portada : raiz.modo === "final" ? fi.principal : raiz.trabaja ? tr.toma || raiz.fotoE : raiz.fotoE
                 opacity: raiz.conFoto && fuente !== "" ? 1 : 0; visible: opacity > 0.004; Behavior on opacity { NumberAnimation { duration: raiz.conFoto ? 260 : 130 } }
-                viva: raiz.vivo; funde: raiz.modo === "fino" || raiz.modo === "amplio" ? 260 : 460; pie: raiz.modo === "final" ? 1 : raiz.modo === "amplio" ? 0.55 : 0; Behavior on pie { NumberAnimation { duration: 300 } }
+                viva: raiz.vivo; funde: raiz.modo === "horizontal" ? ho.funde : raiz.modo === "fino" || raiz.modo === "amplio" ? 260 : 460; pie: raiz.modo === "final" ? 1 : raiz.modo === "amplio" ? 0.55 : 0; Behavior on pie { NumberAnimation { duration: 300 } }
             }
             // sin fotos todavía: su hueco
             Rectangle { x: heroe.x; y: heroe.y; width: heroe.width; height: heroe.height; radius: heroe.radio; color: "#19191C"; antialiasing: true; visible: raiz.conFoto && (heroe.fuente === "" || !heroe.lista); z: -1
@@ -208,4 +208,8 @@ Item {
     focus: true
     Keys.onLeftPressed: modo === "horizontal" ? ho.mueve(-1) : modo === "vertical" ? ve.mueve(-1) : undefined
     Keys.onRightPressed: modo === "horizontal" ? ho.mueve(1) : modo === "vertical" ? ve.mueve(1) : undefined
+    // (como en las páginas de siempre: Enter la usa, Espacio la enseña)
+    Keys.onReturnPressed: modo === "horizontal" ? ho.teclaUsa() : modo === "vertical" ? ve.teclaUsa() : undefined
+    Keys.onEnterPressed: modo === "horizontal" ? ho.teclaUsa() : modo === "vertical" ? ve.teclaUsa() : undefined
+    Keys.onSpacePressed: modo === "horizontal" ? ho.mira() : modo === "vertical" ? ve.mira() : undefined
 }

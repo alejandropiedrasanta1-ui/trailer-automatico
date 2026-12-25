@@ -106,7 +106,7 @@ def distancia(a, b):
 
 class Rehecha(QObject):
     """¿Rehízo el sistema la ventana ya a la vista? Qt lo hace si nació pintada por el procesador y luego le llega una pieza QML, que va por la
-    tarjeta: desaparece y vuelve. En Windows se evita desde la 1.9.0 (trailer_xv._ancla_rhi); en la Mac ese remedio no se pone."""
+    tarjeta: desaparece y vuelve. Lo evita trailer_xv._ancla_rhi (en Windows desde la 1.9.0)."""
 
     def __init__(self, w):
         super().__init__(w)

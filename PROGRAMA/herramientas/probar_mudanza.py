@@ -30,6 +30,7 @@ rutas._VIDEOS[:] = [os.path.join(os.path.expanduser("~"), "Videos")]
 rutas._escritorio = lambda: os.path.join(os.path.expanduser("~"), "Desktop")
 import mudanza, tareas
 mudanza._FUENTES = r"Software\TrailerAutomatico_probar_mudanza"
+mudanza._FICHA = r"Software\TrailerAutomatico_probar_mudanza_ficha"
 real, n = mudanza._copiar, [0]
 def en(k, hacer):
     def _copiar(*a):
@@ -700,6 +701,217 @@ def p16_fuentes(aqui, lejos):
                 if not gdi.RemoveFontResourceW(x):
                     break
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, clave)
+
+
+def p27_casa_txt(aqui, lejos):
+    """La persona guardó en un evento un «casa.txt» (o un «mudanza.json»): es suyo, no el apunte de la casa."""
+    u, casa = Usuario(aqui, "a"), os.path.join(lejos, "casa")
+    suyos = [os.path.join(u.evento, x) for x in ("casa.txt", "mudanza.json")]
+    for p in suyos:
+        poner(p, b"la direccion de la novia")
+    ver(u.correr(casa)[0] == 0, "mudar")
+    for p in suyos:
+        poner(p, b"la direccion buena, escrita despues", time.time() + 60)
+    c, fin, err = u.correr(casa, "liberar")
+    hay = list(huella(os.path.join(casa, "EVENTOS TERMINADOS")).values())
+    ver("[]]" in fin and all(hay.count(hashlib.md5(x).hexdigest()) == 2 for x in (b"la direccion de la novia", b"la direccion buena, escrita despues")),
+        "otro disco: lo que escribió después no se pierde", (fin, err))
+    u, casa = Usuario(aqui, "b"), os.path.join(aqui, "casa b")
+    for raiz, x in ((u.evento, b"la de C:"), (os.path.join(casa, "EVENTOS TERMINADOS", os.path.basename(u.evento)), b"la que ya estaba")):
+        poner(os.path.join(raiz, "notas", "casa.txt"), x)
+    c, fin, err = u.correr(casa)
+    hay = huella(casa).values()
+    ver(c == 0 and all(hashlib.md5(x).hexdigest() in hay for x in (b"la de C:", b"la que ya estaba")), "mismo disco: dos distintos, se quedan los dos", (fin, err))
+
+
+def _foto(k):
+    """Un JPG chico, bien formado por dentro: cabecera, EXIF y su imagen."""
+    exif = b"Exif\0\0" + b"camara %d" % k + b"." * 300
+    return (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif
+            + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00" + random.Random(k).randbytes(40000 + 7 * k) + b"\xff\xd9")
+
+
+def _video(k):
+    """Un MP4/MOV chico, bien formado por dentro: la imagen y, al final, su índice (como los de la cámara)."""
+    def atomo(tipo, x):
+        return (8 + len(x)).to_bytes(4, "big") + tipo + x
+    return (atomo(b"ftyp", b"qt  \0\0\0\0qt  ") + atomo(b"mdat", random.Random(1000 + k).randbytes(90000))
+            + atomo(b"moov", atomo(b"mvhd", b"\0" * 100) + atomo(b"trak", atomo(b"tkhd", b"%04d" % k * 20))))
+
+
+def p28_etiquetas(aqui, lejos):
+    """«Ahora no», arma en la casa y otro día «Liberar»: el armado renombró las tomas Y les escribió sus etiquetas dentro."""
+    sys.path.insert(0, os.path.join(os.path.dirname(NUCLEO), "analisis"))
+    os.environ.pop("TRAILER_NO_ESCRIBIR_MATERIAL", None)      # (aquí todo es de mentira)
+    import metadatos
+    campos = {"titulo": "VIDEO HORIZONTAL 001", "comentario": "Tráiler automático · los novios bailan " * 9, "etiquetas": "fiesta; vals", "estrellas": "4"}
+    dia = 1_700_000_000.5
+    for traer in ("0", "1"):
+        u, casa = Usuario(aqui, "u" + traer), os.path.join(lejos, "casa" + traer)
+        antes = os.path.join(u.usb, "boda")
+        tomas = {"C0002.MP4": _video(2), "C0003.MOV": _video(3), "C0004.MP4": _video(4), "C0005.MP4": _video(5), "C0006.MP4": _video(6), "F1.JPG": _foto(1), "F2.JPG": _foto(2),
+                 "F3.JPG": _foto(3), "F4.JPG": _foto(4)}
+        for i, (n, x) in enumerate(tomas.items()):
+            poner(os.path.join(antes, n), x, dia + i * 60 * (n[0] == "C"))          # (las fotos, una ráfaga: todas de la misma hora)
+        ver(u.correr(casa)[0] == 0, "mudar")
+        en = os.path.join(casa, "Material copiado", "boda")
+        for n, a in (("C0002.MP4", "VIDEO HORIZONTAL 001 (FIESTA).MP4"), ("C0003.MOV", None), ("C0004.MP4", "VIDEO HORIZONTAL 002.MP4"),
+                     ("C0005.MP4", "VIDEO HORIZONTAL 003.MP4"), ("C0006.MP4", "VIDEO HORIZONTAL 004.MP4"), ("F1.JPG", "FOTO 001.JPG"), ("F2.JPG", "FOTO 002.JPG"), ("F4.JPG", "FOTO 004.JPG")):
+            p, s = os.path.join(en, n), os.stat(os.path.join(en, n))
+            if not metadatos._escribir_dentro(p, campos) or os.stat(p).st_size == s.st_size or abs(os.stat(p).st_mtime - s.st_mtime) > 0.01:
+                ver(False, "el escritor de verdad le puso las etiquetas y conservó la fecha", n)
+            if a:
+                os.rename(p, os.path.join(en, a))
+        os.remove(os.path.join(en, "F3.JPG"))                 # esta la borró la persona
+        for n, donde in (("VIDEO HORIZONTAL 002.MP4", 5000), ("VIDEO HORIZONTAL 003.MP4", 90170), ("VIDEO HORIZONTAL 004.MP4", 90036)):
+            p = os.path.join(en, n)                           # un corte de luz dejó ceros: en la imagen, en el índice, y en otro índice que ya ni se entiende
+            s = os.stat(p)
+            with open(p, "r+b") as f:
+                f.seek(donde)
+                f.write(b"\0" * 64)
+            os.utime(p, (s.st_mtime, s.st_mtime))
+        etiquetada = huella(en)["C0003.MOV"]
+        c, fin, err = u.correr(casa, "faltan")
+        ver(json.loads(fin.split(" ", 1)[1])[2] == ["Material copiado\\boda\\F3.JPG"], "solo pregunta por la que se borró", (fin, err))
+        os.environ["PRUEBA_TRAER"] = traer
+        c, fin, err = u.correr(casa, "liberar")
+        os.environ.pop("PRUEBA_TRAER")
+        hay = {k: v for k, v in huella(en).items() if not k.startswith(".trailer")}
+        quedan = {"VIDEO HORIZONTAL 001 (FIESTA).MP4", "C0003.MOV", "VIDEO HORIZONTAL 002.MP4", "C0004.MP4", "VIDEO HORIZONTAL 003.MP4", "C0005.MP4", "VIDEO HORIZONTAL 004.MP4", "C0006.MP4",
+                  "FOTO 001.JPG", "FOTO 002.JPG", "FOTO 004.JPG"} | ({"F3.JPG"} if traer == "1" else set())
+        ver("[]]" in fin and set(hay) == quedan, "ni una toma doble%s" % (", y la borrada vuelve" if traer == "1" else ""), (sorted(set(hay) ^ quedan), fin, err))
+        ver(hay["C0003.MOV"] == etiquetada, "la que conserva su nombre se queda con sus etiquetas")
+        ver(all(hay.get(n) == hashlib.md5(tomas[n]).hexdigest() for n in ("C0004.MP4", "C0005.MP4", "C0006.MP4")),
+            "de las tres estropeadas vuelve la buena, aunque diga «Quitarlo»")
+
+
+def p29_dos_computadoras(_aqui, lejos):
+    """La casa en un disco que va de una computadora a otra: la clave vale en dos, y cada una sigue activa al volver."""
+    guion = r"""
+import json, os, sys, time
+sys.path.insert(0, %r)
+import rutas, licencia
+import prueba_gratis as pg
+reg, pc = {}, ["AAAA-0000-0000-0001"]                          # el registro de cada PC, de mentira: el de verdad ni se mira
+archivo = lambda: os.path.join(licencia._carpeta(), "prueba.dat")
+def textos():
+    try:
+        with open(archivo(), encoding="utf-8") as f: t = f.read()
+    except OSError: t = ""
+    return [t, reg.get(pc[0], "")]
+def escribir(t):
+    os.makedirs(licencia._carpeta(), exist_ok=True)
+    with open(archivo(), "w", encoding="utf-8") as f: f.write(t)
+    reg[pc[0]] = t
+    return True
+pg._textos, pg._escribir = textos, escribir
+licencia.id_equipo = lambda: pc[0]
+servidor = {}
+def pedir(accion, clave):
+    if accion == "activar": servidor[pc[0]] = "activa"
+    if accion == "desactivar": servidor[pc[0]] = "desactivada"
+    c = servidor.get(pc[0], "desactivada")
+    return {"valida": c == "activa", "codigo": c, "licencia": {"limite": 2, "usados": len(servidor)}}
+licencia._pedir = pedir
+K, UNO, DOS = "TA-ABCD-EFGH-JKLM-NPQR", "AAAA-0000-0000-0001", "AAAA-0000-0000-0002"
+def en(cual):
+    pc[0] = cual
+    pg._CACHE["t"] = None
+d, sale = licencia._carpeta(), {}
+leer = lambda n: open(os.path.join(d, n), encoding="utf-8").read()
+licencia.activar(K); sale["una"] = licencia.vigente()
+en(DOS); sale["la otra, sin activar"] = not licencia.vigente()
+licencia.activar(K); sale["la otra, activada"] = licencia.vigente()
+en(UNO); sale["de vuelta en la primera, sin escribir nada"] = licencia.vigente() and licencia.comprobar().codigo == "activa"
+en(DOS); sale["y en la otra"] = licencia.vigente()
+en(UNO); vieja = leer("licencia_%%s.dat" %% UNO); time.sleep(0.02); servidor[UNO] = "bloqueada"
+r = licencia.comprobar(); sale["reembolsada: fuera"] = r.codigo == "bloqueada" and not licencia.vigente()
+for n in ("licencia_%%s.dat" %% UNO, "licencia.dat"):
+    ahora = leer(n)
+    with open(os.path.join(d, n), "w", encoding="utf-8") as f: f.write(vieja)
+    sale["no revive por la copia vieja de " + n[:9]] = not licencia.vigente() and licencia.falta()[0] == "licencia"
+    with open(os.path.join(d, n), "w", encoding="utf-8") as f: f.write(ahora)
+servidor[UNO] = "activa"; licencia.comprobar(); en(DOS); licencia.comprobar(); en(UNO)
+sale["soltada"] = licencia.desactivar().ok and licencia.local() is None and not licencia.vigente() and [x for x in os.listdir(d) if x.startswith("licencia")] == ["licencia_%%s.dat" %% DOS]
+en(DOS); sale["y la otra ni se entera"] = licencia.vigente()
+os.replace(os.path.join(d, "licencia_%%s.dat" %% DOS), os.path.join(d, "licencia.dat"))
+sale["la guardada por una versión de antes vale igual"] = licencia.vigente()
+rutas.CASA = None; suelta = os.path.join(d, "sin casa"); licencia._carpeta = lambda: suelta
+licencia.activar(K); sale["sin casa, un archivo como siempre"] = licencia.vigente() and [x for x in os.listdir(suelta) if x.startswith("licencia")] == ["licencia.dat"]
+print(json.dumps(sale, ensure_ascii=False))
+"""
+    yo = os.path.join(lejos, "nadie")
+    os.makedirs(yo)
+    r = subprocess.run([sys.executable, "-c", guion % NUCLEO], capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(
+        os.environ, TRAILER_CASA=os.path.join(lejos, "casa"), TRAILER_CON_LICENCIA="1", USERPROFILE=yo, LOCALAPPDATA=yo, PYTHONIOENCODING="utf-8"))
+    try:
+        sale = json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return ver(False, "corre", r.stderr[-900:])
+    for que, bien in sale.items():
+        ver(bien, que)
+    ver(not os.listdir(yo), "nada en la carpeta del usuario", os.listdir(yo))
+
+
+def p30_otra_letra(aqui, _lejos):
+    """El disco cambió de letra: la ficha de Aplicaciones, los ajustes escritos hasta el disco, y quien vuelve a INSTALAR antes de abrir."""
+    import winreg
+    ficha = r"Software\TrailerAutomatico_probar_ficha_%d" % os.getpid()          # (la de verdad ni se mira)
+    pre = "mudanza._FICHA = %r\n" % ficha
+    al_disco = ("import atexit\nnombres, hechos, a0, s0 = {}, set(), open, os.fsync\ndef abrir(p, *a, **k):\n    f = a0(p, *a, **k)\n"
+                "    nombres[f.fileno()] = os.path.basename(str(p)).replace(mudanza.A_MEDIAS, '')\n    return f\nmudanza.open = abrir\n"
+                "os.fsync = lambda fd: (hechos.add(nombres.get(fd)), s0(fd))[1]\natexit.register(lambda: print('AL DISCO', sorted(x for x in hechos if x)))\n")
+
+    def casa_en_otra_letra(nombre):
+        u, d, e = Usuario(aqui, nombre), os.path.join(aqui, "D " + nombre, "casa ñ"), os.path.join(aqui, "E " + nombre, "casa ñ")
+        shutil.copy2(os.path.join(u.datos, "config.json"), os.path.join(u.datos, "config.json.bak"))
+        u.correr(d)
+        poner(os.path.join(d, "TrailerAutomatico.casa"), "marca")
+        os.makedirs(os.path.dirname(e))
+        os.rename(d, e)
+        return u, d, e
+
+    def como_la_pone_el_instalador(casa):
+        p = os.path.join(casa, "Programa")
+        return {"DisplayName": "Tráiler automático", "InstallLocation": p, "DisplayIcon": p + r"\TrailerAutomatico.exe,0",
+                "UninstallString": '"%s\\Desinstalar.exe" /desinstalar' % p, "QuietUninstallString": '"%s\\Desinstalar.exe" /desinstalar /silencioso' % p}
+
+    def poner_ficha(d):
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, ficha) as k:
+            for n, v in d.items():
+                winreg.SetValueEx(k, n, 0, winreg.REG_SZ, v)
+
+    def leer_ficha():
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ficha) as k:
+                return {n: v for n, v, _t in (winreg.EnumValue(k, i) for i in range(winreg.QueryInfoKey(k)[1]))}
+        except OSError:
+            return None
+    try:
+        u, d, e = casa_en_otra_letra("sin ficha")
+        c, fin, err = u.correr(e, "movida", antes=pre + al_disco, estado=d)
+        ver(c == 0 and "MOVIDA" in fin and leer_ficha() is None, "sin ficha: abre igual y no inventa una", (fin, err))
+        ver(all("'%s'" % x in fin for x in ("config.json", "config.json.bak", "estado_programa.json")), "los tres ajustes, escritos hasta el disco", fin)
+        otra = como_la_pone_el_instalador(os.path.join(aqui, "otra instalación"))
+        poner_ficha(otra)
+        u, d, e = casa_en_otra_letra("ajena")
+        c, fin, err = u.correr(e, "movida", antes=pre, estado=d)
+        ver(c == 0 and leer_ficha() == otra, "la de otra instalación no se toca", (leer_ficha(), err))
+        u, d, e = casa_en_otra_letra("suya")
+        poner_ficha(como_la_pone_el_instalador(d))
+        c, fin, err = u.correr(e, "movida", antes=pre, estado=d)
+        ver(c == 0 and leer_ficha() == como_la_pone_el_instalador(e), "la suya dice la carpeta de ahora, como la pone el instalador", (leer_ficha(), err))
+        u, d, e = casa_en_otra_letra("instala")
+        c, fin, err = u.correr(e, antes=pre)
+        ver(c == 0, "volver a instalar sin haberlo abierto", (fin, err))
+        todo_en(u, e)
+        rutas_al_dia(u, e)
+        enlazado(u, e)
+    finally:
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, ficha)
+        except OSError:
+            pass
 
 
 PRUEBAS = [v for k, v in sorted(((k, v) for k, v in globals().items() if k.startswith("p") and k[1:2].isdigit()), key=lambda x: int(x[0][1:].split("_")[0]))]

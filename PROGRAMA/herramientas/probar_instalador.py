@@ -7,8 +7,10 @@ ventana. Regla que valen todas: lo de antes no se borra (en otro disco sigue ent
 
   python PROGRAMA/herramientas/probar_instalador.py [--otro-disco E:/algo]
 """
+import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -42,6 +44,7 @@ rutas._VIDEOS[:] = [os.environ["PRUEBA_VIDEOS"]]
 rutas._escritorio = lambda: os.environ["PRUEBA_ESCRITORIO"]
 import mudanza, tareas
 mudanza._FUENTES = r"Software\TrailerAutomatico_probar_mudanza"
+mudanza._FICHA = r"Software\TrailerAutomatico_probar_mudanza_ficha"
 if os.environ.get("PRUEBA_LLENO"):
     mudanza.shutil.disk_usage = lambda p: collections.namedtuple("u", "total used free")(100, 100, 1000)
 if os.environ.get("PRUEBA_DESPACIO"):
@@ -50,6 +53,31 @@ if os.environ.get("PRUEBA_DESPACIO"):
 c = tareas.correr(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
 time.sleep(float(os.environ.get("PRUEBA_TARDA_EN_SALIR") or 0))
 sys.exit(c)
+'''
+
+PREGUNTA = r'''
+using System; using System.Reflection;
+class Q {
+  static int Main(string[] a) {                              // lo que dice la ventana de elegir, sin abrirla: instalador, disco que falta, carpeta
+    BindingFlags b = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+    Type t = Assembly.LoadFrom(a[0]).GetType("Instalador");
+    t.GetField("SinDisco", b).SetValue(null, a[1] == "-" ? null : a[1]);
+    t.GetField("DatosAntes", b).SetValue(null, 0L);
+    Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+    Console.Write(t.GetMethod("Explicar", b).Invoke(null, new object[] { a[2] }));
+    return 0;
+  }
+}
+'''
+DONDE = r'''# -*- coding: utf-8 -*-
+import json, os, sys                                          # el rutas.py de ahora, como lo ve el programa INSTALADO en esa carpeta
+sys.frozen, sys.executable = True, os.path.join(sys.argv[1], "TrailerAutomatico.exe")
+sys._MEIPASS = os.path.join(sys.argv[1], "_internal")
+sys.path.insert(0, %r)
+import rutas
+rutas._VIDEOS[:] = [os.environ["PRUEBA_VIDEOS"]]
+import licencia
+print(json.dumps([rutas.CASA, rutas.DATOS, licencia._carpeta(), rutas.carpeta_proxies(), rutas.SALIDA]))
 '''
 
 
@@ -230,6 +258,49 @@ def main():
         ver(c == 0 and programa_en(nueva), "la segunda vez termina", c)
         pm.todo_en(v, nueva)
         ver(not os.path.exists(os.path.join(nueva, ".mudanza")), "sin nada a medio camino")
+        nueva_casa = nueva
+
+        print("H. ACTUALIZARSE SOLO DESDE LA 1.9.144, EN SU SITIO DE SIEMPRE (nadie lo ve ni contesta nada)", flush=True)
+        w = Equipo(base, "Lucía Peña", (u.exe, u.prog, u.puente))
+        pm.poner(os.path.join(w.viejo, "_internal", "version.txt"), "1.9.144")
+        nueva = os.path.join(w.datos, "actualizacion", "Actualizar_Trailer_automatico_9.9.9.exe")      # la pública: el programa pegado al final (construir.ps1, Unir)
+        with open(u.exe, "rb") as a, open(os.path.splitext(u.exe)[0] + ".dat", "rb") as b_, open(nueva, "wb") as f:
+            cabeza = a.read()
+            f.write(cabeza + b_.read() + struct.pack("<q", len(cabeza)) + b"TRAILER1")
+        w.exe = nueva
+        sitios = [os.path.join(w.yo, x) for x in ("", "AppData/Local", "AppData/Local/Programs", "Videos", "Desktop")]
+        habia = [sorted(os.listdir(x)) for x in sitios]
+        for args, que in (([], "como la lanza la 1.9.144 (/silencioso /noabrir)"), (["/dir=" + w.viejo], "como la lanzará esta (/dir)")):
+            pm.poner(os.path.join(w.viejo, "_internal", "version.txt"), "1.9.144")
+            c = w.instalar(args, w.viejo)
+            ver(c == 0 and leer(w.viejo, "_internal", "version.txt") == "9.9.9" and os.path.isfile(os.path.join(w.viejo, "Desinstalar.exe")), que, (c, os.listdir(w.temporal)))
+            ver(leer(w.viejo, "_internal", "recursos", "audio", "con dueño.mp3") == "la música de la persona", "la música con dueño, conservada")
+            w.intacto("datos, licencia, proxies, copias y eventos: ni un byte distinto, y sin enlaces")
+            ver([sorted(os.listdir(x)) for x in sitios] == habia, "ninguna marca ni carpeta nueva", [set(os.listdir(x)) ^ set(y) for x, y in zip(sitios, habia)])
+            apunte = leer(w.temporal, "trailer_instalador.log")
+            ver("Terminado bien" in apunte and "Pasando" not in apunte, "y no pasó nada de sitio", apunte[-300:])
+            os.remove(os.path.join(w.temporal, "trailer_instalador.log"))
+        donde = os.path.join(base, "donde.py")
+        with open(donde, "w", encoding="utf-8") as f:
+            f.write(DONDE % pm.NUCLEO)
+        env = dict(os.environ, USERPROFILE=w.yo, LOCALAPPDATA=os.path.join(w.yo, "AppData", "Local"), PRUEBA_VIDEOS=w.videos, PYTHONDONTWRITEBYTECODE="1")
+        for x in ("TRAILER_CASA", "TRAILER_DATOS", "TRAILER_BASE", "TRAILER_SALIDA"):
+            env.pop(x, None)
+        r = subprocess.run([sys.executable, donde, w.viejo], env=env, capture_output=True, text=True)
+        ve = json.loads(r.stdout or "[]")
+        ver(ve == [None, w.datos, w.lic, w.prox, w.esc], "la versión nueva encuentra sus datos, su licencia, sus proxies y sus eventos donde estaban", (ve, r.stderr[-400:]))
+
+        print("I. EL DISCO DE SU TRABAJO CAMBIÓ DE LETRA (lo que dice la ventana)", flush=True)
+        cs, q = os.path.join(base, "pregunta.cs"), os.path.join(base, "pregunta.exe")
+        with open(cs, "w", encoding="utf-8-sig") as f:
+            f.write(PREGUNTA)
+        subprocess.run([CSC, "/nologo", "/target:exe", "/out:" + q, cs], check=True, capture_output=True)
+
+        def dice(falta, donde_):
+            return subprocess.run([q, u.exe, falta, donde_], capture_output=True, encoding="utf-8").stdout
+        ver("ya está aquí" in dice("Q:", nueva_casa), "la carpeta está, con otra letra: «ya está aquí»", dice("Q:", nueva_casa))
+        ver("Q:, que no está conectado" in dice("Q:", os.path.join(lejos, "vacía")), "de verdad sin conectar: lo sigue diciendo", dice("Q:", os.path.join(lejos, "vacía")))
+        ver("ya está aquí" in dice("-", nueva_casa), "y sin nada raro, como siempre")
     finally:
         for d in (base, lejos):
             pm.limpiar(d)

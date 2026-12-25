@@ -239,6 +239,8 @@ def _pieza_qml(archivo, padre, proveedores=None, suelta=False):
     q.setResizeMode(QQuickWidget.SizeRootObjectToView)
     q.setAttribute(Qt.WA_AlwaysStackOnTop, True)     # transparente sobre el cielo de la ventana
     q.setClearColor(Qt.transparent)
+    if padre is not None:                           # (25-dic) nace con su letra: en la Mac «Segoe UI» no existe y Qt recorría todas (81-256 ms)
+        q.setInitialProperties({"familia": padre.font().family()})
     q.setSource(QUrl.fromLocalFile(os.path.join(CARPETA, archivo)))
     if q.status() == QQuickWidget.Error:
         raise RuntimeError("; ".join(e.toString() for e in q.errors()))

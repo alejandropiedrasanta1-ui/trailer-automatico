@@ -36,11 +36,13 @@ LLEVO = "llevo.txt"                                  # <casa>/.mudanza/llevo.txt
 NO_VIAJA = {"actualizacion", "temporal", "cache"}    # de Datos: se bajan o se rehacen solos
 SE_REHACE = ("proxies\\", "datos\\analisis\\cuadros\\", "datos\\miniaturas\\", "datos\\respaldos\\")    # lo que quita «Borrar caché» (limpieza)
 DEL_PROGRAMA = ("proxies\\", "datos\\")              # si llegó y ya no está, lo quitó el programa: no vuelve (un armado_en_curso.json viejo ofrecería seguirlo)
-SUYOS = ("mudanza.json", "casa.txt")                 # los apuntes de cada casa: los de antes no valen en la nueva
+SUYOS = ("mudanza.json", "casa.txt")                 # los apuntes de cada casa, en su Datos: los de antes no valen en la nueva (_es_apunte)
+VITALES = ("config.json", "config.json.bak", "analisis\\estado_programa.json")     # en el mismo disco no hay otra copia: al disco antes de seguir
 SOBRA = "Lo de antes"                                # <casa>/Lo de antes: al volver a una casa sin liberar, lo que en la otra se renombró o se borró
 MARGEN_GB = 2.0
 COPIADO = "Material copiado"                         # con casa, las copias de memorias USB (motor._destino_usb)
 _FUENTES = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts"
+_FICHA = r"Software\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + rutas.NOMBRE_APP      # Configuración > Aplicaciones (Instalador.cs, Registrar)
 
 
 class NoCabe(Exception):
@@ -124,6 +126,11 @@ def _el_mismo(o, d):
         return False
 
 
+def _es_apunte(d):
+    """¿Es el mudanza.json o el casa.txt de ESTA casa? Solo los de su Datos: un «casa.txt» que la persona guardó en un evento es suyo."""
+    return os.path.basename(d) in SUYOS and _nc(os.path.dirname(d).replace("\\\\?\\", "")) == _nc(rutas.DATOS)
+
+
 def _identico(o, d, es_copia=True):
     """El mismo archivo: igual tamaño y fecha (un .json con las rutas ya corregidas conserva la fecha), o igual byte a byte.
     es_copia=False: `o` es lo único que hay (mismo disco) y se va a borrar: solo vale byte a byte."""
@@ -131,6 +138,76 @@ def _identico(o, d, es_copia=True):
     if es_copia and abs(a.st_mtime - b.st_mtime) < 2.5 and (a.st_size == b.st_size or o.lower().endswith((".json", ".json.bak"))):
         return True
     return a.st_size == b.st_size and filecmp.cmp(o, d, shallow=False)
+
+
+_XMP = b"http://ns.adobe.com/xap/1.0/\x00"
+
+
+def _partes(ruta):
+    """[(dónde, cuánto)] de lo que lleva una toma quitando las etiquetas: lo que metadatos.py deja byte a byte como estaba cuando escribe
+    dentro al armar (de un JPG, todo menos el paquete XMP; de un MP4/MOV, todo menos «udta», que va en el índice del final). [] si no es
+    una toma o no se entiende entera: esa solo vale si es igual byte a byte."""
+    ext, fin, out = os.path.splitext(ruta)[1].lower(), os.path.getsize(ruta), []
+    if ext not in (".jpg", ".jpeg", ".mp4", ".mov", ".m4v"):
+        return []
+    with open(ruta, "rb") as f:
+        def lee(donde, n):
+            f.seek(donde)
+            return f.read(n)
+
+        def atomos(ini, hasta):
+            hay = []                                     # [(tipo, dónde, cuánto, cabecera)], o [] si no cuadran hasta el último byte
+            while ini < hasta:
+                h = lee(ini, 16)
+                n, cab = int.from_bytes(h[:4], "big"), 8
+                if n == 1:
+                    n, cab = int.from_bytes(h[8:16], "big"), 16
+                n = n or hasta - ini
+                if len(h) < cab or n < cab or ini + n > hasta:
+                    return []
+                hay.append((h[4:8], ini, n, cab))
+                ini += n
+            return hay
+        if ext in (".jpg", ".jpeg"):
+            pos = 2 if lee(0, 2) == b"\xff\xd8" else fin
+            while True:
+                h = lee(pos, 4 + len(_XMP))
+                if len(h) < 4 or h[0] != 0xFF:
+                    return []
+                if h[1] == 0xDA:                         # la imagen, hasta el final
+                    return out + [(pos, fin - pos)]
+                n = 2 if h[1] == 0x01 or 0xD0 <= h[1] <= 0xD8 else 2 + int.from_bytes(h[2:4], "big")
+                if h[1] != 0xE1 or h[4:] != _XMP:
+                    out.append((pos, n))
+                pos += n
+        arriba = atomos(0, fin)
+        tipos = [x[0] for x in arriba]
+        k = tipos.index(b"moov") if b"moov" in tipos else 0
+        if b"mdat" not in tipos[:k] or b"mdat" in tipos[k:]:       # (con el índice delante, metadatos.py no escribe dentro)
+            return []
+        dentro = atomos(arriba[k][1] + arriba[k][3], arriba[k][1] + arriba[k][2])
+        if not any(x[0] == b"trak" for x in dentro):
+            return []
+        return [(p, n) for tipo, p, n, _c in arriba[:k] + dentro + arriba[k + 1:] if tipo != b"udta"]
+
+
+def _misma_toma(o, x):
+    """¿Son la misma, byte a byte, etiquetas aparte? Al armar cambian el nombre y el tamaño de una toma; la imagen y el sonido, no."""
+    if os.path.getsize(o) == os.path.getsize(x) and filecmp.cmp(o, x, shallow=False):
+        return True
+    a, b = _partes(o), _partes(x)
+    if not a or [n for _p, n in a] != [n for _p, n in b]:
+        return False
+    with open(o, "rb") as f, open(x, "rb") as g:
+        for (p, n), (q, _n) in zip(a, b):
+            f.seek(p)
+            g.seek(q)
+            while n > 0:
+                u, v = f.read(min(n, 4 << 20)), g.read(min(n, 4 << 20))
+                if not u or u != v:
+                    return False
+                n -= len(u)
+    return True
 
 
 def enlazar(desde, hacia):
@@ -242,7 +319,7 @@ def _juntar(de, a, manda_la_casa=False, relevo=False, tercos=None, es_copia=Fals
                 _juntar(o, d, manda_la_casa, relevo, tercos, es_copia)
             elif _el_mismo(o, d):
                 continue                             # es él mismo por otro camino (un enlace): no se toca
-            elif dos and (nombre in SUYOS or _identico(o, d, es_copia)):
+            elif dos and (_es_apunte(d) or _identico(o, d, es_copia)):
                 os.chmod(o, stat.S_IWRITE)
                 os.remove(o)
             elif dos and not manda_la_casa and os.path.getmtime(o) >= os.path.getmtime(d):
@@ -380,6 +457,9 @@ def corregir_rutas(datos, cambios, tope_mb=80):
             try:
                 with open(tmp, "w", encoding="utf-8", newline="") as f:
                     f.write(nuevo)
+                    if rel.lower() in VITALES:           # (un corte de luz justo después los dejaba vacíos, y al .bak con ellos)
+                        f.flush()
+                        os.fsync(f.fileno())
                 os.utime(tmp, (fecha, fecha))            # (con su fecha: lo que se compara por fecha sigue al día)
                 os.replace(tmp, p)
                 return 1
@@ -538,6 +618,9 @@ def mudar(est, vieja=None, programa=None):
     if not casa:
         return "sin carpeta elegida: nada que pasar"
     est.progreso(1, "Mirando lo que ya tenías")
+    antes = None if vieja else rutas.casa_antes()
+    if antes and not os.path.isfile(os.path.join(antes, rutas.MARCA_CASA)):
+        casa_movida(antes, lambda _t: None)              # el disco cambió de letra y se instala antes de abrirlo: abajo se apunta la casa de ahora
     camino = os.path.join(casa, EN_CAMINO)
     _deshacer(camino)
     _terminar_cortes()
@@ -881,7 +964,7 @@ def _sigue_bien(o, d, t, f):
         s = os.stat(d)
         if s.st_mtime > f + 2.5:
             return s.st_size > 0 or t == 0
-        if s.st_size == t and filecmp.cmp(o, d, shallow=False):
+        if _misma_toma(o, d):                            # (también con las etiquetas que le escribió el armado)
             return True
         if not d.lower().endswith((".json", ".json.bak")):
             return False
@@ -897,12 +980,38 @@ def _en_la_casa(hacia, r):
     return os.path.join(_nc(hacia)[len(_nc(rutas.CASA)) + 1:], r).lower()
 
 
-def _indice():
-    """{(tamaño, fecha): [archivos]} de todo lo de la casa: para saber si algo sigue en ella con otro nombre."""
-    estan = {}
-    for r, t, f in recorrer(rutas.CASA, (EN_CAMINO, SOBRA, "Programa"), []):
-        estan.setdefault((t, round(f, 1)), []).append(os.path.join(_largo(rutas.CASA), r))
-    return estan
+class _EnLaCasa:
+    """Lo que hay ahora en la casa, por fecha: para saber si una toma sigue en ella con OTRO nombre. Al armar, el programa la renombra y le
+    escribe sus etiquetas dentro (metadatos.py): cambian el nombre y el tamaño; la fecha, no."""
+
+    def __init__(self):
+        self.fechas, self.medidas = {}, {}
+        for r, t, f in recorrer(rutas.CASA, (EN_CAMINO, SOBRA, "Programa"), []):
+            self.fechas.setdefault(int(f // 3), []).append((os.path.join(_largo(rutas.CASA), r), t, f))
+
+    def _por_dentro(self, p):
+        if p not in self.medidas:
+            self.medidas[p] = [n for _d, n in _partes(p)]
+        return self.medidas[p]
+
+    def parecidas(self, o, t, f):
+        """Las que pueden ser `o`: de su misma hora y su mismo tamaño o, etiquetas aparte, con las mismas medidas por dentro. (Una que no se
+        entiende por dentro también puede serlo, estropeada.)"""
+        cerca = [x for k in (-1, 0, 1) for x in self.fechas.get(int(f // 3) + k, ()) if abs(x[2] - f) < 2.5]
+        yield from (p for p, tam, _f in cerca if tam == t)
+        ext = os.path.splitext(o)[1].lower()
+        otras = [p for p, tam, _f in cerca if tam != t and os.path.splitext(p)[1].lower() == ext]
+        mias = [n for _d, n in _partes(o)] if otras else []
+        yield from (p for p in otras if mias and self._por_dentro(p) in (mias, []))
+
+    def sigue(self, o, t, f):
+        """True: está, comprobado byte a byte. False: no está. None: hay una que lo parece y no es igual: ante la duda no se tira nada."""
+        duda = False
+        for p in self.parecidas(o, t, f):
+            if _misma_toma(o, p):
+                return True
+            duda = None
+        return duda
 
 
 def faltan():
@@ -917,10 +1026,14 @@ def faltan():
         for r, t, f in recorrer(de, (), []):
             if tuple(lista.get(r) or ()) != (t, f) or os.path.lexists(os.path.join(_largo(hacia), r)):
                 continue
-            estan = _indice() if estan is None else estan
-            if (t, round(f, 1)) not in estan:
-                b += t
-                cuales.append(os.path.join(os.path.basename(hacia), r))
+            estan = _EnLaCasa() if estan is None else estan
+            try:
+                if any(True for _p in estan.parecidas(os.path.join(_largo(de), r), t, f)):
+                    continue                             # sigue en la casa con otro nombre: por eso no se pregunta
+            except OSError:
+                continue                                 # no se deja leer: tampoco se quitará (_rescatar vuelve a mirarlo)
+            b += t
+            cuales.append(os.path.join(os.path.basename(hacia), r))
     return len(cuales), b, cuales
 
 
@@ -930,7 +1043,7 @@ def _rescatar(aparte, hacia, lista, traer=True):
     enlaces, estan = [], None
     for r, t, f in recorrer(aparte, _saltar(os.path.basename(hacia)), None, enlaces):
         o, d = os.path.join(_largo(aparte), r), os.path.join(_largo(hacia), r)
-        if r in SUYOS and os.path.lexists(d):
+        if _es_apunte(d) and os.path.lexists(d):
             continue
         llego = lista is not None and tuple(lista.get(r) or ()) == (t, f)
         rehace = _en_la_casa(hacia, r).startswith(SE_REHACE)
@@ -938,10 +1051,9 @@ def _rescatar(aparte, hacia, lista, traer=True):
             if llego:
                 if _en_la_casa(hacia, r).startswith(DEL_PROGRAMA):
                     continue
-                estan = _indice() if estan is None else estan
-                if any(filecmp.cmp(o, x, shallow=False) for x in estan.get((t, round(f, 1)), ())):
-                    continue                             # sigue en la casa con otro nombre (al armar, las tomas se renombran)
-                if not traer:
+                estan = _EnLaCasa() if estan is None else estan
+                esta = estan.sigue(o, t, f)              # con otro nombre (al armar, las tomas se renombran)
+                if esta or esta is False and not traer:  # (de lo dudoso no se le preguntó —faltan—: vuelve)
                     continue
             _copiar(o, d, t, f)
         elif llego and (rehace or _sigue_bien(o, d, t, f)):
@@ -1053,6 +1165,25 @@ def terminar_pendiente(log=print):
     return int(hecho)
 
 
+def _poner_ficha(antes):
+    """La ficha de Configuración > Aplicaciones (del usuario: sin administrador) dice dónde está el programa, y de ella se fían el instalador
+    y Desinstalar: si decía la carpeta de antes, la de ahora. Si no la hay, o es de otra instalación, no se toca."""
+    if not rutas.CASA or not rutas.ES_WIN:
+        return
+    aqui = os.path.join(rutas.CASA, "Programa")
+    quitar = '"%s" /desinstalar' % os.path.join(aqui, "Desinstalar.exe")
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _FICHA, 0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as k:
+            if _nc(str(winreg.QueryValueEx(k, "InstallLocation")[0])) != _nc(os.path.join(antes, "Programa")):
+                return
+            for nombre, v in (("DisplayIcon", os.path.join(aqui, rutas.NOMBRE_APP + ".exe") + ",0"), ("UninstallString", quitar),
+                              ("QuietUninstallString", quitar + " /silencioso"), ("InstallLocation", aqui)):      # (la que dice que falta, al final)
+                winreg.SetValueEx(k, nombre, 0, winreg.REG_SZ, v)
+    except (ImportError, OSError):
+        pass
+
+
 def casa_movida(antes, log=print):
     """El disco de la casa cambió de letra o la persona movió la carpeta (rutas.CASA_ANTES): el programa abre igual, pero lo guardado
     apuntaba a la de antes. Se llama ANTES de leer nada."""
@@ -1066,6 +1197,7 @@ def casa_movida(antes, log=print):
     if not os.path.isfile(os.path.join(antes, rutas.MARCA_CASA)):       # (si la de antes sigue ahí, esta es una copia: lo del equipo es de la otra)
         _reapuntar(_apuntado().get("enlaces") or [])
         _poner_fuentes(os.path.join(antes, "Datos"), rutas.DATOS)
+        _poner_ficha(antes)
     rutas.apuntar_casa()
     log("La carpeta del programa pasó de %s a %s: %d archivos con las rutas al día." % (antes, rutas.CASA, n))
     return n

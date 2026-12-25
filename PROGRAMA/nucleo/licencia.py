@@ -88,6 +88,12 @@ def _archivo():
     return os.path.join(_carpeta(), "licencia.dat")
 
 
+def _archivos():
+    """Dónde queda la licencia. (25-dic) Con casa, además, una copia con el ID de ESTA computadora: la carpeta puede ir en un disco que pasa de
+    una a otra (la clave vale en dos) y cada una pisaba la licencia de la otra; al volver se pedía la clave otra vez."""
+    return [_archivo()] + ([os.path.join(_carpeta(), "licencia_%s.dat" % id_equipo())] if rutas.CASA else [])
+
+
 def _id_bruto():
     """El identificador que da el sistema (Windows: MachineGuid; Mac: IOPlatformUUID)."""
     if sys.platform.startswith("win"):
@@ -286,10 +292,10 @@ def _firma(datos):
     return hmac.new(clave, json.dumps(datos, sort_keys=True).encode("utf-8"), "sha256").hexdigest()
 
 
-def _leer():
+def _leer(ruta=None):
     for _ in range(3):                              # el antivirus puede tenerlo abierto un instante
         try:
-            with open(_archivo(), encoding="utf-8") as f:
+            with open(ruta or _archivo(), encoding="utf-8") as f:
                 return json.load(f)
         except FileNotFoundError:
             return None
@@ -299,16 +305,19 @@ def _leer():
 
 
 def local():
-    """Los datos de la licencia activada en ESTA computadora, o None (no hay, se editó o viene de otra)."""
-    try:
-        contenido = _leer() or {}
-        datos, firma = contenido["datos"], str(contenido["firma"])
-        if (isinstance(datos, dict) and hmac.compare_digest(firma, _firma(datos))
-                and datos.get("equipo") == id_equipo() and _RX.match(str(datos.get("clave") or ""))):
-            return datos
-    except Exception:
-        pass
-    return None
+    """Los datos de la licencia activada en ESTA computadora, o None (no hay, se editó o viene de otra). De dos copias manda la última que
+    se guardó: una bloqueada o reembolsada no revive por la otra."""
+    buenas = []
+    for ruta in _archivos():
+        try:
+            contenido = _leer(ruta) or {}
+            datos, firma = contenido["datos"], str(contenido["firma"])
+            if (isinstance(datos, dict) and hmac.compare_digest(firma, _firma(datos))
+                    and datos.get("equipo") == id_equipo() and _RX.match(str(datos.get("clave") or ""))):
+                buenas.append(datos)
+        except Exception:
+            pass
+    return max(buenas, key=lambda d: (float(d.get("visto") or 0), -float(d.get("ultima_ok") or 0)), default=None)
 
 
 def _guardar(datos):
@@ -316,25 +325,36 @@ def _guardar(datos):
     datos["visto"] = max(float(datos.get("visto") or 0.0), time.time())     # la hora más nueva vista
     _prueba().gastar()                              # (24-dic) con licencia ya no hay prueba, ni al soltarla ni tras un reembolso
     os.makedirs(_carpeta(), exist_ok=True)
-    tmp = _archivo() + ".%d.tmp" % os.getpid()
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"datos": datos, "firma": _firma(datos)}, f, ensure_ascii=True)
-        f.flush()
-        os.fsync(f.fileno())
-    for _ in range(5):
+    for k, ruta in enumerate(_archivos()):
+        tmp = ruta + ".%d.tmp" % os.getpid()
         try:
-            os.replace(tmp, _archivo())
-            break
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"datos": datos, "firma": _firma(datos)}, f, ensure_ascii=True)
+                f.flush()
+                os.fsync(f.fileno())
         except OSError:
-            time.sleep(0.2)
+            if not k:
+                raise
+            break                                   # la copia de este equipo es de más: sin ella, la licencia vale igual
+        for _ in range(5):
+            try:
+                os.replace(tmp, ruta)
+                break
+            except OSError:
+                time.sleep(0.2)
     return datos
 
 
 def _borrar():
-    try:
-        os.remove(_archivo())
-    except OSError:
-        pass
+    for ruta in _archivos():                        # las dos: con una sola, la licencia soltada seguiría aquí
+        for _ in range(5):
+            try:
+                os.remove(ruta)
+                break
+            except FileNotFoundError:
+                break
+            except OSError:
+                time.sleep(0.2)
 
 
 def _vigente(datos, ahora=None):

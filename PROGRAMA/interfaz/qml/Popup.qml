@@ -870,7 +870,7 @@ Item {
                         scale: fp.fin ? 1 : 0
                         Behavior on scale { NumberAnimation { duration: 480; easing.type: raiz.isla ? Easing.OutQuint : Easing.OutBack; easing.overshoot: 1.8 } }
                         Image { anchors.centerIn: parent; width: parent.width * 0.56; height: width
-                            source: fp.mal ? "image://icono/x/FFFFFF/" + Math.round(width) : "image://icono/" + (raiz.isla ? "palomita/000000/" : "check/FFFFFF/") + Math.round(width)
+                            source: fp.mal ? "image://icono/x/FFFFFF/" + Math.round(width) : "image://icono/palomita/0B0D0E/" + Math.round(width)
                             sourceSize: Qt.size(width * 4, height * 4) }
                     }
                 }
@@ -963,7 +963,7 @@ Item {
                                 NumberAnimation { to: 1.25; duration: 140; easing.type: Easing.OutQuad }
                                 NumberAnimation { to: 1.0; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
                             Image { anchors.centerIn: parent; visible: filaP.hecho; width: parent.width * 0.62; height: width
-                                source: "image://icono/" + (raiz.isla ? "palomita/000000/" : "check/FFFFFF/") + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
+                                source: "image://icono/palomita/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
                             Shape {
                                 anchors.fill: parent
                                 visible: filaP.ahora && !fp.mal

@@ -48,7 +48,12 @@ EN = {
     "Tráilers": "Trailers", "Plantillas": "Templates", "Material": "Footage", "Textos": "Text",
     "Empezar": "Start", "Pon el nombre": "Add the name", "Cancelar": "Cancel", "Entendido": "Got it",
     "Boda": "Wedding", "XV años": "Quinceañera", "Sí": "Yes", "No": "No", "Cerrar": "Close", "Listo": "Done", "Copiar": "Copy", "Borrar": "Delete", "Liberar": "Free up", "Quitarlo": "Remove it", "Traerlo": "Bring it back",
+    "Abrir videos terminados": "Open finished videos", "cosa para revisar": "thing to review", "cosas para revisar": "things to review",
     # (25-dic) el estilo «Isla»
+    "Sube un video que te guste": "Add a video you like", "Elegir video": "Choose video", "Preparando tus plantillas": "Preparing your templates",
+    "Se eligen su música y sus cortes": "Choosing its music and cuts", "Ráfaga": "Burst", "Película": "Film", "Luz suave": "Soft light",
+    "Fotos en 3D": "3D photos", "Mosaico": "Mosaic", "Muro": "Wall", "Giro": "Spin", "Abanico": "Fan", "Vuelo": "Flight", "Polaroids": "Polaroids",
+    "Glitch": "Glitch", "Rampa": "Ramp", "Acelera": "Speed up", "Frena": "Slow down", "Latido": "Heartbeat", "Destello": "Flare", "B/N a color": "B&W to color",
     "Suelta tu carpeta": "Drop your folder", "Mirando": "Looking", "Copiando": "Copying", "Videos": "Videos", "Editar en DaVinci": "Edit in DaVinci",
     "Cristiana": "Christian", "De siempre": "Classic", "Intro": "Intro", "Sube una": "Add one", "Ver más": "See more", "Vertical 1 min": "Vertical 1 min", "Editable": "Editable",
     "¿Quito también lo que borraste?": "Also remove what you deleted?",
@@ -261,7 +266,7 @@ _PATRONES = [
     (r"^(.+) que ya no están en la carpeta nueva\.$", "\\1 no longer in the new folder."), (r"^Liberando (.+)…$", "Freeing up \\1…"), (r"^(.+) libres en (.+)$", "\\1 freed on \\2"),
     (r"^No pude liberar (.+): otro día lo intento\.$", "Couldn't free up \\1: I'll try another day."),
     (r"^Algo sigue abierto en (.+): el resto, otro día\.$", "Something is still open on \\1: the rest, another day."),
-    (r"^(\d+) horas$", "\\1 hours"), (r"^1 hora$", "1 hour"), (r"^(\d+) días$", "\\1 days"), (r"^1 día$", "1 day"),
+    (r"^(\d+) horas$", "\\1 hours"), (r"^1 hora$", "1 hour"), (r"^(\d+) días$", "\\1 days"), (r"^1 día$", "1 day"), (r"^Automático (\d+)$", "Automatic \\1"),
     (r"^DaVinci: (\d+) tomas$", "DaVinci: \\1 shots"), (r"^Versión ([\d.]+)$", "Version \\1"), (r"^Empiezo en (\d+)$", "Starting in \\1"), (r"^Falta un video$", "One video is missing"),
     (r"^Falta 1 video$", "One video is missing"), (r"^(\d+) elegidas?$", "\\1 chosen"),
 ]

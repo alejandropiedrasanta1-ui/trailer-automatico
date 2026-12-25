@@ -256,7 +256,10 @@ class Isla(QObject):
             e = self._estado(forzar)
             self._pon("e", e, forzar)
             if e["pagina"] == 4 or forzar:
-                self._pon("dh", v._datos_trailers(), forzar)
+                dh = v._datos_trailers()
+                if not dh.get("propias") and not dh.get("largas") and getattr(v, "_pl_prepara", ""):
+                    dh["prepara"] = v._datos_plantillas().get("prepara", "")      # (la primera vez, sin ninguna aún: cuál se prepara)
+                self._pon("dh", dh, forzar)
             if e["pagina"] == 5 or forzar:
                 self._pon("dv", v._datos_plantillas(), forzar)
             if e["pagina"] == 3 or forzar:

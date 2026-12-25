@@ -229,7 +229,54 @@ def plantillas():
     di(os.path.isdir(os.path.join(pr.carpeta(), "REFERENCIA 9")), "al abrir el programa no se le cambia el nombre")
 
 
-PARTES = {"textos": textos, "preguntas": preguntas, "plantillas": plantillas, "elegir": elegir, "cortes": cortes}
+def herencia():
+    """(25-dic) El evento que sigue a un «Otro» vuelve a la fiesta de antes, y lo mirado como «Otro» se mira otra vez como fiesta."""
+    import time
+    import analizar_material as am
+    import motor
+    ahora = time.time()
+    poner_tipo("otro", tipo_fiesta="xv", nombre_xv="Torneo", terminado_t=ahora, _datos_t=ahora - 100)
+    motor.archivar_material("Torneo")
+    di(motor.leer_estado().get("tipo_evento") == "xv", "tras un «Otro», el evento nuevo vuelve al tipo de antes (%s)" % motor.leer_estado().get("tipo_evento"))
+    poner_tipo("otro", tipo_fiesta="xv", nombre_xv="Otro torneo", terminado_t=ahora - 100, _datos_t=ahora)
+    motor.archivar_material("Torneo")
+    di(motor.leer_estado().get("tipo_evento") == "otro", "pero si «Otro» se eligió para el nuevo, se queda")
+    poner_tipo("boda", nombre_xv="Ana", terminado_t=ahora, _datos_t=ahora - 100)
+    motor.archivar_material("Ana")
+    di(motor.leer_estado().get("tipo_evento") == "boda", "una boda sigue siendo boda")
+
+    class Alto(Exception):
+        pass
+
+    def alto(*_a):
+        raise Alto()
+    import vision_ia as via
+    guarda = am._de_nuevo_con_la_grande, am._clave, via.modo_vista, via.modelo, via.en_gpu
+    am._de_nuevo_con_la_grande, am._clave = alto, (lambda r: r)      # (se para ahí: lo que sigue enciende la IA)
+    via.modo_vista, via.modelo, via.en_gpu = (lambda *_a: "grande"), (lambda *_a: "gemma"), (lambda *_a: True)
+    try:
+        for tipo, queda in (("boda", False), ("otro", True)):
+            poner_tipo(tipo)
+            cache = {"a": {"ia": {"tema": "otro", "v": 99}}, "b": {"ia": {"momento": "FIESTA", "v": 99}}}
+            try:
+                am._ver_con_ia(cache, [("video", "a"), ("video", "b")], lambda *_a: None)
+            except Alto:
+                pass
+            di(bool(cache["a"]["ia"]) == queda and cache["b"]["ia"].get("v") == 99,
+               "siendo «%s», lo mirado como «Otro» %s y lo de una fiesta no se toca" % (tipo, "vale" if queda else "se vuelve a mirar"))
+        via.modelo = lambda *_a: None
+        poner_tipo("boda")
+        cache = {"a": {"ia": {"tema": "otro", "sirve": False, "v": 99}}}
+        try:
+            am._ver_con_ia(cache, [("video", "a")], lambda *_a: None)
+        except Alto:
+            pass
+        di(cache["a"]["ia"].get("sirve") is False, "si la IA no puede contestar ahora, la toma no pierde lo que ya se sabía de ella")
+    finally:
+        am._de_nuevo_con_la_grande, am._clave, via.modo_vista, via.modelo, via.en_gpu = guarda
+
+
+PARTES = {"herencia": herencia, "textos": textos, "preguntas": preguntas, "plantillas": plantillas, "elegir": elegir, "cortes": cortes}
 
 
 def main():

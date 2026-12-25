@@ -10,7 +10,8 @@ IslaPagina {
     id: p
     readonly property var t: i ? i.t : null
     readonly property real k: i ? i.k : 1
-    readonly property bool fino: i ? i.modo === "fino" : true
+    readonly property bool fino: !!i && i.modo === "fino"
+    readonly property bool amplia: !!i && i.modo === "amplio"      // (ninguna de las dos: aún no trabaja; así, al empezar, no asoma nada de antes)
     readonly property bool quieta: !!i && i.quieto_
     readonly property bool vivo: activa && !!i && i.vivo            // (minimizada o con menos movimiento, nada corre)
     readonly property var paso: { var l = t ? t.pasos || [] : [], j; for (j = l.length - 1; j >= 0; j--) if (l[j].estado === "activo") return l[j]
@@ -55,7 +56,7 @@ IslaPagina {
     property string toma: ""
     property int _n: 0
     property int _desde: 0               // cuántas vueltas lleva la misma
-    property var onda: ({ id: "", alto: [], malo: [], modo: "oye", suena: [] })
+    property var onda: ({ cual: "", alto: [], malo: [], modo: "oye", suena: [] })
     property real cabeza: 0
     property string sello: ""
     property bool selloMal: false
@@ -66,14 +67,14 @@ IslaPagina {
     property string frase: ""
     readonly property string fin: t ? t.final : ""
     onFinChanged: if (fin !== "") { _de = ""; posada = -1 } else { toma = ""; _quita() }        // otro evento: nada del de antes
-    function _quita() { onda = { id: "", alto: [], malo: [], modo: "oye", suena: [] }; mueve.stop(); cabeza = 0; frase = ""; _de = ""; _va = 0 }
+    function _quita() { onda = { cual: "", alto: [], malo: [], modo: "oye", suena: [] }; mueve.stop(); cabeza = 0; frase = ""; _de = ""; _va = 0 }
     function _cerca(l, j) { for (var q = Math.min(l.length - 1, Math.max(0, j)); q >= 0; q--) if (l[q]) return String(l[q]); return "" }
     function _abre(s) {                  // «0-9A-Za-z» → de 0 a 1 (datos_analisis._empaca)
         var L = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", r = [], j; s = String(s || ""); for (j = 0; j < s.length; j++) r.push(Math.max(0, L.indexOf(s[j])) / 61); return r }
     function _barras(v, abajo) {         // en 46, cada una con lo más alto de las suyas
         var r = [], j, q, a, b, m; if (!v || !v.length) return r
         for (j = 0; j < 46; j++) { a = Math.floor(j * v.length / 46); b = Math.max(a + 1, Math.floor((j + 1) * v.length / 46)); m = 0; for (q = a; q < b && q < v.length; q++) m = Math.max(m, v[q]); r.push(abajo + (1 - abajo) * Math.max(0, Math.min(1, m))) } return r }
-    function _pon_onda(id, alto, malo, modo, suena, ms) { onda = { id: String(id), alto: alto, malo: malo, modo: modo, suena: suena }; mueve.stop(); if (quieta) { cabeza = 1; return } cabeza = 0; mueve.duration = ms; mueve.start() }
+    function _pon_onda(id, alto, malo, modo, suena, ms) { onda = { cual: String(id), alto: alto, malo: malo, modo: modo, suena: suena }; mueve.stop(); if (quieta) { cabeza = 1; return } cabeza = 0; mueve.duration = ms; mueve.start() }
     NumberAnimation { id: mueve; target: p; property: "cabeza"; from: 0; to: 1; running: false; paused: running && !p.vivo }
     function _marca(id, icono, mal) { if (_de === String(id)) return; _de = String(id); sello = icono; selloMal = mal; selloN++ }
     function _pasa() {
@@ -82,15 +83,15 @@ IslaPagina {
         _n++
         if (que === "mide") {            // la recién medida, con su medida; si esa ya se vio y va otra, la que mide ahora
             l = an.tomas || []; x = l.length ? l[l.length - 1] : null; y = ev.analiza ? t.fotoDe(ev.analiza.archivo) : ""; e = x ? t.fotoDe(String(x.pista || "").split(" · ")[0]) : ""
-            if (x && e && (onda.id !== "m" + x.id || _desde < 5 || !y)) {
+            if (x && e && (onda.cual !== "m" + x.id || _desde < 5 || !y)) {
                 u = e
-                if (onda.id !== "m" + x.id) { l = _barras(_realza(_abre(x.nit), 0.3), 0.14); s = []; for (j = 0; j < 46; j++) s.push((x.malos || []).some(function (m) { return (j + 0.5) / 46 >= m[0] && (j + 0.5) / 46 <= m[1] })); _pon_onda("m" + x.id, l, s, "mide", [], 1900) }
-            } else if (y) { u = y; if (y !== toma && onda.id !== "") _quita() }
+                if (onda.cual !== "m" + x.id) { l = _barras(_realza(_abre(x.nit), 0.3), 0.14); s = []; for (j = 0; j < 46; j++) s.push((x.malos || []).some(function (m) { return (j + 0.5) / 46 >= m[0] && (j + 0.5) / 46 <= m[1] })); _pon_onda("m" + x.id, l, s, "mide", [], 1900) }
+            } else if (y) { u = y; if (y !== toma && onda.cual !== "") _quita() }
         } else if (que === "caras") u = ev.caras ? t.fotoDe(ev.caras.archivo) : ""
         else if (que === "oye") {
             x = clave === "armar" ? da.oyendo : an.oido
             if (x && x.id !== undefined) {
-                if (onda.id !== "o" + x.id) _pon_onda("o" + x.id, _barras(clave === "armar" ? x.onda : _abre(x.vol), 0.08), [], "oye", (x.de || []).filter(function (q) { return q[4] === 1 && p.dibujo(q[5]) !== "" }), clave === "armar" ? 5200 : 8200)
+                if (onda.cual !== "o" + x.id) _pon_onda("o" + x.id, _barras(clave === "armar" ? x.onda : _abre(x.vol), 0.08), [], "oye", (x.de || []).filter(function (q) { return q[4] === 1 && p.dibujo(q[5]) !== "" }), clave === "armar" ? 5200 : 8200)
                 u = x.u || ""; l = x.fotos || []; for (j = 0; j < l.length; j++) if (j === 0 || l[j][0] <= cabeza + 0.02) u = l[j][1]
             }
         } else if (que === "voz") {
@@ -118,7 +119,7 @@ IslaPagina {
         } else if (que === "revela") { x = da.render || {}; l = fs[x.e] || fs[da.actual] || []; u = _cerca(l, Math.floor((x.p || 0) * l.length)) }
         else if (que === "nivel") {
             l = da.master || []; x = l.length ? l[l.length - 1] : null; y = fs[x && x.e ? x.e : da.actual] || []; if (y.length) u = _cerca(y, Math.floor(_n / 2) * 3 % y.length)
-            if (x && (x.b || []).length && onda.id !== "n" + x.id) { _pon_onda("n" + x.id, _nivel(x.a && x.a.length ? x.a : x.b, x), [], "nivel", [], 1300); iguala.a = _nivel(x.b, x); iguala.id = "n" + x.id; iguala.restart() }
+            if (x && (x.b || []).length && onda.cual !== "n" + x.id) { _pon_onda("n" + x.id, _nivel(x.a && x.a.length ? x.a : x.b, x), [], "nivel", [], 1300); iguala.a = _nivel(x.b, x); iguala.cual = "n" + x.id; iguala.restart() }
         }
         if (!u && (toma === "" || _desde >= 4) && (t.fotos || []).length) u = String(t.fotos[Math.floor(_n / 2) % t.fotos.length])      // sin nada nuevo, las del evento, despacio
         if (u && u !== toma) { toma = u; _desde = 0 } else _desde++
@@ -128,7 +129,7 @@ IslaPagina {
     function _nivel(l, x) {              // LUFS por momento, los dos con la misma regla: se ve cuánto subió
         var u = (x.a || []).concat(x.b || []).map(Number).filter(function (v) { return v > -50 }), lo = Math.min.apply(null, u), hi = Math.max.apply(null, u), c = Math.max(14, hi - lo)
         return _barras(l.map(function (v) { return Math.max(0, Math.min(1, (Number(v) - hi + c) / c)) }), 0.08) }
-    Timer { id: iguala; property var a: []; property string id: ""; interval: 1000; onTriggered: if (p.onda.id === id) p.onda = { id: id, alto: a, malo: [], modo: "nivel", suena: [] } }
+    Timer { id: iguala; property var a: []; property string cual: ""; interval: 1000; onTriggered: if (p.onda.cual === cual) p.onda = { cual: cual, alto: a, malo: [], modo: "nivel", suena: [] } }
     Timer { interval: p.i && p.i.fluido && !p.quieta ? 1250 : 2500; running: p.activa && !!p.i && p.i.activa; repeat: true; triggeredOnStart: true; onTriggered: p._pasa() }
 
     // ---- al empezar y en cada cambio, mientras la pieza hace sitio: los pasos, en puntos (el que toca late)
@@ -148,7 +149,7 @@ IslaPagina {
         id: fi
         anchors.fill: parent; opacity: p.fino ? 1 : 0; visible: opacity > 0.004
         // (targetValue y no p.fino: al cambiar, la animación podía salir con la duración de antes y las dos se leían encimadas)
-        Behavior on opacity { id: bf; SequentialAnimation { PauseAnimation { duration: bf.targetValue > 0.5 ? 330 : 0 } NumberAnimation { duration: bf.targetValue > 0.5 ? 260 : 100 } } }
+        Behavior on opacity { id: bf; SequentialAnimation { PauseAnimation { duration: bf.targetValue > 0.5 ? 540 : 0 } NumberAnimation { duration: bf.targetValue > 0.5 ? 240 : 100 } } }
         Text { x: i.ex(402); y: i.ey(450) - height / 2; width: 250 * k; height: 80 * k; verticalAlignment: Text.AlignVCenter; text: p.nombre; color: "white"; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 12
             font { family: i.familia; pixelSize: Math.max(1, 42 * k); weight: Font.DemiBold; letterSpacing: -1.2 * k } }
         ShaderEffect {
@@ -173,7 +174,7 @@ IslaPagina {
     // ---- abierta
     Item {
         id: ab
-        anchors.fill: parent; opacity: p.fino ? 0 : 1; visible: opacity > 0.004
+        anchors.fill: parent; opacity: p.amplia ? 1 : 0; visible: opacity > 0.004
         Behavior on opacity { id: ba; SequentialAnimation { PauseAnimation { duration: ba.targetValue > 0.5 ? 300 : 0 } NumberAnimation { duration: ba.targetValue > 0.5 ? 300 : 100 } } }
         Text { x: i.ex(432); y: i.ey(650) - height / 2; width: 470 * k; height: 80 * k; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 12; text: p.nombre; color: "white"; font { family: i.familia; pixelSize: Math.max(1, 42 * k); weight: Font.DemiBold; letterSpacing: -1.2 * k } }
         Text { x: i.ex(1112) - width; y: i.ey(650) - height / 2; text: p.falta; color: "#A3A3A9"; font { family: i.familia; pixelSize: Math.max(1, 35 * k); weight: Font.Medium } }
@@ -189,9 +190,9 @@ IslaPagina {
             Rectangle { anchors.fill: parent; color: "black"; opacity: p.que === "caras" ? 0.62 : p.que === "sello" && p.sello !== "" && p.selloMal ? 0.5 : p.que === "voz" && p.frase !== "" ? 0.28 : 0; visible: opacity > 0.004; Behavior on opacity { NumberAnimation { duration: 420 } } }
             component Gesto: Loader { id: g; property bool toca: false; anchors.fill: parent; active: toca || opacity > 0.004; opacity: toca && status === Loader.Ready ? 1 : 0; visible: opacity > 0.004; Behavior on opacity { id: bg; NumberAnimation { duration: bg.targetValue > 0.5 ? 320 : 160; easing.type: Easing.OutQuad } } }
             Gesto { toca: p.que === "caras" && !!p.an.caras
-                sourceComponent: IslaEscenaCaras { k: p.k; personas: p.an.personas; caras: p.an.caras; vivo: p.vivo && !p.fino; quieta: p.quieta } }
-            Gesto { toca: p.que === "mira" || p.que === "sello" && p.sello === "" && !p.juez; sourceComponent: IslaEscenaMira { k: p.k; quieta: !p.vivo || p.fino; mira: p.toma } }
-            Gesto { toca: ["mide", "oye", "nivel"].indexOf(p.que) >= 0 && p.onda.id !== ""
+                sourceComponent: IslaEscenaCaras { k: p.k; personas: p.an.personas; caras: p.an.caras; vivo: p.vivo && p.amplia; quieta: p.quieta } }
+            Gesto { toca: p.que === "mira" || p.que === "sello" && p.sello === "" && !p.juez; sourceComponent: IslaEscenaMira { k: p.k; quieta: !p.vivo || !p.amplia; mira: p.toma } }
+            Gesto { toca: ["mide", "oye", "nivel"].indexOf(p.que) >= 0 && p.onda.cual !== ""
                 sourceComponent: Item {
                     id: go
                     readonly property int paso: Math.floor(p.cabeza * 46)          // (de barra en barra, no en cada cuadro)

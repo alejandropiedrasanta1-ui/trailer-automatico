@@ -64,7 +64,8 @@ Item {
     }
     NumberAnimation { id: suelta; target: dibujoLlave; property: "scale"; to: 1; duration: 380; easing.type: la.bota_; easing.overshoot: 2 }
 
-    Rectangle { anchors.fill: parent; anchors.margins: la.grosor * 0.5; radius: width / 2; color: Qt.rgba(0, 0, 0, 0.28) }
+    // (en Isla, un disco negro algo mayor: dentro del aviso no se nota y, al volar sobre el fondo claro, es una isla chica)
+    Rectangle { anchors.fill: parent; anchors.margins: la.isla ? -la.grosor * 1.1 : la.grosor * 0.5; radius: width / 2; antialiasing: true; color: la.isla ? "#000000" : Qt.rgba(0, 0, 0, 0.28) }
     Repeater {
         model: la.partes
         Item {

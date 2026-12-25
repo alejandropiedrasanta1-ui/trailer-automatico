@@ -2351,7 +2351,7 @@ def app():
             # 25 ms; dos congelones al abrir -> uno). Basta una pieza de textura escondida desde antes de mostrarla
             # (solo esta ventana: QT_WIDGETS_RHI haria lo mismo con cada menu y cada aviso suelto). TRAILER_RHI=0: como
             # antes.
-            if rutas.ES_WIN and os.environ.get("TRAILER_RHI") != "0":
+            if (rutas.ES_WIN or rutas.ES_MAC) and os.environ.get("TRAILER_RHI") != "0":     # (25-dic: también en Mac, MEDIDO: rehacía la ventana ya a la vista)
                 try:
                     from PySide6.QtWidgets import QRhiWidget
                     self._ancla_rhi = QRhiWidget(self)
@@ -3980,9 +3980,14 @@ def app():
             escribió la persona (None: no la tocó; «»: la borró, vuelve la del material). frase (8-dic, mejora 62):
             la frase del video (None: no se tocó)."""
             if r == 0:
+                import otro
+                antes = self.c_tipo.currentData()
                 self.c_tipo.setCurrentIndex(max(0, int(tipo_i)))
                 self.e_nombre.setText((nombre or "").strip())
                 cambios = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip()}
+                cambia_ia = otro.es(antes) != otro.es(cambios["tipo_evento"])
+                if cambia_ia and antes and not otro.es(antes):
+                    cambios["tipo_fiesta"] = antes          # (25-dic) el evento que siga a un «Otro» vuelve a este (motor.archivar_material)
                 if fecha is not None:
                     cambios["fecha_evento"] = fecha
                 if frase is not None:
@@ -3993,6 +3998,9 @@ def app():
                     motor.poner_datos_evento(cambios)
                 except Exception as ex:
                     registro.info("No se guardo el nombre: %s" % ex)
+                self.est["tipo_evento"] = cambios["tipo_evento"]
+                if cambia_ia and self._en_espera and self.trabajo is None and (getattr(self, "material", None) or {}).get("ok"):
+                    self._preanalizar()                     # (25-dic) la IA pregunta otras cosas en un «Otro»: que lo mire ya, no al empezar
             elif r == 1:
                 self._proyecto_nuevo()
 
@@ -4350,7 +4358,9 @@ def app():
             registro.info(m)
             t = re.match(r"Plantilla automática «([^»]+)»: ([^(]+)", str(m))
             if t:
-                self._pl_prepara = "%s: %s" % (motor.titulo_plantilla(t.group(1)), t.group(2).strip(" .…"))
+                que = re.sub(r"canción «mezcla_[^»]*»?", "su canción", t.group(2))       # (25-dic) sin nombres internos ni «.mp3»
+                que = re.sub(r"\.(mp3|m4a|wav|flac|ogg|aac)(?=»)", "", que)
+                self._pl_prepara = "%s: %s" % (motor.titulo_plantilla(t.group(1)), que.strip(" .…"))
 
         def _cargar_plantillas(self):
             def leer():
@@ -6562,6 +6572,7 @@ def app():
             if accion:
                 self.b_arreglo.setText(i18n.traducir(accion[0]))
             self.b_arreglo.setVisible(bool(accion))
+            self.aviso_t.setWordWrap(False)
             self.aviso_t.setText(texto)
             self.aviso.setCursor(Qt.PointingHandCursor if self._aviso_todo else Qt.ArrowCursor)
             repulir(self.aviso, tipo=tipo)
@@ -6573,7 +6584,9 @@ def app():
             # (con la página del armado a la vista, en su renglón: sus piezas se pintan por encima de lo que flota)
             if _mejora(2831) and self.b_actualizar.isHidden() and not self.panel_trabajo.isVisible():
                 self._aviso_flota()
-            elif self.panel_trabajo.isVisible() and self.trabajo_qml is not None and not accion:
+            elif (self.panel_trabajo.isVisible() and self.trabajo_qml is not None and not accion
+                  # (25-dic) ya en el final la pastilla no se ve, y la versión lista necesita su botón: esos, en la franja
+                  and self.b_actualizar.isHidden() and not self.trabajo_qml.raiz.property("final")):
                 self._aviso_en_pagina(texto)             # (24-dic) en la pastilla de la página: la franja la empujaba 30 px
                 return
             else:
@@ -6596,12 +6609,16 @@ def app():
 
         def _aviso_entero(self, _e=None):
             """(24-dic) Un clic en la cápsula enseña el aviso completo (nada sale al pasar el ratón: la persona, 1-dic)."""
-            todo, self._aviso_todo = getattr(self, "_aviso_todo", ""), ""
-            if not todo or not self._flotando or self._aviso_yendo:
+            todo = getattr(self, "_aviso_todo", "")
+            if not todo or self._aviso_yendo:
                 return
+            self._aviso_todo = ""
             self.aviso_t.setText(todo)
             self.aviso.setCursor(Qt.ArrowCursor)
-            self._colocar_aviso()
+            if self._flotando:
+                self._colocar_aviso()
+            else:                                        # (25-dic) la franja fija (la que lleva botón): en dos renglones si hace falta
+                self.aviso_t.setWordWrap(True)
             self.t_aviso.start(max(9000, self.t_aviso.remainingTime()))
 
         def _aviso_en_pagina(self, texto):
@@ -7477,6 +7494,15 @@ def app():
 
         def dropEvent(self, e):
             archivos = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+            if archivos and self._isla_puesta() and self.paginas.currentIndex() in (4, 5):
+                # (25-dic) con Isla, un video soltado en Horizontal o Vertical es una plantilla, como en las páginas de siempre
+                import plantillas_ui
+                if all(a.lower().endswith(plantillas_ui.VIDEO_EXT) for a in archivos):
+                    self._soltar_fuera()
+                    e.acceptProposedAction()
+                    f = self._soltar_plantillas_trailer if self.paginas.currentIndex() == 4 else self._soltar_plantillas
+                    QTimer.singleShot(0, lambda: f(archivos))
+                    return
             s = getattr(self, "soltar_qml", None)
             cae = bool(archivos) and s is not None and s.a_la_vista()
             if not cae:
@@ -7522,7 +7548,8 @@ def app():
             self.flujo = "mirando"
             self._soltado = (archivos, tipo)
             self._ir("Inicio")
-            self.titulo.setText("Mirando…")
+            import i18n
+            self.titulo.setText(i18n.traducir("Mirando…"))
             self._sub(" ")
             qt_kit.correr_en_hilo(self, lambda: (motor.examinar_origen(archivos, tipo), motor.evento_actual(),
                                                  motor.es_evento_nuevo()), self._recibido)
@@ -7581,7 +7608,8 @@ def app():
                 antes = self._foto_escrito(barra=True, sala=True) if _mejora(2933) else None
                 de = self._rect_astro()
                 self._copia_a_la_vista = True
-                self.titulo.setText("Copiando…")
+                import i18n
+                self.titulo.setText(i18n.traducir("Copiando…"))
                 self._sub("%d fotos · %d videos · %d dron  ·  %.1f GB" % (c["foto"], c["video"], c["dron"],
                                                                           examen["bytes"] / 1e9), "ok")
                 self.boton.poner_estado("trabajando", centro="Copiando")
@@ -7653,10 +7681,11 @@ def app():
             i = self.c_tipo.findData(tipos[0]) if len(tipos) == 1 else -1
             if i >= 0 and i != self.c_tipo.currentIndex():
                 registro.info("El nombre de la carpeta dice «%s»: el evento queda de ese tipo." % self.c_tipo.itemText(i))
+                antes = self.c_tipo.currentData()
                 self.c_tipo.setCurrentIndex(i)       # (de ahí cambia su música, como al elegirlo a mano)
                 self.est["tipo_evento"] = tipos[0]
                 try:                                 # y guardado YA: el análisis que empieza ahora lo lee del estado
-                    motor.poner_datos_evento({"tipo_evento": tipos[0]})
+                    motor.poner_datos_evento(dict({"tipo_evento": tipos[0]}, **({"tipo_fiesta": antes} if tipos[0] == "otro" and antes else {})))
                 except Exception as ex:
                     registro.info("No se guardó el tipo del evento: %s" % ex)
 
@@ -7810,6 +7839,10 @@ def app():
                 for w, k in ((self.e_nombre, "nombre_xv"), (self.e_frase, "frase"), (self.e_fecha, "fecha_lugar")):
                     w.setText(str(est_n.get(k) or ""))
                 self.est.update({k: est_n.get(k, "") for k in ("nombre_xv", "frase", "fecha_lugar")})
+                i = self.c_tipo.findData(est_n.get("tipo_evento"))
+                if i >= 0 and self.c_tipo.currentData() == "otro" and i != self.c_tipo.currentIndex():
+                    self.c_tipo.setCurrentIndex(i)           # (25-dic) el anterior era un «Otro»: este vuelve a la fiesta de antes
+                    self.est["tipo_evento"] = est_n["tipo_evento"]
             try:                                         # (1.6.0) la lista de la sala de espera
                 self._carpetas = [c for c in (motor.leer_estado().get("carpetas") or []) if isinstance(c, str)]
             except Exception:

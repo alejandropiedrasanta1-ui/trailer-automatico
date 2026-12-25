@@ -2583,7 +2583,7 @@ Item {
                                         border.width: 2; border.color: zonaH.containsMouse ? "#F4F5F5" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.85)
                                         Image { anchors.fill: parent; anchors.margins: 3; fillMode: Image.PreserveAspectFit; source: modelData.url; asynchronous: true; sourceSize.width: 384 } }
                                     Text { id: hojaT; x: 108; anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData.texto || modelData.n + (modelData.n === 1 ? " cosa para revisar" : " cosas para revisar")
+                                        text: modelData.texto || modelData.n + " " + qsTr(modelData.n === 1 ? "cosa para revisar" : "cosas para revisar")
                                         color: "#F3D58C"; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.DemiBold }
                                     MouseArea { id: zonaH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: raiz.abrirArchivo(modelData.ruta) }
@@ -2691,7 +2691,7 @@ Item {
             readonly property real hueco: raiz.u(12)
             // (9-dic) en la ventana «alta» las tarjetas van en FILA bajo la escena (hasta 2 filas; más, corre); en las demás, una
             // debajo de otra (de dos en dos si ni así caben)
-            readonly property int cols: raiz.alta ? Math.max(1, Math.min(Math.max(1, n), Math.floor((width + hueco) / (raiz.u(250) + hueco)))) : libre / Math.max(1, n) - hueco < raiz.u(56) ? 2 : 1
+            readonly property int cols: raiz.alta ? Math.max(1, Math.min(Math.max(1, n), Math.floor((width + hueco) / (raiz.u(250) + hueco)))) : (centro.height - pie - (conInsignias ? raiz.u(110) : 0)) / Math.max(1, n) - hueco < raiz.u(56) ? 2 : 1
             readonly property int filasV: Math.ceil(n / cols)
             readonly property real anchoT: Math.floor((width - (cols - 1) * hueco) / cols)
             readonly property real altoFila: n === 0 ? 0 : raiz.u(10) + Math.min(2, filasV) * (raiz.u(filasV > 1 ? 84 : 118) + hueco)
@@ -3013,7 +3013,7 @@ Item {
         Rectangle { anchors.fill: parent; radius: height / 2; visible: bf.lleno; color: Qt.rgba(244 / 255, 245 / 255, 245 / 255, bfZ.containsMouse ? 1 : 0.96) }
         Vidrio { anchors.fill: parent; radio: height / 2; tinteA: 0.07; visible: !bf.lleno
             encima: bfZ.containsMouse; apretado: bfZ.pressed }
-        Text { id: bfT; anchors.centerIn: parent; text: bf.texto
+        Text { id: bfT; anchors.centerIn: parent; text: qsTr(bf.texto)
             color: bf.lleno ? "#101214" : "#F4F5F5"; font.family: raiz.familia; font.pixelSize: 16; font.weight: Font.DemiBold }
         MouseArea { id: bfZ; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bf.clic() }
     }

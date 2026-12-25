@@ -488,11 +488,12 @@ static class Instalador
     /// <summary>Qué va a pasar con la carpeta que se ve, en una frase corta (lo del sitio lo cuenta la barra del disco).</summary>
     public static string Explicar(string casa)
     {
-        if (SinDisco != null) return "Tu trabajo está en " + SinDisco + ", que no está conectado. Conéctalo y vuelve a abrirme.";
+        bool yaEsCasa = casa != null && File.Exists(Path.Combine(casa, MARCA_CASA));       // (25-dic) el disco está, con otra letra: su trabajo es este
+        if (SinDisco != null && !yaEsCasa) return "Tu trabajo está en " + SinDisco + ", que no está conectado. Conéctalo y vuelve a abrirme.";
         if (casa == null) return DatosAntes < 0 ? "Midiendo lo que ya tienes…" : "Se actualiza donde está. Con CAMBIAR, todo junto en otra carpeta o disco.";
         if (MismaRuta(casa, CasaAntes)) return "Se actualiza aquí mismo.";
         if (DatosAntes < 0 && Antes != null) return "Midiendo lo que ya tienes…";
-        if (DatosAntes <= 0 && File.Exists(Path.Combine(casa, MARCA_CASA))) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
+        if (DatosAntes <= 0 && yaEsCasa) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
         return DatosAntes > 0 ? "Lo que ya tienes pasa aquí, sin perder nada." : "Todo queda en esta carpeta.";
     }
 

@@ -42,7 +42,7 @@ IslaPagina {
     function foto(cual, corte) { return String(fotos[(cual * 2 + corte) % fotos.length]) }
     readonly property bool conFotos: !hay || automatica(pl) || !pl.portada
     Repeater { model: v.vive && v.conFotos ? 2 : 0       // las dos que siguen, ya leídas: el corte no espera
-        Image { required property int index; visible: false; asynchronous: true; autoTransform: true; mipmap: true; sourceSize.width: 1100; source: v.foto(Math.max(0, v.idx), regla.n + 1 + index) } }
+        Image { required property int index; visible: false; asynchronous: true; autoTransform: true; mipmap: true; sourceSize.width: 1280; source: v.foto(Math.max(0, v.idx), regla.n + 1 + index) } }
     // ---- dónde va cada una según su turno: 0 = la elegida; 1 y 2 = las que esperan; las demás, escondidas al lado que les toca
     function sitio(turno, n) {
         if (turno === 0) return [180, 100, 340, 604, 64, 1]
@@ -63,7 +63,7 @@ IslaPagina {
             property int funde: 420
             function _pinta() {
                 if (!v || !regla) return         // (llega tarde: la carta ya no está)
-                if (turno < 3 || s[5] > 0 || turno === cuantas - 1) cerca = true
+                if (turno < 4 || turno === cuantas - 1) cerca = true
                 if (!cerca) return
                 var x = cartel ? String(o.portada) : v.foto(index, turno === 0 ? regla.n : 0)
                 if (x !== toma) { funde = turno === 0 && regla.n > 0 ? 90 : 460; toma = x }
@@ -73,14 +73,18 @@ IslaPagina {
             Component.onCompleted: _pinta()
             Connections { target: v; function onFotosChanged() { Qt.callLater(carta._pinta) } }
             Connections { target: regla; enabled: carta.turno === 0; function onNChanged() { Qt.callLater(carta._pinta) } }
-            x: i.ex(s[0]); y: i.ey(s[1]); width: s[2] * k; height: s[3] * k; z: turno === 0 ? 20 : 12 - Math.min(9, turno)
+            // (viaja en las medidas de Isla, 1600×900: al estirar la ventana va pegada a ella)
+            property real vx: s[0]; Behavior on vx { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
+            property real vy: s[1]; Behavior on vy { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
+            property real van: s[2]; Behavior on van { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
+            property real val: s[3]; Behavior on val { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
+            property real vr: s[4]; Behavior on vr { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
+            property real alza: turno === 0 ? 48 : 20; Behavior on alza { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
+            x: i.ex(vx); y: i.ey(vy); width: van * k; height: val * k; z: turno === 0 ? 20 : 12 - Math.min(9, turno)
             property real asoma: s[5]; Behavior on asoma { enabled: v.vive; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
             opacity: asoma * v.g(Math.min(3, turno)) * (turno === 0 ? v.cabe : 1); visible: opacity > 0.01
-            Behavior on x { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } } Behavior on y { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
-            Behavior on width { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } } Behavior on height { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
-            IslaFoto { anchors.fill: parent; fuente: carta.toma; funde: carta.funde; radio: (carta.turno === 0 ? 64 : 50) * k; Behavior on radio { NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
+            IslaFoto { anchors.fill: parent; lado: 1280; fuente: carta.toma; funde: carta.funde; radio: carta.vr * k
                 viva: v.vive && carta.turno === 0 && !carta.cartel; oscuro: carta.turno === 0 ? 0 : v.hay ? 0.46 : 0.68; pie: v.hay ? 1 : 0.7; base: "#19191C"; Behavior on oscuro { NumberAnimation { duration: 460 } } }
-            property real alza: turno === 0 ? 48 : 20; Behavior on alza { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
             Text { id: tiempo; visible: v.hay; x: 30 * k; y: parent.height - height - carta.alza * k
                 text: v.dur(carta.o.dur); color: "white"; opacity: carta.turno === 0 ? 1 : 0.75; font { family: i.familia; pixelSize: Math.max(1, 34 * k); weight: Font.DemiBold; letterSpacing: -0.6 * k } }
             Text { x: tiempo.x + tiempo.width + 16 * k; width: 310 * k - x; anchors.baseline: tiempo.baseline; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; text: qsTr(v.titulo(carta.o)); color: "white"; opacity: v.hay && carta.turno === 0 ? 0.8 : 0; visible: opacity > 0.01; Behavior on opacity { NumberAnimation { duration: carta.turno === 0 ? 420 : 120 } }

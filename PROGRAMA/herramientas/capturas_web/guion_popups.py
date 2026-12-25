@@ -57,7 +57,7 @@ class Guion:
                                                 clave="TA-ABCD-EFGH-JKLM-NPQR")),
             ("botones", lambda: w._popup("Tres botones que no caben en una fila.", ("Renderizar todos los videos que edité a mano", "Ver el registro "
                                          "de errores completo", "Dejarlo para más tarde"), "pregunta", "¿Qué hago con lo editado?")),
-            ("registro", self.registro), ("encima", self.encima), ("menu", self.menu),
+            ("registro", self.registro), ("encima", self.encima), ("cine", self.cine), ("cine_en_uso", lambda: self.cine(True)), ("menu", self.menu),
         ]
         solo = [s for s in os.environ.get("CAP_POPUPS", "").split(",") if s]
         self.pasos = [(4500, None)]
@@ -131,6 +131,18 @@ class Guion:
         datos = dict({"modo": modo, "n": 3, "que": "días", "parte": 1.0}, **d)
         datos["destino"] = [int(x) for x in self.w.aro_prueba.sitio()]
         self.w._popup_qml_al_momento().preguntar("", motivo, ("", "", ""), "info", 0, 2, "licencia", datos)
+
+    def cine(self, en_uso=False):
+        """La vista «Cine» de una plantilla (aquí, con el ejemplo de una intro)."""
+        import sys
+        import rutas
+        sys.path.append(os.path.join(rutas.PROGRAMA, "armado"))
+        import intro_fotos
+        import piezas
+        import vistas_ajustes
+        v = vistas_ajustes.VistaCine(intro_fotos.muestra("zoom")[0], "Boda 1", "31 planos · 29 s · ritmo rápido", vertical=False, en_uso=en_uso,
+                                     usar=lambda n: None, alto_max=self.w.height() - piezas.px(160), ancho_max=self.w.width() - piezas.px(200))
+        piezas.preguntar(self.w, "Boda 1", "", (), "info", 0, contenido=v, lleno=True)
 
     def encima(self):
         """Un aviso (QML) sobre otro (de widgets, con su lista dentro): los dos, del mismo estilo."""
@@ -243,7 +255,9 @@ class Guion:
                 p.botones[-1].click()
                 return
             except Exception:
-                pass
+                if hasattr(p, "_cerrar"):                     # la vista «Cine» no lleva botones
+                    p._cerrar(0)
+                    return
         q = getattr(w, "popup_qml", None)
         if q is not None and q.abierto() and q.botones:
             q.botones[-1].click()

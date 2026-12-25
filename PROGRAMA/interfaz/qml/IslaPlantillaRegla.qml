@@ -34,7 +34,7 @@ Item {
         var cada = Math.ceil(m.length / 120), rayas = m.filter(function (x, y) { return y % cada === 0 }), antes = []
         for (j = 0; j < _cuantas; j++) antes.push(_pos(j))
         recompone.stop(); vuelve.stop()
-        _es = es; n = 0; _marcas = m; _vuelta = c.length ? s * 1000 : (m.length + 1) * 2600
+        _es = es; n = 0; _marcas = m; _vuelta = Math.max(1000, c.length ? s * 1000 : (m.length + 1) * 2600)
         _a = rayas; _de = antes.length ? antes : rayas
         if (vivo && !primera) { p = 0; vuelve.start(); recompone.start() } else { p = 1; f = 0; _de = rayas }
     }
@@ -49,7 +49,11 @@ Item {
     onVivoChanged: if (!vivo) { vuelve.stop(); recompone.stop(); p = 1; _de = _a; f = 0; n = 0 }
     NumberAnimation { id: recompone; target: regla; property: "p"; from: 0; to: 1; duration: 760; easing.type: Easing.OutQuint; onFinished: regla._de = regla._a }
     NumberAnimation { id: vuelve; target: regla; property: "f"; to: 0; duration: 620; easing.type: Easing.OutQuint }
-    NumberAnimation { id: avanza; target: regla; property: "f"; from: 0; to: 1; duration: Math.max(1000, regla._vuelta); loops: Animation.Infinite; running: regla.vivo && !vuelve.running && regla._marcas.length > 0 }
+    // por el reloj y no por los cuadros pintados (MEDIDO: con el equipo a tope, una animación de siempre iba un 15 % más lenta que el video)
+    FrameAnimation { id: avanza; running: regla.vivo && !vuelve.running && regla._marcas.length > 0
+        property real salio: 0
+        onRunningChanged: salio = Date.now()
+        onTriggered: regla.f = (Math.max(0, Date.now() - salio) % regla._vuelta) / regla._vuelta }
 
     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Math.max(1, 2 * regla.k); radius: height / 2; color: "white"; opacity: 0.24 }
     Repeater { model: regla._cuantas

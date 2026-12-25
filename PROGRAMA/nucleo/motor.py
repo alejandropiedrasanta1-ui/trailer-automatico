@@ -1220,6 +1220,9 @@ def archivar_material(nombre):
         if nuevos and clave in DATOS_EVENTO:
             continue
         est.pop(clave, None)
+    import otro
+    if not nuevos and otro.es(est.get("tipo_evento")):   # (25-dic) un «Otro» no se hereda: vuelve la fiesta de antes de él
+        est["tipo_evento"] = str(est.get("tipo_fiesta") or "boda")
     est["_datos_t"] = est["_carpetas_t"] = time.time()   # lo borrado (o lo que queda) manda sobre copias viejas
     guardar_estado(est)
     return destino, n

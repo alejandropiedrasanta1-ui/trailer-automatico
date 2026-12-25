@@ -75,8 +75,9 @@ def dentro(a):
             self.widget.setClearColor(QColor("#EFEFF2"))
             hay["isla"] = r = self.widget.rootObject()
             r.setProperty("t", self.raiz)
-            r.setProperty("e", {"pagina": 0, "trabajo": True, "carpetas": [{"nombre": "Boda Ana y José", "ruta": "x"}], "nombre": "Ana & José", "fotos": fotos,
-                                "salidas": [], "hecho": [], "logo": QUrl.fromLocalFile(os.path.join(PROG, "recursos", "icono_fuente.png")).toString()})
+            hay["e"] = e = {"pagina": 0, "trabajo": not a.empieza, "foto": 260, "video": 96, "dron": 4, "carpetas": [{"nombre": "Boda Ana y José", "ruta": "x"}], "nombre": "Ana & José", "fotos": fotos,
+                                "salidas": [], "hecho": [], "logo": QUrl.fromLocalFile(os.path.join(PROG, "recursos", "icono_fuente.png")).toString()}
+            r.setProperty("e", e)
             if a.abierta:
                 r.setProperty("_mano", True)
                 r.setProperty("fino", False)
@@ -105,7 +106,9 @@ def dentro(a):
     ve._ventana_simulada = simulada
     texto = ",".join("%s+%g%s" % (time.strftime("%H:%M:%S", time.gmtime(i)), s, "x%g" % v if v != 1 else "") for _e, i, s, v in tramos)
     codigo = a.python.replace("isla.", "HAY['isla'].") if a.python else ""
-    ns = argparse.Namespace(nombre=os.path.join(vm.ESCENAS, ev), mas=[], dia="", de="00:00:00", a="23:59:59", tramos=texto, fotos="", cada=0.0 if a.coste else a.cada,
+    if a.empieza:                                           # (a la primera foto, «Empezar»: las siguientes son el cambio, cuadro a cuadro)
+        codigo = "HAY['e'].get('trabajo') or HAY['isla'].setProperty('e', dict(HAY['e'], trabajo=True)); HAY['e']['trabajo'] = True\n" + codigo
+    ns = argparse.Namespace(nombre=os.path.join(vm.ESCENAS, ev), mas=[], dia="", de="00:00:00", a="23:59:59", tramos=texto, fotos="0.3" if a.empieza else "", cada=0.0 if a.coste or a.empieza else a.cada,
                             video=a.video, tam=a.tam, dpr=a.dpr, cps=30, ancho=1280, sin="", quieto=a.quieto, escena=a.escena, espera=False, rearmado=False, lineas="",
                             salida=a.salida, coste=a.coste, evento="Ana & José", versiones="", base="", recorte="", python=codigo, fluidez="", pantalla=False, como="",
                             dentro="")
@@ -168,7 +171,7 @@ def fuera(a, mas=()):
         if not suyos:
             continue
         orden = [sys.executable, os.path.abspath(__file__), a.modo] + suyos + ["--dentro", "--tam", a.tam, "--dpr", str(a.dpr), "--cada", str(a.cada), "--salida", a.salida] + \
-            (["--siempre"] if a.siempre else []) + (["--quieto"] if a.quieto else []) + (["--debajo-quieta"] if a.debajo_quieta else []) + (["--abierta"] if a.abierta else []) + (["--python", a.python] if a.python else []) + \
+            (["--siempre"] if a.siempre else []) + (["--quieto"] if a.quieto else []) + (["--debajo-quieta"] if a.debajo_quieta else []) + (["--abierta"] if a.abierta else []) + (["--empieza"] if a.empieza else []) + (["--python", a.python] if a.python else []) + \
             (["--video", a.video] if a.video else []) + (["--escena", a.escena] if a.escena else []) + list(mas)
         r = subprocess.run(orden, capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
         dichos += [x for x in (r.stdout + "\n" + r.stderr).split("\n") if x.strip()]
@@ -248,6 +251,7 @@ def main():
     ap.add_argument("--solo", default="")
     ap.add_argument("--siempre", action="store_true", help="la página de siempre, sin Isla")
     ap.add_argument("--abierta", action="store_true", help="la pieza abierta desde el principio")
+    ap.add_argument("--empieza", action="store_true", help="desde la sala: a los 0,3 s se pulsa Empezar; con --video e.mp4, el cambio cuadro a cuadro")
     ap.add_argument("--quieto", action="store_true")
     ap.add_argument("--debajo-quieta", action="store_true", help="la página de siempre, tapada, sin mover nada (para medir lo que cuesta)")
     ap.add_argument("--python", default="")
