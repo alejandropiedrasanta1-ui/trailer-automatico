@@ -1134,6 +1134,36 @@ def caso_otra_con_el_mismo_nombre():
     limpiar(z)
 
 
+def caso_estrena_otra_al_cambiar_el_enlace():
+    """Se corta en el instante de cambiar un enlace de sitio, el programa de antes estrena una carpeta ahí, y se instala en otro disco: no se queda nada atrás."""
+    for que in ("datos", "licencia", "evento"):
+        for fin in ("D", "la misma"):
+            z = zona("estrena enlace")
+            u = basico(z)
+            a, d, e = os.path.join(z, "aqui", "TrailerAutomatico"), u.disco("d"), u.disco("e")
+            u.instalar(a, registrar=False)
+            ev = os.path.join(u.esc, "EVENTO TERMINADO - BODA ANA")
+            p = {"datos": u.datos, "licencia": u.lic, "evento": ev}[que]
+            e0 = mudanza.enlazar
+
+            def corta(desde, hacia):
+                if desde == p:
+                    raise Corte()
+                return e0(desde, hacia)
+            mudanza.enlazar = corta
+            r1 = u.instalar(e)[0]
+            mudanza.enlazar = e0
+            natural = r1 == "corte" and not REAL["lexists"](p)
+            nuevo, ficha = {"datos": (os.path.join(p, "config.json"), "TOK-config_2"), "licencia": (os.path.join(p, "otro.dat"), "TOK-otro"),
+                            "evento": (os.path.join(p, "VIDEO TERMINADO", "FINAL.mp4"), "TOK-final_2")}[que]
+            poner(nuevo, ficha, time.time() + 9)
+            c = d if fin == "D" else a
+            r = u.instalar(c)
+            falta = en_su_sitio(c, FIJOS - {ficha[:-2]} | {ficha})
+            ver(natural and r[0] == "ok" and not falta, "%s, y a %s" % (que, fin), (natural, r, falta, toks(z).get(ficha)))
+            limpiar(z)
+
+
 def caso_vuelve_a_un_intento_pendiente():
     """Se corta hacia E:, se instala en D:, y lo que quedó en E: no se dejó recoger (algo lo tenía abierto): espera «Liberar». Luego se elige E:: todo en su sitio."""
     mal, n = [], 0
@@ -1421,7 +1451,7 @@ def aparte(tareas, juntas):
 
 # Las que un día sacaron un fallo: van siempre primero, y uno repetido sale en un minuto. (Si se toca Caso.persona o Caso.corre, cuentan otra historia: por eso
 # cada fallo está además escrito como un caso_…)
-SEMILLAS = (700708, 200263, 200304, 200975, 201010, 201154, 201198, 201556, 201739, 202019, 202253)
+SEMILLAS = (1100118, 700708, 200263, 200304, 200975, 201010, 201154, 201198, 201556, 201739, 202019, 202253)
 
 
 def al_azar(ini, cuantas, juntas):

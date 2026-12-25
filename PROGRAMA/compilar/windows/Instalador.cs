@@ -810,6 +810,7 @@ static class Instalador
         int n = 0;
         foreach (Process p in Process.GetProcessesByName(APP))
         {
+            if (YaTermino(p.Id)) continue;
             try { p.CloseMainWindow(); if (!p.WaitForExit(4000)) p.Kill(); n++; } catch { }
         }
         return n;
@@ -850,6 +851,15 @@ static class Instalador
 
     /// <summary>(1.9.44) Borra una carpeta de trabajo del instalador si esta; si no se puede, se queda (la proxima
     /// instalacion lo intenta otra vez).</summary>
+    // (25-dic, VISTO: un proceso ya terminado que un controlador no soltaba seguía en la lista de Windows, y el instalador decía «Hay un
+    // armado corriendo» hasta reiniciar el equipo) ¿Ese proceso YA terminó, aunque Windows lo siga nombrando?
+    static bool YaTermino(int id)
+    {
+        try { using (Process p = Process.GetProcessById(id)) return p.HasExited; }
+        catch (ArgumentException) { return true; }               // ya no está
+        catch { return false; }                                  // está, y no deja mirarlo: cuenta como vivo
+    }
+
     // (2-dic) ¿Hay un armado en marcha? (el proceso del armado es el mismo .exe con «--trabajo»)
     static bool ArmadoCorriendo()
     {
@@ -857,7 +867,7 @@ static class Instalador
         try
         {
             using (System.Management.ManagementObjectSearcher s = new System.Management.ManagementObjectSearcher(
-                "SELECT CommandLine FROM Win32_Process WHERE Name='" + EXE + "'"))
+                "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='" + EXE + "'"))
             {
                 foreach (System.Management.ManagementObject o in s.Get())
                 {
@@ -865,7 +875,8 @@ static class Instalador
                     // (20-dic) «--preparacion» (trabajo_aparte.PREPARACIONES: AUTOMATICO 1-3 al abrir, el plan
                     // adelantado...) no es un armado: se corta con el programa y se rehace la próxima vez
                     if (linea != null && linea.IndexOf("--trabajo", StringComparison.OrdinalIgnoreCase) >= 0
-                        && linea.IndexOf("--preparacion", StringComparison.OrdinalIgnoreCase) < 0)
+                        && linea.IndexOf("--preparacion", StringComparison.OrdinalIgnoreCase) < 0
+                        && !YaTermino(Convert.ToInt32(o["ProcessId"])))
                         return true;
                 }
             }

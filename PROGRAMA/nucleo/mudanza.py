@@ -313,7 +313,8 @@ def _reenlazar(desde, hacia):
 
 
 def _enlaces_a_medias():
-    """Lo que un corte dejó en _reenlazar: si el nuevo no llegó a ponerse, vuelve el de antes."""
+    """Lo que un corte dejó en _reenlazar: si el nuevo no llegó a ponerse, vuelve el de antes. Si en ese instante el programa de antes estrenó una carpeta ahí,
+    se juntan en la de verdad y manda la estrenada: quitar el enlace era dejar atrás todo lo demás."""
     escritorio = rutas._escritorio()
     try:
         eventos = [os.path.join(escritorio, x[:-len(A_MEDIAS)]) for x in os.listdir(escritorio) if x.startswith(rutas.PREFIJO_TERMINADO) and x.endswith(A_MEDIAS)]
@@ -322,6 +323,9 @@ def _enlaces_a_medias():
     for x in [x[0] for x in _origenes()] + [x[0] for x in _apuntado().get("enlaces") or []] + eventos:
         if es_enlace(x + A_MEDIAS):
             try:
+                lleva = os.path.realpath(x + A_MEDIAS)
+                if os.path.isdir(x) and not es_enlace(x) and os.path.isdir(lleva) and _disco(x) == _disco(lleva):
+                    _mover_datos(x, lleva, hacer=lambda de, a: _juntar(de, a, relevo=lambda _d: "al lado"))
                 os.rmdir(x + A_MEDIAS) if os.path.lexists(x) else os.rename(x + A_MEDIAS, x)
             except OSError:
                 pass
