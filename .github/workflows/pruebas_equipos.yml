@@ -225,7 +225,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/disco" && hdiutil attach "$DMG" -nobrowse -noverify -noautoopen -mountpoint "$RUNNER_TEMP/disco" >/dev/null
           APP="$(find "$RUNNER_TEMP/disco" -maxdepth 2 -name TrailerAutomatico.app | head -1)"
           ZIP="$(find "$RUNNER_TEMP/disco" -maxdepth 5 -name TrailerAutomatico.zip | head -1)"
-          if [ -n "$APP" ]; then ditto "$APP" /Applications/TrailerAutomatico.app; else ditto -x -k "$ZIP" /Applications; fi
+          if [ -n "$APP" ]; then ditto "$APP" /Applications/TrailerAutomatico.app; else ditto -x -k "$ZIP" /Applications/TrailerAutomatico.app; fi       # (el .zip va sin la carpeta)
           hdiutil detach "$RUNNER_TEMP/disco" -force >/dev/null || true
           codesign --verify --deep /Applications/TrailerAutomatico.app && echo "firma bien"
           find /Applications/TrailerAutomatico.app -name version.txt | head -1 | xargs cat

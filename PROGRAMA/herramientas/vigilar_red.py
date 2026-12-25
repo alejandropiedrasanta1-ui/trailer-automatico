@@ -488,6 +488,17 @@ class CapturaWindows:
         return r
 
 
+def nacio_windows(pid):
+    k, t = ctypes.WinDLL("kernel32"), [w.FILETIME() for _ in range(4)]
+    k.OpenProcess.restype = w.HANDLE
+    h = w.HANDLE(k.OpenProcess(0x1000, False, pid))
+    if not h:
+        return None
+    ok = k.GetProcessTimes(h, *[ctypes.byref(x) for x in t])
+    k.CloseHandle(h)
+    return ((t[0].dwHighDateTime << 32) + t[0].dwLowDateTime) / 1e7 - 11644473600.0 if ok else None
+
+
 def ruta_windows(pid):
     """La ruta del .exe de un proceso, o «»."""
     k, n = ctypes.WinDLL("kernel32"), w.DWORD(1024)
@@ -504,6 +515,11 @@ def procesos():
     return procesos_windows() if WIN else procesos_mac()
 
 
+def nacio(pid):
+    """Cuándo nació ese proceso (como time.time()), o None si no deja mirarlo. En Mac siempre 0: allí los números tardan mucho en repetirse."""
+    return nacio_windows(pid) if WIN else 0.0
+
+
 def control():
     """Una conexión conocida, de un proceso hijo NUESTRO: la captura la tiene que ver con su nombre (el hijo espera, para que dé tiempo)."""
     p = subprocess.Popen([sys.executable, "-I", "-c",
@@ -516,37 +532,57 @@ def control():
 
 
 class Nuestros:
-    """De quién es cada conexión: del programa que se abrió, de todo lo que cuelga de él y, en Mac, de lo que corre desde su carpeta."""
+    """De quién es cada conexión: del programa que se abrió, de todo lo que cuelga de él y de lo que corre desde su carpeta sin colgar de él (el
+    servicio que actualiza). Un proceso es (número, hora en que nació), y es hijo de otro solo si nació mientras el otro vivía: Windows estrena
+    enseguida el número de uno que se cerró (VISTO por a1851c29ac1260379: el «gh.exe» de otra ventana salía como hijo del programa)."""
 
     def __init__(self, pid, exe):
-        self.pids, self.mios, self.exe, self.rutas = {pid}, {os.getpid()}, os.path.normcase(exe), {}
+        self.vida, self.vivos = {(pid, nacio(pid)): time.time()}, {pid}              # (número, nació) -> última vez que se vio
+        self.exe, self.rutas = os.path.normcase(exe), {}
 
-    def es_el(self, p, orden):
+    def es_el(self, p, cuando, orden):
         """¿Es de ESTE programa aunque no cuelgue de él? En Windows, por la ruta de su .exe: puede haber otro instalado y abierto."""
-        if CASA not in (orden if WIN else orden.split(" --")[0]):
+        if p == os.getpid() or CASA not in (orden if WIN else orden.split(" --")[0]):
             return False
-        if WIN and p not in self.rutas:
-            self.rutas[p] = os.path.normcase(ruta_windows(p))
-        return not WIN or self.rutas[p] == self.exe
+        if WIN and (p, cuando) not in self.rutas:
+            self.rutas[(p, cuando)] = os.path.normcase(ruta_windows(p))
+        return not WIN or self.rutas[(p, cuando)] == self.exe
 
     def mira(self):
-        ahora = procesos()
+        """{pid: (pid del padre, orden)} de todo el equipo, ahora; y en «vivos», los suyos."""
+        ahora, t = procesos(), time.time()
+        nac, suyos = {p: nacio(p) for p in ahora}, {}
+        for p, x in self.vida:
+            suyos.setdefault(p, []).append(x)
 
-        def crece(quien):
-            while True:
-                n = {p for p, (padre, _o) in ahora.items() if padre in quien and p not in quien and p not in self.pids}
-                if not n:
-                    return quien
-                quien |= n
-        crece(self.pids)
-        self.mios = crece(self.mios)                                 # esta prueba y lo que cuelga de ella (sudo, tcpdump, los controles)
-        self.pids |= {p for p, (_d, orden) in ahora.items() if p not in self.mios and p not in self.pids and self.es_el(p, orden)}
-        crece(self.pids)
+        def suma(p):
+            self.vida[(p, nac[p])] = t
+            suyos.setdefault(p, []).append(nac[p])
+        nuevos = [p for p in ahora if nac[p] is not None and (p, nac[p]) not in self.vida]
+        for p in nuevos:
+            if self.es_el(p, nac[p], ahora[p][1]):
+                suma(p)
+        crece = True
+        while crece:
+            crece = False
+            for p in nuevos:
+                padre = ahora[p][0]
+                if (p, nac[p]) not in self.vida and any(y - 0.01 <= nac[p] <= (t if nac.get(padre) == y else self.vida[(padre, y)] + 0.5)
+                                                        for y in suyos.get(padre, ())):
+                    suma(p)
+                    crece = True
+        self.vivos = {p for p in ahora if (p, nac[p]) in self.vida}
+        for p in self.vivos:
+            self.vida[(p, nac[p])] = t
         return ahora
+
+    def es_suya(self, pid, hora):
+        """¿La conexión de ese número, a esa hora, la abrió uno de los suyos?"""
+        return any(p == pid and x - 0.5 <= hora <= (u + 1.0 if WIN else hora) for (p, x), u in self.vida.items())
 
     def trabaja(self, ahora, raiz):
         """¿Hay un trabajo suyo en marcha? El análisis y el armado van en otro proceso del mismo programa."""
-        return any(p != raiz and p in self.pids and CASA in o and (WIN or "--trabajo" in o) for p, (_d, o) in ahora.items())
+        return any(p != raiz and CASA in ahora[p][1] and (WIN or "--trabajo" in ahora[p][1]) for p in self.vivos)
 
 
 class Programa:
@@ -686,10 +722,10 @@ def main(args):
             time.sleep(0.2)
             ahora, t = nuestros.mira(), time.time()
             for f in captura.nuevas():
-                if f[1] in nuestros.pids and (f[2], f[5] or f[3]) not in dichas:
+                if nuestros.es_suya(f[1], f[0]) and (f[2], f[5] or f[3]) not in dichas:
                     dichas.add((f[2], f[5] or f[3]))
                     print("       %5.0f s  %s → %s" % (t - t0, f[2], f[5] or f[3]), flush=True)
-            if raiz not in ahora:
+            if raiz not in nuestros.vivos:
                 bien(False, "el programa se cerró solo a los %d s" % (t - t0))
                 break
             if nuestros.trabaja(ahora, raiz):
@@ -736,7 +772,7 @@ def main(args):
              % ("de antes" if not i else "de después"))
     de = {}
     for h, pid, exe, ip, puerto, nombre in todas:
-        if pid in nuestros.pids or MAC and CASA[:15] in exe:         # (en Mac no hay otro: el que nació y murió entre dos miradas)
+        if nuestros.es_suya(pid, h) or MAC and CASA[:15] in exe:         # (en Mac no hay otro: el que nació y murió entre dos miradas)
             x = de.setdefault((grupo(nombre, ip), nombre or ip), {"veces": 0, "quien": set(), "primera": h})
             x["veces"] += 1
             x["quien"].add(exe)
