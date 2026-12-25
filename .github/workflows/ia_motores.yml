@@ -1,29 +1,34 @@
 # Tráiler automático · CINEMA PRODUCTIONS
-# (1-dic) Arma los MOTORES de las IA grandes (Python 3.14 + PyTorch / faster-whisper) que el programa baja solo
-# (PROGRAMA/nucleo/ia_propia.py), en las maquinas de GitHub (red rapida; la Mac, en una Mac de verdad). Solo Windows y
-# Mac Apple Silicon. NO publica: deja en "Artifacts" las piezas (< 2 GB) y el ia.json de cada una. Despues, en la PC:
+# (1-dic) Arma los MOTORES de las IA grandes (Python 3.14 + PyTorch / faster-whisper) que el programa pone solo (PROGRAMA/nucleo/ia_propia.py),
+# en las maquinas de GitHub (red rapida; la Mac, en una Mac de verdad). Solo Windows y Mac Apple Silicon.
+# (25-dic) En Mac, ademas, llama.cpp con Metal para la IA grande, y los tres se PRUEBAN como los usa el programa: instalados por el, con sus
+# modelos de verdad, sobre fotos de boda y voz (compilar/mac/probar_motor_ia.py).
+# NO publica: deja en "Artifacts" las piezas (< 2 GB) y el ia.json de cada una. Despues, en la PC:
 #   python PROGRAMA/compilar/ia/preparar_ia.py juntar <ia.json de cada artifact>
 #   python PROGRAMA/compilar/ia/preparar_ia.py publicar --piezas <carpeta con todas las piezas>   (muestra el comando)
-# Actions > "Motores de IA" > Run workflow.
+# gh workflow run "Motores de IA" --ref <rama> -f solo=mac
 name: Motores de IA
 on:
   workflow_dispatch:
+    inputs:
+      solo:
+        description: "mac | windows; vacio = todo"
+        required: false
+        default: ""
+permissions:
+  contents: read
 jobs:
   motor:
+    if: ${{ inputs.solo != 'mac' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - variante: win-cuda
-            runner: windows-latest
             voz: true
           - variante: win-cpu
-            runner: windows-latest
             voz: false
-          - variante: mac-arm64
-            runner: macos-15
-            voz: true
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -43,3 +48,37 @@ jobs:
           path: piezas
           retention-days: 7
           compression-level: 0
+  mac:
+    if: ${{ inputs.solo != 'windows' }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Motor de IA (torch con Metal)
+        run: python PROGRAMA/compilar/ia/preparar_ia.py motor mac-arm64 --piezas piezas
+      - name: Motor de la voz (faster-whisper)
+        run: python PROGRAMA/compilar/ia/preparar_ia.py motor mac-arm64 --voz --piezas piezas
+      - name: Motor de la IA grande (llama.cpp con Metal)
+        run: python PROGRAMA/compilar/mac/llama_mac.py piezas
+      - name: Manifiesto de esta variante
+        run: cp PROGRAMA/config/ia.json piezas/ia-mac-arm64.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: motor-mac-arm64
+          path: piezas
+          retention-days: 7
+          compression-level: 0
+      - name: Probarlos como los usa el programa
+        timeout-minutes: 45
+        run: python PROGRAMA/compilar/mac/probar_motor_ia.py piezas prueba
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: prueba-motor-mac
+          path: |
+            prueba/*.txt
+            prueba/*.log
+          retention-days: 7

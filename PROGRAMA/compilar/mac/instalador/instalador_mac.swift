@@ -158,6 +158,7 @@ final class Modelo: ObservableObject {
     @Published var mostradoIA = 0.0
     @Published var disco: Disco?             // lo que va a ocupar todo (se dice ANTES de copiar)
     @Published var cierre = "Ya está en Aplicaciones y en el Dock"
+    var pausa = 1.2                          // lo que se queda a la vista el «¡Listo!» antes de abrir el programa
     var dejarIA: (() -> Void)?               // «dejar para después», mientras se ponen
     var responderIA: ((RespuestaIA) -> Void)?
     var tFase = Date()
@@ -202,7 +203,9 @@ final class Modelo: ObservableObject {
         switch ias {
         case .nada: break
         case .listas(let cuantas): cierre = cuantas == 1 ? "1 IA puesta" : "\(cuantas) IA puestas"
-        case .despues: cierre = "Para las IA que faltan, vuelve a abrir este instalador"
+        case .despues:
+            cierre = "Para las IA que faltan, vuelve a abrir este instalador"
+            pausa = 4.5                      // (que dé tiempo a leerlo)
         }
         fase = 2
         tFase = Date()
@@ -1406,7 +1409,7 @@ final class Instalador: NSObject, NSApplicationDelegate {
             }
         }
         // al terminar: la barra llega al 100 %, se ven las ondas un momento y se abre el programa
-        if m.fase == 2 && !abierto && !esDemo && ahora.timeIntervalSince(m.tFase) > 1.2 {
+        if m.fase == 2 && !abierto && !esDemo && ahora.timeIntervalSince(m.tFase) > m.pausa {
             abierto = true
             abrirYSalir()
         }
