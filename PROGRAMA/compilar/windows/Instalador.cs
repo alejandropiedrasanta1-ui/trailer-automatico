@@ -989,8 +989,21 @@ static class Instalador
 
     static readonly byte[] unTrozo = new byte[1 << 20], otroTrozo = new byte[1 << 20];
 
-    /// <summary>¿Son iguales por dentro? null: pesan lo mismo y uno no se deja leer.</summary>
+    static int paciencia = 25;                                    // cinco segundos en total: con cien archivos así no se espera por cada uno
+
+    /// <summary>¿Son iguales por dentro? null: pesan lo mismo y uno no se deja leer (se insiste un segundo: el antivirus lo tiene un instante).</summary>
     static bool? MismoContenido(string a, string b)
+    {
+        for (int k = 0; ; k++)
+        {
+            bool? igual = Comparar(a, b);
+            if (igual != null || k >= 5 || paciencia <= 0) return igual;
+            paciencia--;
+            Thread.Sleep(200);
+        }
+    }
+
+    static bool? Comparar(string a, string b)
     {
         try
         {
@@ -1037,16 +1050,63 @@ static class Instalador
         return quedan.Count;
     }
 
+    // (25-dic, MEDIDO con el programa de verdad: abierto y sin hacer nada, de sus 4.427 archivos solo estos dos no se dejan ni renombrar. Los coge al arrancar y no los suelta hasta que
+    // acaba. Trabajando coge alguno más, pero un instante —el .pkg—: para eso se insiste en SePuedeApartar y en Renombrar)
+    static readonly string[] LOS_QUE_COGE = { EXE, "_internal\\base_library.zip" };
+
+    /// <summary>¿Es uno de esos dos, pesa lo mismo y es lo mismo en el fondo? Entonces se puede dejar el de antes hasta la próxima (la 1.9.147 lo hacía por el peso, y con todos:
+    /// con un .qml o un .py sería una mezcla de verdad). El .exe es el arrancador: de una versión a otra cambian la fecha y el número, unos bytes; en otro arrancador, miles.
+    /// El .zip son los módulos de Python: los mismos y uno a uno iguales, aunque vayan en otro orden.</summary>
+    static bool DaIgualElDeAntes(string rel, string nuevo, string viejo)
+    {
+        try
+        {
+            if (Array.FindIndex(LOS_QUE_COGE, delegate(string s) { return string.Equals(s, rel, StringComparison.OrdinalIgnoreCase); }) < 0) return false;
+            byte[] a = Entero(nuevo), b = Entero(viejo);
+            if (a.Length != b.Length) return false;
+            if (rel.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return MismosModulos(a, b);
+            int distintos = 0;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) distintos++;
+            return distintos <= 1024;
+        }
+        catch { return false; }
+    }
+
+    static byte[] Entero(string f)
+    {
+        using (FileStream s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (MemoryStream m = new MemoryStream()) { s.CopyTo(m); return m.ToArray(); }
+    }
+
+    static bool MismosModulos(byte[] a, byte[] b)
+    {
+        using (ZipArchive x = new ZipArchive(new MemoryStream(a), ZipArchiveMode.Read), y = new ZipArchive(new MemoryStream(b), ZipArchiveMode.Read))
+        {
+            if (x.Entries.Count == 0 || x.Entries.Count != y.Entries.Count) return false;
+            foreach (ZipArchiveEntry e in x.Entries)
+            {
+                ZipArchiveEntry f = y.GetEntry(e.FullName);
+                if (f == null || f.Length != e.Length) return false;
+                using (Stream p = e.Open(), q = f.Open())
+                    for (int c; (c = p.ReadByte()) >= 0; ) if (c != q.ReadByte()) return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>Lo que se le dice si no se puede: sin nombres de archivos (van al registro) y con lo que lo arregla.</summary>
+    const string REINICIA = "Otro programa no suelta unos archivos. Reinicia el equipo y vuelve a abrirme; mientras, sigue la versión que tenías.";
+
     // (2-dic) La version nueva (carpeta «desde», ya entera) encima de la instalada, archivo por archivo, cuando la carpeta no se puede cambiar entera (DaVinci
     // tiene abiertos sonidos del programa; un proceso que Windows no suelta, sus .dll). (25-dic, VISTO al instalar de verdad: «sin cambios» lo decía el tamaño, y
     // de 34 archivos ocupados dejó 2 que sí habían cambiado, el .exe uno de ellos.) Lo que es igual POR DENTRO se deja; lo que cambió se aparta como «x.viejo» —en
-    // uso no se deja pisar, pero sí renombrar— y el nuevo ocupa su sitio. Primero se mira TODO: si uno no se deja apartar, no se toca nada y devuelve el motivo.
+    // uso no se deja pisar, pero sí renombrar— y el nuevo ocupa su sitio. Primero se mira TODO: si uno no se deja apartar (y no DaIgualElDeAntes), no se toca nada y devuelve el motivo.
     // Si algo falla a mitad, todo vuelve a como estaba. null = hecho.
     static string CopiarEncima(string desde, string hacia, IVista v)
     {
         string lista = Path.Combine(hacia, APARTADOS);
         List<string[]> cambian = new List<string[]>();           // {el nuevo, su sitio, a dónde se aparta el de antes o null}
-        List<string> mal = new List<string>(), apunte = new List<string>();
+        List<string> mal = new List<string>(), apunte = new List<string>(), quedan = new List<string>();
         int iguales = 0, sinLeer = 0, puestos = 0;
         foreach (string x in Directory.GetFiles(desde, "*", SearchOption.AllDirectories))
         {
@@ -1059,10 +1119,12 @@ static class Instalador
             if (File.Exists(d))
             {
                 bool? igual = MismoContenido(x, d);
-                if (igual == null) sinLeer++;                    // (quien lo abrió no deja ni leerlo: lo que es programa sí se deja siempre)
-                if (igual != false) { iguales++; continue; }
+                if (igual == true) { iguales++; continue; }
+                // (quien lo abrió no deja ni leerlo, y pesa lo mismo: un sonido, una foto o una fuente se dejan, como siempre; de lo que es programa no se sabe, y no se mezcla)
+                if (igual == null && rel.StartsWith("_internal\\recursos\\", StringComparison.OrdinalIgnoreCase)) { iguales++; sinLeer++; continue; }
                 if (!SePuedeApartar(d))
                 {
+                    if (DaIgualElDeAntes(rel, x, d)) { quedan.Add(rel); continue; }
                     if (mal.Count == 3) { mal.Add("…"); break; }
                     mal.Add(rel);
                     continue;
@@ -1097,6 +1159,7 @@ static class Instalador
             LimpiarApartados(hacia);
             return "un archivo no se dejó cambiar: " + ex.Message;
         }
+        if (quedan.Count > 0) L(v, "El programa abierto no suelta " + string.Join(" ni ", quedan.ToArray()) + ". Se queda el de antes, que es el mismo salvo la fecha o el orden: lo cambia la próxima actualización.");
         int enUso = LimpiarApartados(hacia);                     // los que ya nadie usa, ahora; los demás, al abrir el programa o en la próxima
         L(v, string.Format("Cambiados {0} archivos; {1} iguales se dejaron{2}; {3} de la versión anterior siguen en uso: se quitan al abrir el programa.",
                            cambian.Count, iguales, sinLeer > 0 ? " (" + sinLeer + " sin poder leerlos: pesan lo mismo)" : "", enUso));
@@ -1308,8 +1371,8 @@ static class Instalador
                 {
                     Borrar(nueva);
                     try { if (Directory.GetFileSystemEntries(vieja).Length == 0) Directory.Delete(vieja); } catch { }
-                    throw new Exception("No se pudo cambiar a la versión nueva (" + ex.Message + "; " + falla + "). La " +
-                                        "versión anterior sigue instalada: cierra Tráiler automático y DaVinci Resolve y vuelve a instalar.");
+                    L(v, "No se pudo cambiar a la versión nueva (" + ex.Message.TrimEnd('.') + "; " + falla + "). Sigue la anterior, entera.");
+                    throw new Exception(REINICIA);
                 }
                 encima = true;
             }
