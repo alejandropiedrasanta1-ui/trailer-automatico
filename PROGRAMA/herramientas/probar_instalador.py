@@ -12,6 +12,7 @@ la persona diga «Liberar»).
       el recorrido entero con las piezas de VERDAD al lado (escribe lo que pesen: de 5,6 a 36 GB) y una foto de cada pantalla
 """
 import ctypes
+import io
 import json
 import msvcrt
 import os
@@ -34,6 +35,10 @@ using System; using System.Diagnostics; using System.IO; using System.Reflection
 class P {
   static int Main(string[] a) {
     string yo = Assembly.GetExecutingAssembly().Location, casa = Path.GetDirectoryName(Path.GetDirectoryName(yo)), o = "";
+    if (a.Length > 1 && a[0] == "--mcp")                     // abierto por la conexión con Claude: su .exe y base_library.zip, cogidos IGUAL que el de verdad (COGIDOS): ni borrar ni renombrar
+      using (FileStream x = new FileStream(yo, FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
+                        y = new FileStream(Path.Combine(Path.GetDirectoryName(yo), "_internal\\base_library.zip"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+        File.WriteAllText(a[1], "abierto"); System.Threading.Thread.Sleep(240000); return 0; }
     foreach (string x in a) o += " \"" + x + "\"";
     ProcessStartInfo s = new ProcessStartInfo(Environment.GetEnvironmentVariable("PRUEBA_PYTHON"), "\"" + Environment.GetEnvironmentVariable("PRUEBA_PUENTE") + "\"" + o);
     s.UseShellExecute = false; s.CreateNoWindow = true; s.EnvironmentVariables["PRUEBA_YO"] = yo;
@@ -139,6 +144,59 @@ class V : Form {                                             // el programa de a
   }
 }
 '''
+# MEDIDO con la 1.9.147 de verdad abierta con --mcp, sin hacer nada: qué deja hacer con cada archivo (0 = sí; 32 = en uso). [leer compartiendo todo, leer sin dejar escribir, leer sin compartir, escribir
+# compartiendo todo, borrar o renombrar]. De sus 4.427 archivos, solo estos dos no se dejan renombrar
+COGIDOS = {"TrailerAutomatico.exe": [0, 0, 32, 32, 32], "_internal\\base_library.zip": [0, 0, 32, 0, 32]}
+
+
+def que_deja(p):
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = ctypes.c_void_p
+    out = []
+    for acceso, comparte in ((0x80000000, 7), (0x80000000, 1), (0x80000000, 0), (0x40000000, 7), (0x10000, 7)):
+        h = k.CreateFileW(ctypes.c_wchar_p(p), acceso, comparte, None, 3, 0, None)
+        out.append(ctypes.get_last_error() if h in (None, ctypes.c_void_p(-1).value) else 0)
+        if not out[-1]:
+            k.CloseHandle(ctypes.c_void_p(h))
+    return out
+
+
+class Cogido:
+    """Un archivo abierto por otro sin dejar borrarlo ni renombrarlo (compartir: 3, leer y escribir; 0, nada: tampoco leerlo)."""
+
+    def __init__(self, p, compartir=3):
+        self.k = ctypes.WinDLL("kernel32")
+        self.k.CreateFileW.restype = ctypes.c_void_p
+        self.h = self.k.CreateFileW(ctypes.c_wchar_p(p), 0x80000000, compartir, None, 3, 0, None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_x):
+        self.k.CloseHandle(ctypes.c_void_p(self.h))
+
+
+def modulos(otro_orden=False, otro_contenido=False):
+    """Un base_library.zip: los mismos módulos, en ese orden o al revés (pesa igual); con otro_contenido, uno cambiado (y pesa igual)."""
+    b, nombres = io.BytesIO(), ["mod_%02d.pyc" % i for i in range(12)]
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
+        for n in reversed(nombres) if otro_orden else nombres:
+            c = (n * 200).encode()
+            z.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), c if not (otro_contenido and n == nombres[3]) else b"X" + c[1:])
+    return b.getvalue()
+
+
+def otra_fecha(exe, bytes_=4):
+    """Ese .exe con otra fecha de compilación (como de una versión a otra); con muchos bytes_, otro arrancador que pesa lo mismo."""
+    b = bytearray(exe)
+    e = int.from_bytes(b[0x3C:0x40], "little")
+    for i in range(4):
+        b[e + 8 + i] ^= 0x5A
+    for i in range(bytes_ - 4):
+        b[len(b) // 3 + i] ^= 0x5A
+    return bytes(b)
+
+
 MOTOR = 'public static class M { public static string V = "version %s"; }'
 AYUDA = r'''
 using System; using System.IO; using System.Runtime.InteropServices; using System.Threading;
@@ -195,6 +253,8 @@ def compilar(zona):
         z.write(os.path.join(zona, "motor_dos.dll"), "_internal/motor.dll")
         z.write(os.path.join(zona, "ayuda_dos.exe"), "_internal/ayuda.exe")
         z.writestr("_internal/version.txt", "9.9.9")
+        z.writestr("_internal/base_library.zip", modulos())
+        z.writestr("_internal/pagina.qml", "Item { width: 200 }")
         z.writestr("_internal/recursos/comun.txt", "de la nueva")
         for i in range(30):
             z.writestr("_internal/lib/%d.bin" % i, os.urandom(40000))
@@ -755,7 +815,7 @@ def nuevas(u, base, lejos, toca):
         de_antes()
         with open(os.path.join(dentro, "motor.dll"), "rb"):  # cambió, y quien lo abrió no deja ni renombrarlo
             c = v.instalar(["/casa=" + os.path.dirname(nueva)], programa)
-            ver(c == 1 and "archivos ocupados que cambiaron: _internal\\motor.dll" in registro(nueva) and ahora() == antes and not viejos() and not os.path.exists(lista),
+            ver(c == 1 and "archivos ocupados que cambiaron: _internal\\motor.dll" in registro(nueva) and "NO SE PUDO: Otro programa no suelta unos archivos. Reinicia el equipo" in registro(nueva) and ahora() == antes and not viejos() and not os.path.exists(lista),
                 "si uno no se deja ni apartar, no se toca nada y lo dice", (c, viejos(), registro(nueva)[-400:]))
         os.rename(os.path.join(dentro, "motor.dll"), os.path.join(dentro, "motor.dll.viejo"))      # se fue la luz entre apartar uno y poner el nuevo
         pm.poner(lista, "_internal\\motor.dll.viejo\n..\\fuera.viejo\n")
@@ -882,6 +942,75 @@ def nuevas(u, base, lejos, toca):
             espera(lambda: False, 0.5)
             ver(z.instalar(["/casa=" + os.path.dirname(nueva)], programa) == 0 and [f for f in os.listdir(programa) if (f.startswith("_") or f.endswith(".x")) and f != "_internal"] == [] and all(archivos().get(f) == buenos[f] for f in buenos),
                 "   y la siguiente no deja ni un resto", sorted(os.listdir(programa)))
+
+    if toca("AA", "EL PROGRAMA ABIERTO TIENE SU .exe Y base_library.zip COGIDOS COMO EL DE VERDAD: SE ACTUALIZA LO DEMÁS, Y CON CUALQUIER OTRO SE NIEGA Y LO DICE EN LLANO"):
+        q = Equipo(base, "Berta", piezas)
+        nueva = os.path.join(lejos, "AA", "TrailerAutomatico")
+        programa = os.path.join(nueva, "Programa")
+        dentro, listo = os.path.join(programa, "_internal"), os.path.join(base, "cargada_aa.txt")
+        exe, zip_ = os.path.join(programa, "TrailerAutomatico.exe"), os.path.join(dentro, "base_library.zip")
+
+        def todo():
+            return {os.path.relpath(os.path.join(d, f), programa): open(os.path.join(d, f), "rb").read() for d, _ds, fs in os.walk(programa) for f in fs if f != "Desinstalar.exe"}
+
+        def pon(p, b):
+            with open(p, "wb") as f:
+                f.write(b)
+
+        def actualiza():
+            return q.instalar(["/casa=" + os.path.dirname(nueva)], programa)
+        ver(actualiza() == 0 if os.path.isdir(programa) else q.instalar(["/casa=" + os.path.dirname(nueva)], q.viejo) == 0, "instalado")
+        buenos = todo()
+
+        def de_antes(zip_de_antes=None, exe_de_antes=None):
+            """La instalada es la versión anterior: esos dos (pesan lo mismo), la versión, una biblioteca y media docena de archivos."""
+            pon(exe, exe_de_antes or otra_fecha(buenos["TrailerAutomatico.exe"])), pon(zip_, zip_de_antes or modulos(otro_orden=True))
+            pon(os.path.join(dentro, "version.txt"), b"9.9.8"), shutil.copyfile(os.path.join(base, "motor_uno.dll"), os.path.join(dentro, "motor.dll"))
+            for i in range(6):
+                pon(os.path.join(dentro, "lib", "%d.bin" % i), b"v" * 40000)
+        dos = {"TrailerAutomatico.exe", "_internal\\base_library.zip"}
+        de_antes()
+        ver(all(len(todo()[f]) == len(buenos[f]) and todo()[f] != buenos[f] for f in dos), "en la anterior esos dos pesan lo mismo y no son iguales")
+        vivo = subprocess.Popen([exe, "--mcp", listo], env=dict(os.environ, PRUEBA_PYTHON=sys.executable))
+        espera(lambda: os.path.isfile(listo) and leer(listo))
+        tiene = {f: que_deja(os.path.join(programa, f)) for f in dos}
+        ver(tiene == COGIDOS, "los tiene cogidos igual que el de verdad", tiene)
+        for vez in (1, 2):                                 # (y otra vez con el mismo atascado: lo mismo, sin restos)
+            c, hay = actualiza(), todo()
+            otros = {f for f in buenos if hay.get(f) != buenos[f]}
+            ver(c == 0 and otros == dos and vivo.poll() is None and set(hay) == set(buenos), "%s: todo es de la nueva menos esos dos" % ("se actualiza sin cerrarlo" if vez == 1 else "y otra vez encima"),
+                (c, sorted(otros)[:6], vivo.poll(), sorted(set(hay) ^ set(buenos))[:4], registro(nueva)[-500:]))
+        ver(hay["_internal\\version.txt"] == b"9.9.9", "la versión que leen el programa y el actualizador (version.txt) es la nueva: no vuelve a actualizarse", hay["_internal\\version.txt"])
+        ver("El programa abierto no suelta TrailerAutomatico.exe ni _internal\\base_library.zip. Se queda el de antes" in registro(nueva), "y el registro dice cuáles y por qué", registro(nueva)[-500:])
+        vivo.kill(), vivo.wait()
+        espera(lambda: False, 0.5)
+        ver(actualiza() == 0 and todo() == buenos, "ya cerrado, la siguiente cambia también esos dos, sin un resto", [f for f in buenos if todo().get(f) != buenos[f]][:5])
+
+        def se_niega(que, cogido, compartir=3, **como):
+            de_antes(**como)
+            pon(os.path.join(dentro, "pagina.qml"), b"Item { width: 100 }")
+            antes = todo()
+            with Cogido(os.path.join(programa, cogido), compartir):
+                c = actualiza()
+            fin = registro(nueva).split("NO SE PUDO: ")[-1].split("\n")[0]
+            ver(c == 1 and todo() == antes and fin == "Otro programa no suelta unos archivos. Reinicia el equipo y vuelve a abrirme; mientras, sigue la versión que tenías." and cogido in registro(nueva), que, (c, fin, [f for f in antes if todo().get(f) != antes[f]][:4]))
+        se_niega("base_library.zip con un módulo distinto (y pesa igual): se niega", "_internal\\base_library.zip", zip_de_antes=modulos(otro_orden=True, otro_contenido=True))
+        se_niega("un .exe con otro arrancador (y pesa igual): se niega", "TrailerAutomatico.exe", exe_de_antes=otra_fecha(buenos["TrailerAutomatico.exe"], 2000))
+        se_niega("un .qml viejo que pesa igual: se niega", "_internal\\pagina.qml")
+        se_niega("un .qml que no se deja ni leer: se niega (no se sabe si es el mismo)", "_internal\\pagina.qml", 0)
+        de_antes()
+        fotos = os.path.join(base, "fotos_aa")
+        with Cogido(os.path.join(dentro, "motor.dll")):
+            p = Pantalla(q, ["/casa=" + os.path.dirname(nueva)], programa, fotos)
+            p.hasta("ACTUALIZAR", 60)
+            p.decir(0x8001)
+            d = p.hasta("REINTENTAR", 120)
+            p.mira("se_niega")
+        ver(d and "Reinicia el equipo y vuelve a abrirme" in d[2] and "ocupados" not in d[2], "y en la ventana, lo mismo: qué hacer, sin nombres de archivos", d)
+        if "--fotos" in sys.argv:
+            shutil.copyfile(os.path.join(fotos, "se_niega.png"), sys.argv[sys.argv.index("--fotos") + 1])
+        p.cerrar()
+        ver(actualiza() == 0 and todo() == buenos, "suelto, se actualiza", [f for f in buenos if todo().get(f) != buenos[f]][:5])
 
     if toca("W", "SU MÚSICA, QUE VIVE DENTRO DEL PROGRAMA, SOBREVIVE A UN CORTE Y A UN ARCHIVO ABIERTO"):
         import mudanza
