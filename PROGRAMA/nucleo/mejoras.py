@@ -2580,9 +2580,9 @@ registrar(2957, "Lo que la IA no contestó, otra vez (en prueba)", False,
 registrar(2958, "En la fiesta larga, video antes que fotos", True,
           "(25-dic, MEDIDO en la boda 62: 250 s de video grabado cambiados por fotos) un plano con gente que se parece a otros no "
           "se cambia por una foto si el capítulo ya lleva un 10 %; un paso del día sin video entra con su foto. Apagada, como antes")
-registrar(2959, "Las fotos no dejan a nadie sin cabeza (en prueba)", False,
-          "(25-dic, MEDIDO en el de 30 min de la boda 62: 25 de 55 fotos le cortaban la cara a alguien importante) el encuadre y el "
-          "movimiento de cada foto se ponen según dónde están las cabezas. Apagada, el zoom de DaVinci de siempre")
+registrar(2959, "Las fotos no dejan a nadie sin cabeza", True,
+          "(25-dic, MEDIDO en la boda 62: de 339 fotos con gente, 214 le cortaban la cara o el pelo a alguien importante; ahora, unas 50) el "
+          "encuadre y el movimiento de cada foto se ponen según dónde están las cabezas. Apagada, el zoom de DaVinci de siempre")
 registrar(2960, "Las cabezas de las fotos, con la IA (en prueba)", False,
           "(25-dic) mide también a quien está de espaldas, de perfil o agachado, que el buscador de caras no ve. Cada foto, una vez. "
           "Apagada, solo las caras del análisis")
