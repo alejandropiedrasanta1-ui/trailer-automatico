@@ -56,6 +56,11 @@ GRANDE_LIBRE_8BITS_GB = 9.2     # (22-dic, 2557) por llama.cpp con su memoria de
 # si es la única Gemma que hay en el equipo.
 GEMMA_CHICA_HASTA_GB = 0.0
 GRANDE_LIBRE_CHICA_GB = 8.0
+# (25-dic, mejora 3065) LA MEDIANA: Gemma 4 E4B en GGUF (QAT de 4 bits, 5,2 GB en disco), con el mismo motor y las mismas preguntas que
+# la grande, SOLO en las tarjetas donde la grande no cabe nunca; donde cabe, manda la grande
+MEDIANA = "gemma_e4b_qat"                        # DATOS/ia/gguf/<esta>
+MEDIANA_MIN_GB, MEDIANA_LIBRE_GB = 9.5, 7.0      # la tarjeta más chica en la que entra y lo que pide libre al empezar
+MEDIANA_RAM_GB = 15.0
 
 
 def vram_libre_gb():
@@ -100,6 +105,37 @@ def gemma_chica():
     return False
 
 
+def tarjeta_de_grande():
+    """(25-dic, mejora 3066) ¿La tarjeta de este equipo puede con la IA grande, esté libre AHORA o no? Con 10 u 11 GB, nunca: aunque sus
+    archivos estén en el disco, ahí no va a mirar ella."""
+    f = os.environ.get("TRAILER_IA_GRANDE", "").strip()
+    if f in ("0", "1"):
+        return f == "1"
+    try:
+        import mejoras
+        return os.name != "nt" or not mejoras.activa(3066) or vram_gb() >= GRANDE_MIN_GB
+    except Exception:
+        return True
+
+
+def ia_mediana():
+    """(mejora 3065) ¿A este equipo le toca la mediana? Windows con NVIDIA de MEDIANA_MIN_GB o más y menos de GRANDE_MIN_GB, y
+    bajada. Es del equipo, no del momento (lo libre lo mira ia_grande)."""
+    if os.name != "nt" or os.environ.get("TRAILER_GGUF_CARPETA"):
+        return False
+    try:
+        import mejoras
+        import rutas
+        if not mejoras.activa(3065) or not MEDIANA_MIN_GB <= vram_gb() < GRANDE_MIN_GB:
+            return False
+        import equipo
+        ram = float(equipo.datos().get("ram_gb") or 0)
+        return not 0 < ram < MEDIANA_RAM_GB and any(
+            x.lower().endswith(".gguf") for x in os.listdir(os.path.join(rutas.DATOS, "ia", "gguf", MEDIANA)))
+    except Exception:
+        return False
+
+
 def _grande_en_8bits():
     """(2557) ¿La IA grande irá por llama.cpp (GGUF) con la memoria de trabajo en 8 bits? (servidor_llama.MEMORIA)"""
     import sys
@@ -115,17 +151,20 @@ def ia_grande():
     f = os.environ.get("TRAILER_IA_GRANDE", "").strip()
     if f in ("0", "1"):
         return f == "1", "forzado"
-    if liviano():
+    mediana = ia_mediana()
+    if liviano() and not mediana:
         return False, "equipo liviano"
     if os.name != "nt":
         return True, "Mac"
     v = vram_gb()
-    if v < GRANDE_MIN_GB:
+    if v < GRANDE_MIN_GB and not mediana:
         return False, "tarjeta de %.0f GB (pide %.0f)" % (v, GRANDE_MIN_GB)
     libre, pide = vram_libre_gb(), GRANDE_LIBRE_GB
     try:
         import ia_propia
-        if ia_propia.gemma_elegida()[0] == "gemma_chica":
+        if mediana:
+            pide = MEDIANA_LIBRE_GB
+        elif ia_propia.gemma_elegida()[0] == "gemma_chica":
             pide = GRANDE_LIBRE_CHICA_GB
         elif _grande_en_8bits():
             pide = GRANDE_LIBRE_8BITS_GB
@@ -196,8 +235,9 @@ def aplicar(log=None):
         # Gemma 4 entera (~9 GB) no cabe y en 4 bits pide bitsandbytes (bajarlo por internet en segundo plano tambien
         # alarma a los antivirus): en el liviano NO se carga; mira un modelo chico de Ollama si lo hay, y si no, el
         # analisis sigue con las IA chicas (caras, CLIP, emocion) y las medidas
-        vision_ia._gemma["no"] = True
-        cambios.append("sin Gemma (pide ~9 GB de video)")
+        if not ia_mediana():
+            vision_ia._gemma["no"] = True
+            cambios.append("sin Gemma (pide ~9 GB de video)")
         vision_ia.INSTANTES_CADA_S = max(vision_ia.INSTANTES_CADA_S, 6.0)
         vision_ia.PARALELO = min(vision_ia.PARALELO, 2)
         vision_ia.TOMAS_A_LA_VEZ = vision_ia.PARALELO * 2
@@ -577,9 +617,9 @@ def tope_cpu(log=None):
 
 # ------------------------------------------------------------------------------- ONNX CON LA TARJETA (DirectML)
 # (4-dic, la persona: «sigue puliendo», tras «optimizaciones para computadoras de bajo recursos») los modelos ONNX del
-# programa (caras YuNet/SFace/ArcFace, emocion, recorte RVM, cortes TransNetV2...) iban SOLO en el procesador. Con
+# programa (caras YuNet/SFace/ArcFace, emocion, recorte de personas, cortes TransNetV2...) iban SOLO en el procesador. Con
 # onnxruntime-directml usan la tarjeta que haya (NVIDIA, AMD o Intel). MEDIDO en la PC de la persona (i5-12400, RTX
-# 5070 Ti): YuNet 408 -> 1232 por s, SFace 241 -> 1682, emocion 281 -> 408, RVM 47 -> 140 cuadros por s; y el
+# 5070 Ti): YuNet 408 -> 1232 por s, SFace 241 -> 1682, emocion 281 -> 408, el recorte de entonces 47 -> 140; y el
 # procesador queda libre para ffmpeg. DirectML NO admite dos run() a la vez en el proceso, ni en la misma sesion ni en
 # dos distintas (MEDIDO: access violation): van todas en una fila (_FILA_DML). TRAILER_DML=0 lo apaga.
 _onnx = {"provs": None}

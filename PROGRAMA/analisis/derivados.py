@@ -571,6 +571,19 @@ FRASE_SUB = {("FIESTA", "bendición de la familia"): ("bendice", 0.5, 0.3, 1.0),
              ("FIESTA", "hora loca"): ("hora_loca", 9.0, 0.5, 1.0), ("IGLESIA", "votos"): ("votos", 9.0, 0.6, 1.0)}
 FRASE_FUERZA = 4.0             # lo que pesa una frase que manda sola: más que todo lo que la contradiga
 FRASE_INCIENSO = 0.2           # llegan entre el humo del incienso, pegados a la bendición: es su principio
+# (25-dic, mejora 3064; VISTO toma por toma en dos bodas, la 62 y la de San Lucas: los novios bailando solos salían «baile libre», y
+# un brindis de pie, «primer baile») lo que faltaba saber de los capítulos que se escapan: ver _subs_con_testigos y _misma_escena
+FRASE_PRIMER = ("primer", 9.0, 0.5, 1.0)     # como las de FRASE_SUB: los novios, solos en la pista
+PRIMER_ALGO = 0.3              # para creer «primer baile» solo porque la toma de al lado lo es, que aquí se baile o esta frase lo vea
+BRINDIS_DE_PIE = 0.6           # frases_capitulo.DE_PIE: la familia en fila con las copas
+FRASES_BAILE = ("primer", "mama", "papa", "parejas", "baile", "hora_loca")
+BAILE_ALGO = 0.45              # «bailan» se cree si las frases de bailar suman esto: 0,62-0,99 en 21 tomas; una fila con regalos y dos paseos, <= 0,38
+DICHO_CERCA_S = 300.0          # lo que la 12B dijo de la toma entera, con otra segura del mismo capítulo a menos de esto, vale aunque CLIP no
+DICHO_BASTA = ("firma",)       # la 12B lo dijo 11 veces en tres bodas civiles y acertó las 11: no le hace falta otro testigo
+SALIDA_HUECO_S = 2700.0        # los novios salen a menos de esto del último rito (después, «caminan» es la llegada a la fiesta)…
+SALE_YA_S = 300.0              # …y aunque la 12B lo llame «entrada» a la recepción, a menos de esto del último rito aún salen
+ESCENA_SUB = ("brindis", "ramo", "liga", "pastel", "hora loca")      # se graban de pie en el mismo sitio, en tomas seguidas
+ESCENA_IGUAL = ((20.0, 0.75), (90.0, 0.82))  # (segundos entre una toma y otra, parecido de DINOv3) desde el que es la misma escena
 MAMA_MAS = 2.0                 # el novio con otra mujer (2,5 a 5,2; los novios y los grupos con la novia, <= 0,5)…
 MAMA_ALGO = 0.9                # con esto ya no es la novia: ni «primer baile» ni «vals»; vale si pega con otra toma segura
 MAMA_GRUPO = 0.0               # …y no son varias parejas a la vez (0,0 o menos; la pista llena, 0,8 a 4)
@@ -688,6 +701,9 @@ def _subs_con_testigos(items, tipo, frases=None):
     iglesia es la primera; caminando por el pasillo cuando ya no queda ceremonia, la salida.
     -> [(item, fuerza)] de los videos que quedan con subcapítulo."""
     frases = frases or {}
+    escapan = _mejora(3064)
+    frase_sub = {**FRASE_SUB, ("FIESTA", "primer baile"): FRASE_PRIMER} if escapan else FRASE_SUB
+    dijo = {}                                              # (3064) {id(item): el capítulo que la 12B dio a la toma entera}
     vistos = []                                            # [item, {sub: fuerza}, {sub: parte de CLIP}, base, línea]
     mandan = {}                                            # (2840) {id(item): el capítulo que una frase da por seguro}
     for it in items:
@@ -736,10 +752,16 @@ def _subs_con_testigos(items, tipo, frases=None):
             f += 1.0 if de_clip >= TESTIGO_CLIP else 0.5 if clip.get(p) else 0.0
             if p[1] == "hora loca" and cuadros.get(("FIESTA", "baile libre"), 0) >= TESTIGO_PARTE * mirados:
                 f += 0.5                                   # la 12B no tiene esa palabra: que al menos vea bailar
+            if escapan and p[1] in ("primer baile", "vals") and det.get("accion") not in ("bailan", "abrazan") and \
+                    de_clip < TESTIGO_CLIP and (fr.get("primer") or 0.0) < PRIMER_ALGO:
+                f = min(f, SUB_VECINO / 2)                 # nadie baila: la familia de pie con las copas, la que espera su vals
+            if escapan and p == dicho and p[1] in DICHO_BASTA:
+                f = max(f, SUB_FUERZA)
+                clip.setdefault(p, 0.01)
             fuerza[p] = f
         baila = cuadros.get(("FIESTA", "baile libre"), 0) >= TESTIGO_PARTE * mirados
         if fr:
-            for p, (g, sola, ayuda, cuanto) in FRASE_SUB.items():
+            for p, (g, sola, ayuda, cuanto) in frase_sub.items():
                 if p[0] != base:
                     continue
                 if fr[g] >= sola:
@@ -748,6 +770,8 @@ def _subs_con_testigos(items, tipo, frases=None):
                         p[1] == "votos" and cuadros.get(("IGLESIA", "anillos"), 0) >= ANILLOS_PARTE * mirados):
                     fuerza[p] = fuerza.get(p, 0.0) + cuanto
                     clip.setdefault(p, 0.01)               # la frase la ve: no hace falta que además la vea CLIP
+            if escapan and base == "FIESTA" and id(it) not in mandan and fr.get("_brindis", 0.0) >= BRINDIS_DE_PIE:
+                mandan[id(it)] = ("FIESTA", "brindis")
             if base == "FIESTA" and fr["incienso"] >= FRASE_INCIENSO:
                 p = ("FIESTA", "bendición de la familia")
                 fuerza[p] = fuerza.get(p, 0.0) + 1.0
@@ -766,6 +790,7 @@ def _subs_con_testigos(items, tipo, frases=None):
             elif base == "FIESTA" and det.get("accion") not in ("posan", "observan") and \
                     fr["parejas"] + fr["baile"] + fr["hora_loca"] >= FRASE_BAILA:
                 baila = True
+        dijo[id(it)] = dicho
         vistos.append([it, fuerza, {p: n / n_clip for p, n in clip.items()}, base, linea, baila])
     claros = {}                                            # lo de una vez que CLIP ve claro en alguna toma del evento
     for it, fuerza, clip, _b, _l, _ba in vistos:
@@ -788,9 +813,9 @@ def _subs_con_testigos(items, tipo, frases=None):
         if buenos and tramo(it):
             firmes.setdefault(max(sorted(buenos), key=lambda p: fuerza[p]), []).append(tramo(it))
 
-    def al_lado(p, it):
+    def al_lado(p, it, hueco=UNICO_HUECO_S):
         t = tramo(it)
-        return bool(t) and any((max(t[0], a) - min(t[1], b)).total_seconds() <= UNICO_HUECO_S for a, b in firmes.get(p) or ())
+        return bool(t) and any((max(t[0], a) - min(t[1], b)).total_seconds() <= hueco for a, b in firmes.get(p) or ())
     con = []
     for it, fuerza, clip, base, linea, baila in vistos:
         det = (it.get("ia") or {}).get("detalle") or {}
@@ -798,12 +823,17 @@ def _subs_con_testigos(items, tipo, frases=None):
         por, buenos = "testigos", {p: f for p, f in fuerza.items() if cree(p, f, clip)}
         if not buenos:
             por, buenos = "al lado", {p: f for p, f in fuerza.items() if cree(p, f, clip, SUB_VECINO) and al_lado(p, it)}
+        if not buenos and escapan and fuerza.get(dijo.get(id(it)), 0) >= SUB_VECINO and \
+                dijo[id(it)][1] not in SUB_FUERZA_DE and \
+                al_lado(dijo[id(it)], it, DICHO_CERCA_S):          # «votos» lo dice de toda pareja de pie en la misa: ese no
+            por, buenos = "al lado", {dijo[id(it)]: fuerza[dijo[id(it)]]}
         par = max(sorted(buenos), key=lambda p: buenos[p]) if buenos else None
         f = buenos.get(par, 0.0)
         if par is None and base == "FIESTA":
             if det.get("accion") == "comen" and {"comida", "mesa"} & set(etq):
                 par, por, f = ("FIESTA", "comida"), "accion", 1.0
-            elif baila or det.get("accion") == "bailan":
+            elif (baila or det.get("accion") == "bailan") and not (
+                    escapan and frases.get(id(it)) and sum(frases[id(it)][g] for g in FRASES_BAILE) < BAILE_ALGO):
                 par, por, f = ("FIESTA", "baile libre"), "accion", 1.0
         elif par is None and base == "IGLESIA" and det.get("accion") == "hablan":
             par, por, f = ("IGLESIA", "lectura"), "accion", 1.0
@@ -835,6 +865,8 @@ def _subs_con_testigos(items, tipo, frases=None):
                 juntos.append(list(x))
         if len({x[2] for x in juntos}) >= 2:
             it["der"]["subs"] = [[round(a, 1), round(b, 1), s] for a, b, s in juntos][:12]
+    if escapan:
+        _misma_escena([x[0] for x in vistos if "FIESTA" in (x[3], x[0].get("momento"))], con)
     # la salida de la iglesia: una «entrada» caminando, con ceremonia antes y ya nada de ella (altar, rito, palabras) después
     dentro = []
     for it, _f, _c, base, _l, _ba in vistos:
@@ -842,6 +874,20 @@ def _subs_con_testigos(items, tipo, frases=None):
         if base == "IGLESIA" and tramo(it) and ((ia.get("detalle") or {}).get("accion") in ("ritual", "hablan")
                                                 or {"altar", "bancas", "sacerdote"} & set(ia.get("etiquetas") or [])):
             dentro.append(tramo(it)[0])
+    if escapan:                                            # (3064) los novios por el pasillo, con todo el rito detrás: sin otro testigo
+        ritos = [tramo(x[0])[0] for x in vistos if x[3] == "IGLESIA" and tramo(x[0]) and
+                 ((x[0].get("ia") or {}).get("detalle") or {}).get("accion") in ("ritual", "hablan")]
+        for it, _f, _c, base, _l, _ba in vistos:
+            det = (it.get("ia") or {}).get("detalle") or {}
+            hueco = {("IGLESIA", "salida"): SALIDA_HUECO_S, ("FIESTA", "entrada"): SALE_YA_S}.get((base, det.get("clave")))
+            if not hueco or it["der"].get("sub") not in (None, "entrada") or not tramo(it) or det.get("accion") != "caminan" or \
+                    det.get("quien") not in ("novios", "novia", "novio") or (tipo and tipo not in ("boda", "xv")):
+                continue
+            t = tramo(it)[0]
+            if sum(r < t for r in ritos) >= 3 and not any(r > t for r in ritos) and (t - max(ritos)).total_seconds() <= hueco:
+                it["der"].pop("subs", None)
+                it["der"].update(sub="salida", sub_mom="IGLESIA", sub_por="lo último de la ceremonia")
+                con[:] = [x for x in con if x[0] is not it] + [(it, 1.0)]
     for it, _f in con:
         d = it["der"]
         # (23-dic, mejora 2840; VISTO: el cortejo entrando y la novia bajando de la camioneta decían «salida») y al revés:
@@ -861,6 +907,65 @@ def _subs_con_testigos(items, tipo, frases=None):
             d.update(sub="salida", sub_por="lo último de la ceremonia")
             d.pop("subs", None)
     return con
+
+
+def _misma_escena(tomas, con):
+    """(25-dic, mejora 3064) El brindis, el ramo, la liga, el pastel y la hora loca se graban en varias tomas seguidas del mismo
+    sitio, y las cortas no dicen nada solas (los novios de pie con la copa a la altura de la cintura). La toma sin capítulo que se ve
+    igual (DINOv3, `huellas_dino3.json`: lo ya guardado, sin volver a mirar) que otra de al lado que sí lo tiene, lleva el suyo; de
+    una en una, así que una cadena de tomas seguidas llega entera. MEDIDO en las dos bodas: a 90 s o menos y con 0,82 o más, las 14
+    parejas con un capítulo de estos eran del mismo; un baile libre solo puede pasar a hora loca. Añade a `con` las que pone."""
+    try:
+        import numpy as np
+        import analizar_material
+        import ia_tomas
+        guardadas = ia_tomas.leer_huellas_dino3()
+        if not guardadas:
+            return
+    except Exception:
+        return
+    huellas = {}
+
+    def de(it):
+        if id(it) not in huellas:
+            m = None
+            try:
+                h = guardadas.get(analizar_material._clave(it["ruta"]))
+                m = np.asarray(h[1], np.float32)
+                m = m / np.maximum(1e-6, np.linalg.norm(m, axis=1, keepdims=True))
+            except Exception:                              # sin huella o el archivo ya no está: esa toma no se compara
+                m = None
+            huellas[id(it)] = m
+        return huellas[id(it)]
+    en_hora = sorted((it for it in tomas if _fiable(it) and _dt(it) is not None), key=_dt)
+    puestas = True
+    while puestas:
+        puestas = False
+        for k, it in enumerate(en_hora):
+            d = it["der"]
+            if d.get("sub") and not (d["sub"] == "baile libre" and d.get("sub_por") == "accion"):
+                continue
+            a = _dt(it)
+            b = a + datetime.timedelta(seconds=float(it.get("dur") or 0))
+            mejor = None
+            for otra in en_hora[max(0, k - 8):k + 9]:
+                s = otra["der"].get("sub")
+                if otra is it or s not in ESCENA_SUB or otra["der"].get("sub_mom") != "FIESTA" or (d.get("sub") and s != "hora loca"):
+                    continue
+                a2 = _dt(otra)
+                b2 = a2 + datetime.timedelta(seconds=float(otra.get("dur") or 0))
+                hueco = (max(a, a2) - min(b, b2)).total_seconds()
+                pide = next((p for seg, p in ESCENA_IGUAL if hueco <= seg), None)
+                if pide is None or de(it) is None or de(otra) is None:
+                    continue
+                igual = float((de(it) @ de(otra).T).max())
+                if igual >= pide and (mejor is None or igual > mejor[0]):
+                    mejor = (igual, s)
+            if mejor:
+                d.pop("subs", None)
+                d.update(sub=mejor[1], sub_mom="FIESTA", sub_por="misma escena")
+                con[:] = [x for x in con if x[0] is not it] + [(it, 1.0)]
+                puestas = True
 
 
 def _subcapitulos(items):
@@ -961,9 +1066,11 @@ def _subcapitulos(items):
             if len(sel) < 2:
                 continue
             tramos = [[sel[0]]]
+            # (3064) salen dos veces: por el pasillo al terminar y, tras las fotos en el altar, por la puerta
+            hueco = SALIDA_HUECO_S if sub == "salida" and _mejora(3064) else UNICO_HUECO_S
             for a, b in zip(sel, sel[1:]):
                 fin_a = _dt(a[0]) + datetime.timedelta(seconds=float(a[0].get("dur") or 0))
-                if (_dt(b[0]) - fin_a).total_seconds() <= UNICO_HUECO_S:
+                if (_dt(b[0]) - fin_a).total_seconds() <= hueco:
                     tramos[-1].append(b)
                 else:
                     tramos.append([b])

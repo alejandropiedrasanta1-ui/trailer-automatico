@@ -1284,17 +1284,11 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
           "(25-dic) los votos, la misa y los discursos los escribe Cohere Transcribe 2.0 en vez de Whisper. En una iglesia con "
           "eco Whisper ponía «la voluntad que traen contra el matrimonio» y ella «de contraer matrimonio». Pide una tarjeta con "
           "6,5 GB libres; sin ella, sin el modelo o si no arranca, escribe Whisper. Lo ya escuchado no se vuelve a escuchar")
-registrar(3055, "Lo dicho con eco, leído otra vez (en prueba)", False,
-          "(25-dic) lo que se dijo en una iglesia que retumba, desde lejos o sin que la IA estuviera segura se lee una segunda "
-          "vez con la voz ya separada del lugar, y se queda si se entiende igual o mejor y no pierde palabras. Medido en el rito "
-          "de una boda (texto sabido): de 5,1 a 2,1 errores por cada cien palabras. Solo lo dudoso, no la boda entera. Pide "
-          "3,6 GB más libres en la tarjeta mientras escucha; si no caben, se queda la primera lectura. Nace apagada: falta "
-          "medir cuánto tiempo suma a una boda entera")
-registrar(3056, "La voz limpia también sin tarjeta ni DaVinci (en prueba)", False,
-          "(25-dic) armando sin DaVinci Studio nadie le quita la música y la gente a la voz si no hay tarjeta NVIDIA: la limpiaría "
-          "el procesador con DPDFNet (Ceva), una IA de 15 MB. Medido: con la música igual de fuerte la voz queda 10 dB por encima "
-          "(sin limpiar, 2 por debajo). Nace apagada y sin su modelo dentro: a una voz lejana en una iglesia que retumba le quita "
-          "palabras. Con DaVinci Studio no cambia nada")
+registrar(3057, "Menos eco en la iglesia (en prueba)", False,
+          "(25-dic) a los votos, la prédica y la bendición dichos en una nave que retumba se les quita la mayor parte del eco con RE-USE "
+          "(NVIDIA, 40 MB), detrás de la IA que separa la voz. Medido en cinco trozos de una ceremonia: suenan como dichos de cerca "
+          "y no pierden palabras (7 errores en 236; con el eco, 8). Tarda 0,6 segundos por cada uno de voz. Las voces de la fiesta no "
+          "se tocan. Nace apagada: falta que la persona oiga el ejemplo y diga si le gusta")
 registrar(3061, "Las personas enteras, también de espaldas", True,
           "(25-dic) sin la IA grande, el vertical busca a la festejada o a la novia con D-FINE y ViTPose++ (Apache-2.0) en vez de "
           "YOLO26, que por su licencia no puede ir en el instalador. Medido en 62 planos de una boda, a ciegas: en 42 sale el "
@@ -1306,6 +1300,20 @@ registrar(3062, "Un juez que cabe en tarjetas de 8 GB", False,
 registrar(3063, "Nadie sin cabeza, medido", False,
           "(25-dic) mide a qué altura tienen los ojos quienes mandan en el cuadro y avisa si se quedan fuera. APAGADA: falta "
           "conectarla al juez del plan. Apagada o sin los modelos, como antes")
+registrar(3064, "Los capítulos que se escapaban", True,
+          "(25-dic, MEDIDO a ojo, toma por toma, en ocho eventos) el brindis de pie, el ramo en tomas cortas, la firma de las bodas civiles, "
+          "la salida por el pasillo y los novios bailando solos llevan su capítulo; y la familia de pie con las copas ya no es «primer "
+          "baile». Con lo que ya está guardado, sin volver a mirar nada. Apagada, como antes")
+registrar(3065, "Una IA que mira, donde la grande no cabe", False,
+          "(25-dic) en tarjetas de 10 y 11 GB, donde Gemma 4 12B no cabe, mira las tomas Gemma 4 E4B (5 GB, Apache-2.0) con las mismas "
+          "preguntas. Donde la 12B cabe, manda ella. APAGADA: en prueba, y el 8-dic se decidió no usar IA chicas")
+registrar(3066, "Donde la IA grande no cabe, mira la vista ligera", True,
+          "(25-dic) en tarjetas de 10 y 11 GB con los archivos de la IA grande en el disco, el programa la esperaba a ella y no miraba "
+          "nadie las tomas: ni el techo, ni el piso, ni a quien sale sin cabeza. Apagada, como antes")
+registrar(3071, "Una sola IA de caras para todos (en prueba)", False,
+          "(25-dic, MEDIDO con cuatro eventos y 8.141 caras) ArcFace es solo para uso no comercial. Encendida, a cada quien se le reconoce "
+          "con SFace (Apache 2.0, la que ya va en el instalador), con los ojos, la nariz y la boca afinados; lo ya analizado sigue valiendo: "
+          "no se vuelve a mirar. Apagada, como antes")
 registrar(2576, "Las voces se escuchan antes de armar", True,
           "Mientras esperas «Empezar» (o al empezar, si no hubo espera), Whisper escucha ya todas las tomas, antes "
           "de hacer el plan. En el armado real del XV del 19-dic eso eran 202 segundos con DaVinci abierto, y "
@@ -2571,6 +2579,15 @@ registrar(2957, "Lo que la IA no contestó, otra vez (en prueba)", False,
 registrar(2958, "En la fiesta larga, video antes que fotos", True,
           "(25-dic, MEDIDO en la boda 62: 250 s de video grabado cambiados por fotos) un plano con gente que se parece a otros no "
           "se cambia por una foto si el capítulo ya lleva un 10 %; un paso del día sin video entra con su foto. Apagada, como antes")
+registrar(2959, "Las fotos no dejan a nadie sin cabeza (en prueba)", False,
+          "(25-dic, MEDIDO en el de 30 min de la boda 62: 25 de 55 fotos le cortaban la cara a alguien importante) el encuadre y el "
+          "movimiento de cada foto se ponen según dónde están las cabezas. Apagada, el zoom de DaVinci de siempre")
+registrar(2960, "Las cabezas de las fotos, con la IA (en prueba)", False,
+          "(25-dic) mide también a quien está de espaldas, de perfil o agachado, que el buscador de caras no ve. Cada foto, una vez. "
+          "Apagada, solo las caras del análisis")
+registrar(2961, "El video se acerca sin cortar cabezas (en prueba)", False,
+          "(25-dic, MEDIDO en esa boda: 11 de 27 planos acercados) el segundo uso de una toma se acerca a donde caben las cabezas todo lo "
+          "que dura; si no caben, menos o nada. Apagada, al centro")
 registrar(2805, "El recorte vertical es el que se revisó", True,
           "(23-dic, VISTO en esa boda: un plano revisado con los novios en el centro salió corrido hacia una invitada) el recorte "
           "que se pone en la línea es el mismo que revisó la IA, sin medirlo otra vez. Apagada, como antes")

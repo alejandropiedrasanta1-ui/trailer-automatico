@@ -568,6 +568,7 @@ _gemma = {"url": None, "proc": None, "probado": 0.0, "no": os.environ.get("TRAIL
 # Va unas 2 veces más lenta (4 bits, sin grafo). TRAILER_GEMMA_GRANDE=0 vuelve a la E4B.
 GRANDE_PARA_TODO = os.environ.get("TRAILER_GEMMA_GRANDE", "").strip() != "0"
 NOMBRE_GRANDE = "gemma-4-12b"                    # lo que queda escrito en ia["modelo"] / ia["instantes_con"]
+NOMBRE_MEDIANA = "gemma-4-e4b"                   # (25-dic, mejora 3065) y donde la grande no cabe nunca: rendimiento.ia_mediana
 
 
 def _env_mejoras():
@@ -579,6 +580,8 @@ def _env_mejoras():
         os.environ.update(TRAILER_LLAMA_MEMORIA="f16", TRAILER_LLAMA_UB="0")
     if not mejoras.activa(2559):                     # sin ella, la IA grande escribe sin acelerador
         os.environ["TRAILER_LLAMA_ACELERA"] = "0"
+    if mediana():                                    # (3065) la E4B y su acelerador (60 MB) caben con menos sitio
+        os.environ.setdefault("TRAILER_LLAMA_ACELERA_LIBRE", "%.1f" % (GEMMA_MEDIANA_GB + 0.3))
 
 
 def url_gemma():
@@ -590,9 +593,12 @@ def solo_grande():
     """(8-dic noche, la persona: «elimina las IA pequeñas para garantizar que no las use») True si este equipo tiene
     la GRANDE (Gemma 4 12B bajada, tarjeta NVIDIA, no es un equipo liviano): entonces SOLO ella ve la imagen. Ni la
     E4B / E2B de repuesto, ni un modelo de Ollama, ni la vista ligera (la cascada). Si en ese momento no cabe en la
-    tarjeta, lo suyo queda PENDIENTE y se dice; no lo mira una chica. TRAILER_GEMMA_GRANDE=0 lo apaga."""
+    tarjeta, lo suyo queda PENDIENTE y se dice; no lo mira una chica. TRAILER_GEMMA_GRANDE=0 lo apaga.
+    (25-dic, mejora 3066) Si no cabe NUNCA (10 u 11 GB) no la tiene, aunque esté en el disco: se esperaba a una IA que no iba a
+    llegar y no miraba nadie, ni la vista ligera."""
     if "solo" not in _gemma:
-        _gemma["solo"] = bool(GRANDE_PARA_TODO and (gemma_12b() or gemma_gguf()))
+        import rendimiento
+        _gemma["solo"] = bool(GRANDE_PARA_TODO and (rendimiento.tarjeta_de_grande() or mediana()) and (gemma_12b() or gemma_gguf()))
     return _gemma["solo"]
 
 
@@ -600,6 +606,18 @@ GGUF_CARPETA = "gemma_12b_qat"                # DATOS/ia/gguf/<esta>: el .gguf d
 # (18-dic) para PROBAR otra IA en GGUF con el mismo motor y las mismas preguntas (banco_ia.py correr qwen9
 # TRAILER_GGUF_CARPETA=qwen35_9b): otra carpeta de DATOS/ia/gguf. Sin la variable, la de siempre
 GGUF_CARPETA = os.environ.get("TRAILER_GGUF_CARPETA", "").strip() or GGUF_CARPETA
+
+
+def mediana():
+    """(25-dic, mejora 3065) True si en este equipo, donde la grande no cabe nunca, la que ve es la E4B en GGUF. Hace el trabajo de la
+    grande con sus mismas preguntas (`grande()` también es True), pero lo que dice queda firmado con su nombre."""
+    if "mediana" not in _gemma:
+        try:
+            import rendimiento
+            _gemma["mediana"] = rendimiento.ia_mediana() and bool(gemma_gguf())
+        except Exception:
+            _gemma["mediana"] = False
+    return _gemma["mediana"]
 
 
 def gemma_gguf():
@@ -613,11 +631,12 @@ def gemma_gguf():
     try:
         import mejoras
         import rendimiento
+        chica = rendimiento.ia_mediana()
         if os.environ.get("TRAILER_GEMMA_GGUF", "").strip() == "0" or not mejoras.activa(6) or os.name != "nt" \
-                or not GRANDE_PARA_TODO or rendimiento.liviano():
+                or not GRANDE_PARA_TODO or (rendimiento.liviano() and not chica):
             return None
         base = os.path.join(rutas.DATOS, "ia")
-        carpeta = os.path.join(base, "gguf", GGUF_CARPETA)
+        carpeta = os.path.join(base, "gguf", rendimiento.MEDIANA if chica else GGUF_CARPETA)
         ggufs = sorted(x for x in os.listdir(carpeta) if x.lower().endswith(".gguf"))
         modelo = next((x for x in ggufs if not x.lower().startswith("mmproj")), None)
         vista = next((x for x in ggufs if x.lower().startswith("mmproj")), None)
@@ -656,7 +675,7 @@ def grande():
 
 def nombre_modelo(nombre=None):
     """El nombre que se guarda con lo que vio la IA: el de la grande si es ella la que está encendida."""
-    return NOMBRE_GRANDE if grande() else (nombre or _estado["modelo"] or "")
+    return (NOMBRE_MEDIANA if mediana() else NOMBRE_GRANDE) if grande() else (nombre or _estado["modelo"] or "")
 
 
 def _grande_para_todo(log=None):
@@ -771,7 +790,7 @@ def _arrancar_gemma(log=None):
         return False
     try:                        # (30-nov, revision) motor.calentar_ia() podia cargar Gemma (~9 GB) en un equipo liviano
         import rendimiento      # antes de que el analisis la apagara
-        if rendimiento.liviano():
+        if rendimiento.liviano() and not rendimiento.ia_mediana():
             _gemma["no"] = True
             return False
         ok, motivo = rendimiento.ia_grande()     # (1.9.28) IAs chicas por defecto: Gemma solo con tarjeta grande y libre
@@ -909,7 +928,10 @@ def _modelo(log):
     if os.environ.get("TRAILER_VISION_MODELO") in (None, "", MODELO_GEMMA) and _arrancar_gemma(log):
         _estado["modelo"] = MODELO_GEMMA
         if log:
-            if grande():
+            if grande() and mediana():
+                log("IA local para ver las tomas: Gemma 4 E4B (la 12B no cabe en esta tarjeta; ve cada toma, cada cuadro y la toma de "
+                    "principio a fin)")
+            elif grande():
                 log("IA local para ver las tomas: Gemma 4 12B, la GRANDE (ve cada toma, cada cuadro y la toma de "
                     "principio a fin; más lenta y más precisa que la E4B)%s" % (
                         " · en GGUF con llama.cpp" if _gemma.get("gguf") else ""))
@@ -1263,12 +1285,15 @@ GEMMA_GB = 11.0                  # (4-dic, MEDIDO) Gemma trabajando: 9,4 GB al c
 # los 11 GB son de la de antes (bitsandbytes). La de hoy, por llama.cpp con su memoria en 8 bits, reserva TODO al cargar y no
 # crece: 8,51 GB con el acelerador (contador de Windows, contestando de a 4). Con DaVinci en 5,2 GB caben los dos
 GEMMA_GGUF_GB = 8.6
+GEMMA_MEDIANA_GB = 6.5            # (25-dic, mejora 3065) la E4B, igual: todo al cargar
 
 
 def _gemma_gb():
     """Lo que ocupa trabajando la IA grande que está encendida."""
     try:
         import rendimiento
+        if mediana():
+            return GEMMA_MEDIANA_GB
         if mejoras.activa(2917) and rendimiento._grande_en_8bits() and grande():
             return GEMMA_GGUF_GB
     except Exception:
@@ -1364,14 +1389,14 @@ def gemma_instalada():
     try:                        # el equipo, no el momento: que la tarjeta esté ocupada AHORA (DaVinci renderizando)
         import rendimiento      # no quiere decir que la IA falte (antes Ajustes decía «falta instalarla»)
         forzado = os.environ.get("TRAILER_IA_GRANDE", "").strip()
-        if forzado == "0" or (forzado != "1" and (rendimiento.liviano() or (
+        if forzado == "0" or (forzado != "1" and not rendimiento.ia_mediana() and (rendimiento.liviano() or (
                 os.name == "nt" and rendimiento.vram_gb() < rendimiento.GRANDE_MIN_GB))):
             return None
     except Exception:
         pass
     try:
         if GRANDE_PARA_TODO and (gemma_12b() or gemma_gguf()):
-            return "12B"
+            return "E4B" if mediana() else "12B"
         if gemma_cinecaptions():
             return "E2B" if gemma_chica() else "E4B"
     except Exception:
@@ -1958,7 +1983,30 @@ def juez_cuadro(nombre, img, crudo=False):
         d = json.loads(t[t.index("{"):t.rindex("}") + 1])
     except Exception:
         return {} if crudo else (None, "")
+    d = _sin_su_cabeza(d, img)
     return d if crudo else leer_juez(d)
+
+
+def _sin_su_cabeza(d, img):
+    """(25-dic, mejora 3063; VISTO en los videos terminados de la boda 62: 8 de sus 18 planos malos eran gente sin cabeza —los
+    novios abrazados de los hombros para abajo, la novia cortada por los ojos—) La IA grande describe lo que hay y no echa de menos
+    lo que falta. A lo que le gusta se le MIDE la cabeza a quien manda en el cuadro (cabezas.corte): si se queda fuera, la nota no
+    pasa de JUEZ_NOTA_MALA. No en un lugar ni en un detalle: detrás de un pastel no hacen falta."""
+    try:
+        import cabezas
+        nota = int(d.get("nota"))
+        if nota <= JUEZ_NOTA_MALA or str(d.get("sujeto")) in ("lugar", "detalle") or not cabezas.disponible():
+            return d
+        import io
+        from PIL import Image
+        c = cabezas.corte(Image.open(io.BytesIO(base64.b64decode(img))).convert("RGB"))
+        if c is not None:
+            d["corte"] = c
+            if c >= cabezas.CORTE_MALO:
+                d.update(nota=JUEZ_NOTA_MALA, nota_ia=nota, cortado=True)
+    except Exception:
+        pass
+    return d
 
 
 def _leer_instante(d, img):
@@ -2170,7 +2218,7 @@ def gemma_12b():
     try:
         import ia_propia
         import rendimiento
-        if rendimiento.liviano():
+        if rendimiento.liviano() or rendimiento.ia_mediana():       # (3065) donde no cabe nunca, ni se intenta
             return None
         carpeta, py = ia_propia.modelo("gemma_12b"), ia_propia.python_torch()
     except Exception:
@@ -3041,7 +3089,7 @@ def _detalle_leido(tiempos, est, d, de, dur, malo, ini_s, fin_s, veredicto, emoc
             "sirve": veredicto != "mala", "inicio": not malo[0], "final": not malo[-1],
             "ini_s": round(ini_s, 2), "fin_s": round(fin_s, 2),
             "mala": bool(veredicto == "mala" and sum(malo) >= DETALLE_MALA_PARTE * n),
-            "ia": "12B" if (base or grande()) else "E4B"}
+            "ia": "12B" if (base or grande()) and not mediana() else "E4B"}
 
 
 SEGUNDAS = [0, 0]             # (mejora 27) tomas preguntadas dos veces por duda, y cuántas quedaron resueltas
