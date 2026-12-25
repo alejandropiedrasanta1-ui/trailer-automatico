@@ -72,5 +72,13 @@ coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="TrailerAutomatico")
 app = BUNDLE(coll, name="TrailerAutomatico.app", icon=ICNS, bundle_identifier="com.cinemaproductions.trailerautomatico",
              info_plist={"CFBundleName": "Tráiler automático", "CFBundleDisplayName": "Tráiler automático",
                          "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
-                         "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "13.0",
-                         "NSRequiresAquaSystemAppearance": False})
+                         # (el mínimo de verdad lo pone construir_mac.sh con minimo_macos.py, el que piden sus librerías)
+                         "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "14.4",
+                         "NSRequiresAquaSystemAppearance": False,
+                         # (25-dic) lo que dice macOS cuando pregunta. Al abrir no pregunta nada (nucleo/permisos.py)
+                         "NSAppleEventsUsageDescription": "Para apagar la Mac al terminar, si tú lo eliges.",
+                         "NSDesktopFolderUsageDescription": "Aquí quedan tus videos terminados.",
+                         "NSDocumentsFolderUsageDescription": "Para leer las fotos y videos de tu evento.",
+                         "NSDownloadsFolderUsageDescription": "Para leer las fotos y videos de tu evento.",
+                         "NSRemovableVolumesUsageDescription": "Para leer las fotos y videos de tu evento.",
+                         "NSNetworkVolumesUsageDescription": "Para leer las fotos y videos de tu evento."})

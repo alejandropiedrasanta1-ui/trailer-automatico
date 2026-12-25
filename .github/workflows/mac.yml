@@ -97,5 +97,6 @@ jobs:
           path: |
             3 INSTALADORES/Mac/*.dmg
             3 INSTALADORES/Mac/*.sha256
+            3 INSTALADORES/Mac/*.macos
           if-no-files-found: error
           retention-days: 3

@@ -425,7 +425,7 @@ struct EscenaIA: View {
                 .frame(width: lado, height: lado).position(x: xs[1], y: y)
             Image(systemName: e.simbolo).font(.system(size: 42, weight: .light)).foregroundColor(.black)
                 .id(e.id)
-                .transition(.asymmetric(insertion: .scale(scale: 0.5).combined(with: .opacity), removal: .opacity))
+                .transition(.asymmetric(insertion: .scale(scale: 0.7).combined(with: .opacity), removal: .identity))
                 .position(x: xs[1], y: y)
             // el programa, con su anillo
             ZStack {
@@ -445,7 +445,7 @@ struct EscenaIA: View {
             puntos.position(x: ancho / 2, y: 252)
         }
         .frame(width: ancho, height: alto, alignment: .topLeading)
-        .animation(.spring(response: 0.42, dampingFraction: 0.72), value: e.id)
+        .animation(.spring(response: 0.24, dampingFraction: 0.68), value: e.id)          // (corto: las IA chicas pasan en un segundo)
         .animation(.easeOut(duration: 0.3), value: e.va)
     }
 

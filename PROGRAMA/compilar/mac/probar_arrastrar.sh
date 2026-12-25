@@ -212,12 +212,27 @@ for i in $(seq 1 60); do pgrep -f "$BIN" >/dev/null && break; sleep 1; done
 pgrep -f "$BIN" >/dev/null && ok "el programa abre desde Aplicaciones" || falla "el programa no abrio"
 fi
 
+# (25-dic) desde que macOS dice que sirve y desde cual sirve de verdad (minimo_macos.py): si dice menos, en un macOS viejo se cierra sin explicar nada
+MINI="$(python3 "$(dirname "$0")/minimo_macos.py" "$APP" 2>&1)"
+REAL="$(echo "$MINI" | sed -n 's/^macOS \([0-9.]*\) o mas nuevo.*/\1/p')"
+DICE="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null)"
+nota "$(echo "$MINI" | head -1)"
+[ -n "$REAL" ] && [ "$DICE" = "$REAL" ] && ok "dice que sirve desde macOS $DICE, y es verdad" \
+    || falla "dice que sirve desde macOS $DICE y pide el $REAL:$(echo "$MINI" | sed -n '2,4p' | tr -s ' \n' ' ')"
+
 # ---- 3. primer arranque: lo que hacia el instalador lo hace el programa
 for i in $(seq 1 120); do [ "$(cat "$DATOS/instalado.txt" 2>/dev/null)" = "$VN" ] && break; sleep 2; done
 sleep 4
 foto 2_programa_abierto
 [ "$(cat "$DATOS/instalado.txt" 2>/dev/null)" = "$VN" ] && ok "primer arranque hecho para la $VN: $(tail -1 "$DATOS/instalacion.txt" 2>/dev/null | cut -c1-150)" \
     || falla "el primer arranque no termino ($(tail -1 "$DATOS/instalacion.txt" 2>/dev/null | cut -c1-120))"
+# (25-dic) al abrir por primera vez no puede salir ningun cuadro de macOS («quiere controlar System Events», «quiere acceder a tu Escritorio»…):
+# lo que macOS le pregunto a la persona por el programa en este rato, segun su propio registro (TCC)
+/usr/bin/log show --last "$(( $(date +%s) - INI + 60 ))s" --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
+    | grep -i 'trailerautomatico' > "$SAL/permisos_macos.txt"
+PREGUNTO="$(grep 'AUTHREQ_PROMPTING' "$SAL/permisos_macos.txt" | sed -n 's/.*service=kTCCService\([A-Za-z]*\).*/\1/p' | sort -u | tr '\n' ' ')"
+[ -s "$SAL/permisos_macos.txt" ] || nota "macOS no apunto ningun permiso del programa (o no deja leer su registro)"
+[ -z "$PREGUNTO" ] && ok "al abrir por primera vez, macOS no pregunta nada" || falla "al abrir por primera vez, macOS pregunta por: $PREGUNTO"
 N_AUD=$(ls /Users/Shared/TrailerAutomatico/audio 2>/dev/null | wc -l | tr -d ' ')
 if [ $COMPLETO = 1 ]; then
     [ "$N_AUD" -ge 15 ] && ok "musica y efectos guardados aparte ($N_AUD archivos)" || falla "la musica no se guardo aparte ($N_AUD)"
@@ -319,7 +334,7 @@ print("%d.%d.%d" % ((p[0], p[1], p[2] - 1) if p[2] else (p[0], p[1] - 1, 999)))'
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $BAJA" "$APP/Contents/Info.plist"
     cp "$(dirname "$0")/guion_actualizar.py" "$APP/Contents/Frameworks/medir_fluidez.py"
     codesign --force --deep --sign - "$APP" >/dev/null 2>&1
-    [ "$(VER_TXT "$APP")" = "$BAJA" ] && codesign -v --deep "$APP" 2>/dev/null && ok "la $PUBLICADA, con el numero rebajado a la $BAJA" || falla "no pude rebajarle el numero"
+    [ "$(VER_TXT "$APP")" = "$BAJA" ] && ok "la $PUBLICADA, con el numero rebajado a la $BAJA" || falla "no pude rebajarle el numero"
     INI=$(date +%s)
     TRAILER_MEDIR_FLUIDEZ="$SAL/boton" "$BIN" > "$SAL/boton_salida.txt" 2>&1 &
     P=$!

@@ -8,6 +8,8 @@
 # (25-dic) Y un cliente de ANTES: con una version publicada vieja (desde = 1.9.132) y sus cosas, se actualiza a la ultima, sola y con
 # el boton (compilar/windows/probar_actualizar.ps1; en la Mac, el paso 5 de probar_arrastrar.sh).
 #   solo = actualizar: nada mas eso.   solo = windows | mac: lo publicado, solo ahi (instalar, abrir, cerrar y desinstalar).
+#   macs = ["macos-14"]: en que Mac (de fabrica, 15 y 26); vale para mac, actualizar y estilos.
+#   compilacion = <numero de una ejecucion de «Instaladores Mac»>: con solo = mac, prueba ESE .dmg, sin publicarlo.
 # Actions > "Pruebas en varios equipos" > Run workflow. Resultados, registros y capturas en "Artifacts".
 name: Pruebas en varios equipos
 on:
@@ -21,6 +23,17 @@ on:
         description: "La version publicada que tiene el cliente de antes"
         type: string
         default: "1.9.132"
+      macs:
+        description: "En que Mac de GitHub"
+        type: string
+        default: '["macos-15", "macos-26"]'
+      compilacion:
+        description: "Con solo = mac: la ejecucion de «Instaladores Mac» que se prueba, sin publicar (vacio = lo publicado)"
+        type: string
+        default: ""
+permissions:
+  contents: read
+  actions: read
 jobs:
   windows:
     if: ${{ inputs.solo == '' || inputs.solo == 'windows' }}
@@ -46,25 +59,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - nombre: macos15-AppleSilicon
-            runner: macos-15
-            dmg: AppleSilicon
-          - nombre: macos26-AppleSilicon
-            runner: macos-26
-            dmg: AppleSilicon
+        runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - name: Rosetta (el de Intel en una Mac con chip Apple)
-        if: ${{ matrix.dmg == 'Intel' && matrix.runner != 'macos-15-intel' }}
-        run: sudo softwareupdate --install-rosetta --agree-to-license || true
-      - name: Bajar el .dmg publicado
+      - name: Bajar el .dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPILACION: ${{ inputs.compilacion }}
         run: |
           echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
+          if [ -n "$COMPILACION" ]; then
+            gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*' --dir "$RUNNER_TEMP/bajado"
+            mkdir -p "3 INSTALADORES/Mac"
+            find "$RUNNER_TEMP/bajado" -type f -exec mv {} "3 INSTALADORES/Mac/" \;
+            cd "3 INSTALADORES/Mac"; ls -la; shasum -a 256 -c *.sha256
+            exit 0
+          fi
           URL=$(curl -sL https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json \
-            | python3 -c 'import json,sys; a=json.load(sys.stdin)["estable"]["archivos"]; print(a["${{ matrix.dmg == 'Intel' && 'mac_x86_64' || 'mac_arm64' }}"]["url"])')
+            | python3 -c 'import json,sys; a=json.load(sys.stdin)["estable"]["archivos"]; print(a["mac_arm64"]["url"])')
           mkdir -p "3 INSTALADORES/Mac"
           curl -sL "$URL" -o "3 INSTALADORES/Mac/$(basename "$URL")"
           ls -la "3 INSTALADORES/Mac"
@@ -75,7 +89,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: prueba-${{ matrix.nombre }}
+          name: prueba-${{ matrix.runner }}
           path: prueba/
           retention-days: 5
   actualizar-windows:
@@ -104,7 +118,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -134,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:

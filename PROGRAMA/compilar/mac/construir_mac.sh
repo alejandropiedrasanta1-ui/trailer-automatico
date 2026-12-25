@@ -51,12 +51,12 @@ fi
 "$VPY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' || falla "Hace falta Python 3.14 (como en Windows): $("$VPY" -V)"
 # (4-dic) onnxruntime y OpenCV, como en Windows: sin ellos la Mac armaba sin caras ni emocion, sin el vertical con lo
 # importante, sin ritmo, sin estabilizador ni recorte de persona. certifi: los certificados de las descargas (HTTPS)
-"$VPY" -m pip install --progress-bar off -q PySide6 numpy Pillow pyinstaller 'dmgbuild==1.6.7' cryptography \
-    onnxruntime opencv-python-headless certifi
+# (25-dic) OpenCV 5.0: la 5.1 esta hecha para macOS 15 y dejaba fuera a quien tiene el 14 (minimo_macos.py, abajo, lo vigila)
+# y las versiones EXACTAS (requisitos_mac.txt): sin ellas cada compilacion llevaba lo que hubiera salido ese dia
+"$VPY" -m pip install --progress-bar off -q -r "$AQUI/requisitos_mac.txt"
 # (5-dic) MediaPipe (ojos cerrados, sonrisa y mirada de las fotos: gestos.py), como en Windows. Sin sus dependencias:
 # pide opencv-contrib (choca con el headless) y matplotlib (no va); le bastan absl, flatbuffers y sounddevice
-"$VPY" -m pip install --progress-bar off -q --no-deps mediapipe
-"$VPY" -m pip install --progress-bar off -q absl-py flatbuffers sounddevice
+"$VPY" -m pip install --progress-bar off -q --no-deps mediapipe==1.5.0
 "$VPY" -c 'import sys, types
 for n in ("matplotlib", "matplotlib.pyplot"): sys.modules.setdefault(n, types.ModuleType(n))
 import mediapipe; from mediapipe.tasks.python import vision, BaseOptions; print("    mediapipe", mediapipe.__version__)'     || falla "No se instalo MediaPipe (ojos y sonrisa de las fotos) en el entorno de compilacion"
@@ -109,6 +109,11 @@ rm -rf "$DIST"
 (cd "$AQUI" && TRAILER_PROGRAMA="$PROG" TRAILER_FFMPEG="$FF_OK" TRAILER_ICNS="$OBRA/TrailerAutomatico.icns" \
     TRAILER_VERSION="$VERSION" "$VPY" -m PyInstaller --noconfirm --log-level WARN --distpath "$DIST" --workpath "$OBRA/work" trailer_mac.spec)
 [ -d "$APP" ] || falla "PyInstaller no dejo TrailerAutomatico.app"
+# (25-dic) el macOS mas viejo en el que abre, el de verdad (el que piden sus librerias; Qt se cierra solo en uno anterior), a su Info.plist:
+# asi lo explica macOS. Antes de firmar. MACOS_TOPE: si una libreria nueva pide mas, no se compila sin decidirlo
+paso "Desde que macOS sirve"
+"$VPY" "$AQUI/minimo_macos.py" "$APP" --poner --tope "${MACOS_TOPE:-14.4}" | sed 's/^/    /' \
+    || falla "Hay librerias que piden un macOS mas nuevo que ${MACOS_TOPE:-14.4}"
 if [ -n "${FIRMA_APP:-}" ]; then
     codesign --force --deep --options runtime --timestamp --sign "$FIRMA_APP" "$APP"
 else
@@ -132,6 +137,7 @@ paso "Que la app lleve todo lo de la carpeta"
 fi
 
 [ -d "$APP" ] || falla "No hay app compilada: corre el script sin --solo-instalador"
+MINIMO="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
 
 # Desde la 1.5.2 el disco es «Arrastralo a Aplicaciones» (como CineCaptions 5.91): sin un .pkg que abrir, porque instalar en
 # /Applications con un .pkg SIEMPRE pide la contrasena de la Mac. Pero las Mac que instalaron con el .pkg (hasta la 1.5.1)
@@ -185,7 +191,7 @@ if [ "$MODO" = instalador ]; then
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>$MINIMO</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSRequiresAquaSystemAppearance</key><false/>
     <key>NSDownloadsFolderUsageDescription</key><string>Para encontrar la carpeta «IA» y no bajarla de internet.</string>
@@ -264,4 +270,5 @@ if [ "$MODO" = instalador ]; then
     fi
     if [ $COD != 0 ]; then rm -f "$DMG"; falla "La firma del instalador no verifica dentro del .dmg: $(echo "$VERIF" | tail -1)"; fi
 fi
-paso "LISTO  $DMG  ($(du -h "$DMG" | cut -f1))"
+echo "$MINIMO" > "$DMG.macos"                      # (25-dic) lo lee publicar_version.ps1: va en el manifiesto de las actualizaciones
+paso "LISTO  $DMG  ($(du -h "$DMG" | cut -f1)) · desde macOS $MINIMO"

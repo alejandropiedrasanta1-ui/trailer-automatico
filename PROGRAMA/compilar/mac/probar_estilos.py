@@ -165,8 +165,11 @@ class Prueba:
         self.di("OK" if p.poll() is None else "FALLA", "%s: sigue abierto a los 12 s%s" % (nombre, "" if p.poll() is None else " (código %s)" % p.poll()))
         if p.poll() is None:                         # como «Salir» del menú: el evento de macOS, no una señal
             t = time.time()
-            subprocess.run(["osascript", "-e", 'tell application "System Events" to set frontmost of (first process whose unix id is %d) to true' % p.pid,
-                            "-e", 'tell application "System Events" to keystroke "q" using command down'], capture_output=True, timeout=60)
+            try:
+                subprocess.run(["osascript", "-e", 'tell application "System Events" to set frontmost of (first process whose unix id is %d) to true' % p.pid,
+                                "-e", 'tell application "System Events" to keystroke "q" using command down'], capture_output=True, timeout=30)
+            except subprocess.TimeoutExpired:            # (25-dic, VISTO en macOS 15) el aviso de macOS del propio programa la deja esperando
+                pass
             try:
                 p.wait(timeout=25)
                 self.di("OK", "%s: ⌘Q lo cierra (código %s, %.1f s)" % (nombre, p.returncode, time.time() - t))

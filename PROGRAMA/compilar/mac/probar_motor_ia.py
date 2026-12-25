@@ -21,6 +21,8 @@ import threading
 import time
 import urllib.request
 
+import minimo_macos
+
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROGRAMA = os.path.dirname(os.path.dirname(AQUI))
 FOTOS = [os.path.join(PROGRAMA, "compilar", "windows", "banner", "peli_%d.jpg" % i) for i in range(1, 8)]
@@ -142,42 +144,9 @@ def aciertos(imagenes, frases):
 
 
 def desde_macos(carpeta):
-    """El macOS mas viejo en el que cargan sus librerias, y cuantas miro: el «minos» de cada Mach-O arm64."""
-    peor, cual, n = (0, 0), "", 0
-    for c, _, fs in os.walk(carpeta):
-        for x in fs:
-            ruta = os.path.join(c, x)
-            if os.path.islink(ruta):
-                continue
-            with open(ruta, "rb") as f:
-                cab = f.read(4096)
-                base = 0
-                if cab[:4] == b"\xca\xfe\xba\xbe":
-                    k = struct.unpack(">I", cab[4:8])[0]
-                    if k > 8:
-                        continue                                    # (una clase de Java empieza igual)
-                    trozos = [struct.unpack(">5I", cab[8 + 20 * i:28 + 20 * i]) for i in range(k)]
-                    base = next((o for cpu, _s, o, _t, _a in trozos if cpu == 0x0100000C), None)
-                    if base is None:
-                        continue
-                    f.seek(base)
-                    cab = f.read(4096)
-                if cab[:4] != b"\xcf\xfa\xed\xfe":
-                    continue
-                orden, tam = struct.unpack("<2I", cab[16:24])
-                f.seek(base + 32)
-                mandos = f.read(tam)
-            n += 1
-            p = 0
-            for _ in range(orden):
-                que, largo = struct.unpack("<2I", mandos[p:p + 8])
-                v = mandos[p + 12:p + 16] if que == 0x32 else (mandos[p + 8:p + 12] if que == 0x24 else b"")
-                if v:
-                    v = struct.unpack("<I", v)[0]
-                    if (v >> 16, v >> 8 & 255) > peor:
-                        peor, cual = (v >> 16, v >> 8 & 255), os.path.relpath(ruta, carpeta)
-                p += largo
-    return "%d.%d" % peor, cual, n
+    """El macOS mas viejo en el que cargan sus librerias, de quien es, y cuantas miro (minimo_macos.py)."""
+    todos = minimo_macos.mirar(carpeta)
+    return (minimo_macos.en_texto(todos[0][0]), todos[0][1], len(todos)) if todos else ("?", "", 0)
 
 
 def voz(texto, quien, carpeta):
