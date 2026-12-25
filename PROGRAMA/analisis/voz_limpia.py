@@ -1,20 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-voz_limpia.py - Las voces elegidas, sin la música ni el murmullo de alrededor, ANTES de ponerlas en DaVinci. El lugar no
+voz_limpia.py - Las voces elegidas, sin la música ni el murmullo de alrededor, ANTES de ponerlas en la línea. El lugar no
 desaparece: queda por debajo (una voz sola, en un vacío, suena a estudio y no a fiesta).
 
-Dos IA, la que mejor limpia primero (25-dic, la persona: «agrega más IAs locales para obtener mejores resultados»):
+Tres IA, la que mejor limpia primero (25-dic, la persona: «agrega más IAs locales para obtener mejores resultados»):
   - Voice Isolator 1.5 (motor_isolator.py, mejora 3051; Inworld AI, Apache-2.0, 0,5 GB). MEDIDO con 10 voces de texto sabido
     puestas sobre el sonido REAL de la boda 62: con la música igual de fuerte la voz queda 12,9 dB por encima de lo demás
     (RoFormer 10,1; sin limpiar, -2,1), con la música más fuerte que ella 10,0 (4,7; -7,1) y entre la gente 12,8 (7,0; -2,1).
     Deja la voz en su lugar, con el eco del sitio. Unos 10 s por minuto de voz y 3,2 GB de tarjeta.
   - Mel-Band RoFormer (motor_roformer.py, mejora 2575, 22-dic): la de antes, si falta la primera.
+  - DPDFNet (voz_ligera.py, mejora 3056): en el procesador, SOLO donde se arma sin DaVinci Studio y no hay tarjeta o no cupo la
+    de arriba: ahí nadie más la limpia. Con la música igual de fuerte, 10,1 dB por encima.
 
     limpiar([(ruta, ini, fin), ...], log, vivas) -> {(ruta, ini, fin): (wav, segundo del original donde empieza el wav)}
 vivas (mejora 3052): {(ruta, ini, fin): [[a, b], ...]} los discursos que van EN VIVO, con su propio sonido: el lugar se baja
 menos (RESTO_VIVO_DB) y en [a, b], donde la gente aplaude, grita o ríe (reacciones), casi nada: eso es parte del momento.
-Lo ya limpiado no se repite (DATOS/voz_limpia y voz_limpia_vivo), tampoco si se pide un trozo de algo ya hecho. Sin tarjeta
-NVIDIA, sin el modelo o sin sitio: {} y va la de DaVinci, como siempre.
+Lo ya limpiado no se repite (DATOS/voz_limpia y voz_limpia_vivo), tampoco si se pide un trozo de algo ya hecho. Con DaVinci
+Studio y sin tarjeta NVIDIA, sin el modelo o sin sitio: {} y va la de DaVinci, como siempre.
 """
 import hashlib
 import json
@@ -29,7 +31,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
 import rutas  # noqa: E402
 
-VERSION = 1
+VERSION = 2                   # 2: también a su volumen (voz_archivo.limpio)
 RESTO_DB = -18.0              # el lugar, tanto por debajo de como sonaba (la voz que va sobre la canción del video)
 RESTO_VIVO_DB = -14.0         # y en un discurso en vivo, que no lleva otra música debajo
 REACCION_DB = -2.0            # donde aplauden, gritan o ríen
@@ -41,6 +43,7 @@ CARPETA_VIVO = os.path.join(rutas.DATOS, "voz_limpia_vivo")    # aparte: mezcla.
 # (la mejora que la enciende, su motor, su modelo en DATOS/ia/modelos, GB de video libres que pide)
 MOTORES = (("isolator", 3051, "motor_isolator.py", ("voz_isolator_v15", "denoiser.safetensors"), 4.0),
            ("roformer", 2575, "motor_roformer.py", ("melbandroformer", "MelBandRoformer.ckpt"), 3.5))
+LIGERA = ("ligera", None, None, 0.0)      # la del procesador: corre dentro del programa
 
 
 def modelo(partes=MOTORES[0][3]):
@@ -54,15 +57,36 @@ def motor():
         import ia_propia
         import mejoras
         if not ia_propia.python_torch() or ia_propia.variante() not in ("win-cuda", "mac-arm64"):
-            return None                          # en el procesador tardaría minutos por cada frase: la limpia DaVinci
+            return None                          # en el procesador tardarían minutos por cada frase: DaVinci, o la ligera
         return next(((n, s, modelo(m), gb) for n, mejora, s, m, gb in MOTORES if mejoras.activa(mejora) and modelo(m)), None)
     except Exception:
         return None
 
 
+def sin_davinci():
+    """¿Se arma sin DaVinci Studio? (editores.propio) Entonces nadie más limpia la voz."""
+    return os.environ.get("TRAILER_EDITOR", "").strip().lower() == "propio"
+
+
+def ligera():
+    """(mejora 3056) ¿Limpia la del procesador lo que no limpie la tarjeta?"""
+    try:
+        import mejoras
+        import voz_ligera
+        return sin_davinci() and mejoras.activa(3056) and voz_ligera.disponible()
+    except Exception:
+        return False
+
+
 def disponible():
-    """¿Está encendida, con el modelo bajado y un Python con torch?"""
-    return motor() is not None
+    """¿Está encendida, con el modelo bajado y un Python con torch? (o la ligera, donde no hay DaVinci)"""
+    return motor() is not None or ligera()
+
+
+def _si_no():
+    """Qué pasa con la voz que no se pudo limpiar."""
+    return "la limpia DaVinci, como siempre" if not sin_davinci() else \
+        "la limpia el procesador" if ligera() else "suena como se grabó"
 
 
 def reacciones(item, ini, fin):
@@ -110,12 +134,21 @@ def _wav(cual, ruta, a, b, viva):
 
 
 def limpiar(pedidos, log=print, vivas=None):
-    out, tramos, m = {}, [], motor() if pedidos else None
-    if not m:
-        return out
-    for p in dict.fromkeys(tuple(p) for p in pedidos):
+    pedidos, out, m = [tuple(p) for p in pedidos], {}, motor() if pedidos else None
+    if m:
+        out = _con(m, pedidos, log, vivas or {})
+    faltan = [p for p in pedidos if p not in out]
+    if faltan and ligera() and not rutas.PARAR.is_set():
+        out.update(_con(LIGERA, faltan, log, vivas or {}))
+    return out
+
+
+def _con(m, pedidos, log, vivas):
+    """Los pedidos que esta IA (motor) limpió, o que ya tenía limpios."""
+    out, tramos = {}, []
+    for p in dict.fromkeys(pedidos):
         ruta, ini, fin = p
-        viva = (vivas or {}).get(p)
+        viva = vivas.get(p)
         try:
             a, b = max(0.0, round(ini - AIRE_S, 2)), round(fin + AIRE_S, 2)
             sale, desde = _wav(m[0], ruta, a, b, viva)
@@ -130,7 +163,11 @@ def limpiar(pedidos, log=print, vivas=None):
         t0 = time.time()
         for d in {os.path.dirname(t["sale"]) for t in tramos} | {CARPETA}:
             os.makedirs(d, exist_ok=True)
-        hechos = _correr(m, tramos, log)
+        if m is LIGERA:
+            import voz_ligera
+            hechos = voz_ligera.limpiar(tramos, RESTO_DB, shutil.which("ffmpeg") or "ffmpeg", log)
+        else:
+            hechos = _correr(m, tramos, log)
         if hechos:
             log("Voz limpia: %d de %d tramos en %.0f s (sin la música ni el murmullo de alrededor)." % (
                 hechos, len(tramos), time.time() - t0))
@@ -170,15 +207,15 @@ def _correr(m, tramos, log):
                 continue
             dijo = True
             if j.get("error"):
-                log("  voz limpia: %s; esa voz la limpia DaVinci, como siempre." % j["error"])
+                log("  voz limpia: %s; %s." % (j["error"], _si_no()))
             elif j.get("sale"):
                 hechos += 1
         p.wait(30)
         acabo.set()
         if not dijo and not rutas.PARAR.is_set():
-            log("  voz limpia: no arrancó; las voces las limpia DaVinci, como siempre.")
+            log("  voz limpia: no arrancó; %s." % _si_no())
     except Exception as ex:
-        log("Aviso: no se pudo limpiar la voz (%s): la limpia DaVinci, como siempre." % str(ex)[:120])
+        log("Aviso: no se pudo limpiar la voz (%s): %s." % (str(ex)[:120], _si_no()))
     finally:
         try:
             os.remove(tarea)

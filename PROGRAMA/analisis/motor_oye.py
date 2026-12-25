@@ -1,19 +1,20 @@
 # -*- coding: utf-8 -*-
 """
-motor_oye.py - (25-dic, mejoras 3053 y 3054; la persona: «agrega más IAs locales para obtener mejores resultados») Las dos IA
-nuevas que oyen hablar. NO corre dentro del programa: lo arranca voz_local (o hablantes) con el Python del motor de IA.
+motor_oye.py - (25-dic, mejoras 3053, 3054 y 3055; la persona: «agrega más IAs locales para obtener mejores resultados») Las
+IA nuevas que oyen hablar. NO corre dentro del programa: lo arranca voz_local (o hablantes) con el Python del motor de IA.
 
   ESCRIBE lo que se dice   Cohere Transcribe 2.0 (CohereLabs, 4-dic-2026, Apache-2.0, 4,3 GB): cada palabra con su tiempo.
   QUIÉN habla y cuándo     Nemotron 3 Diarization (NVIDIA, OpenMDW-1.1, 0,4 GB): hasta ocho personas.
+  LEE OTRA VEZ             lo que se dijo con eco, desde lejos o sin seguridad, con la voz ya limpia (motor_isolator; repasar).
 
 Líneas JSON (stdin -> stdout), las mismas de motor_whisper.py:
     {"ruta": "<video>", "audio": "<f32 ya sacado>", "detectar": 1} -> {"segmentos": [{"ini", "fin", "texto", "lp", "palabras":
-        [[ini, fin, texto], ...], "eco": 1}], "idioma": "es", "motor": "cohere"}
+        [[ini, fin, texto], ...], "eco": 1}], "idioma": "es", "motor": "cohere", "repaso": [leídos otra vez, mejorados, s]}
     {"voces": "<f32>"}  -> {"turnos": [[ini, fin, quien]]}
     {"fin": 1}          -> se apaga
 Se apaga solo si el programa que lo arrancó ya no existe (--padre). Cada IA se carga la primera vez que hace falta.
 
-    python motor_oye.py [--cohere <carpeta>] [--nemotron <carpeta>] --padre <pid>
+    python motor_oye.py [--cohere <carpeta>] [--isolator <pesos>] [--nemotron <carpeta>] --padre <pid>
 """
 import argparse
 import json
@@ -40,6 +41,11 @@ DUDA_LP = -0.60          # lo que ni ella entiende no se escribe: en la música 
 # nave baja despacio (2-3 dB en 0,16 s; la cercana, 3,5-7) y casi no late sílaba a sílaba (10-15 %; la cercana, 15-40); la
 # lejana apenas sobresale de lo que suena debajo (0,17-0,22 de vaivén; las demás, 0,5-1,8)
 ECO_CAE_DB, ECO_LATE, LEJOS_VAIVEN = 3.2, 0.17, 0.30
+# (mejora 3055) qué se lee otra vez con la voz limpia y cuándo se cree lo nuevo (repasar)
+REPASA_LP, REPASA_PALABRAS = -0.25, 8           # menos seguridad que esta (o con eco), y al menos esas palabras juntas
+REPASA_JUNTA_S, REPASA_LARGO_S, REPASA_AIRE_S = 3.0, 60.0, 2.0
+REPASA_BAJA, REPASA_PIERDE = 0.01, 0.85         # seguridad que se perdona, y palabras que tiene que conservar
+REPASA_GB = 3.6                                 # lo que ocupa la que limpia; si no cabe, se queda lo primero que se leyó
 
 
 # ------------------------------------------------------------------------------------ cada palabra, en su sitio
@@ -246,6 +252,80 @@ def con_eco(x, segs):
     return segs
 
 
+# ------------------------------------------------------------------------------------ otra lectura, con la voz ya limpia
+class Limpia:
+    """La voz sin lo que la rodea (Voice Isolator 1.5), a 16 kHz, de un tramo del video."""
+    def __init__(self, pesos, disp):
+        import motor_isolator
+        self.i, self.disp = motor_isolator, disp
+        self.m = motor_isolator.cargar(pesos, disp)
+        self.m.quien = motor_isolator.VOCES["todas"]
+
+    def voz(self, ruta, a, b):
+        x = self.i.leer("ffmpeg", ruta, a, b, self.i.SR)
+        return a_16k(self.i.separar(self.m, x.mean(0), self.disp)) if x.shape[1] >= self.i.SR else x[0, :0]
+
+
+def a_16k(x):
+    """De 48 a 16 kHz (el motor no trae scipy ni torchaudio): por su espectro, con un respiro en las puntas."""
+    import numpy as np
+    n, aire = len(x) // 3, 4800
+    y = np.pad(x[:n * 3], (aire, aire + (-(n * 3 + 2 * aire)) % 6))
+    f = np.fft.rfft(y)[:len(y) // 6 + 1]
+    f[-160:] *= np.linspace(1.0, 0.0, 160)
+    return (np.fft.irfft(f, len(y) // 3) / 3.0)[aire // 3:aire // 3 + n].astype(np.float32)
+
+
+def dudosos(segs):
+    """[(primera, última)] frases seguidas que piden otra lectura: con eco o de lejos, o leídas con poca seguridad."""
+    out = []
+    for k, s in enumerate(segs):
+        if not (s.get("eco") or s["lp"] < REPASA_LP):
+            continue
+        if out and out[-1][1] == k - 1 and s["ini"] - segs[k - 1]["fin"] < REPASA_JUNTA_S \
+                and s["fin"] - segs[out[-1][0]]["ini"] <= REPASA_LARGO_S:
+            out[-1][1] = k
+        else:
+            out.append([k, k])
+    return [(i, j) for i, j in out if sum(len(s["palabras"]) for s in segs[i:j + 1]) >= REPASA_PALABRAS]
+
+
+def _seguridad(segs):
+    n = sum(len(s["palabras"]) for s in segs)
+    return (sum(s["lp"] * len(s["palabras"]) for s in segs) / n if n else -9.0), n
+
+
+def repasar(x, segs, voz, oir, tope_s):
+    """(mejora 3055) Lo que el cura dice en una nave que retumba, o el animador debajo de la canción, se entiende mejor con la
+    voz ya separada: MEDIDO en el rito de la boda 62 (236 palabras de texto sabido), de 5,1 a 2,1 % de errores. Pero en la fiesta
+    a veces quita palabras, y toda ella cuesta su tiempo: solo se repasa lo dudoso (dudosos), y lo nuevo se queda si se leyó
+    con la misma seguridad o más y sin perder palabras. voz(a, b): la voz limpia de esos segundos; oir(voz): sus trozos.
+    Devuelve (frases, repasados, mejorados)."""
+    t0, out, hecho, vistos, mejor = time.time(), [], 0, 0, 0
+    for i, j in dudosos(segs):
+        if time.time() - t0 > tope_s:
+            break
+        antes = segs[i - 1]["fin"] if i else -9e9
+        sigue = segs[j + 1]["ini"] if j + 1 < len(segs) else 9e9
+        ini, fin = segs[i]["ini"], segs[j]["fin"]
+        a, b = max(0.0, ini - REPASA_AIRE_S), min(len(x) / SR, fin + REPASA_AIRE_S)
+        lo, hi = max(a, (antes + ini) / 2.0), min(b, (fin + sigue) / 2.0)      # lo de la frase de al lado no es suyo
+        v = voz(a, b)
+        vistos += 1
+        trozos = []
+        for t in oir(v) if len(v) >= SR // 2 else []:
+            suyas = [([round(p[0] + a, 2), round(p[1] + a, 2), p[2]], lp) for p, lp in zip(t["palabras"], t["lp"])
+                     if lo <= a + (p[0] + p[1]) / 2.0 <= hi]
+            trozos.append({"palabras": [p for p, _lp in suyas], "lp": [lp for _p, lp in suyas]})
+        nuevas = frases(trozos)
+        (lp0, n0), (lp1, n1) = _seguridad(segs[i:j + 1]), _seguridad(nuevas)
+        if n1 >= REPASA_PIERDE * n0 and lp1 >= lp0 - REPASA_BAJA:
+            out += segs[hecho:i] + con_eco(x, nuevas)
+            hecho = j + 1
+            mejor += 1
+    return out + segs[hecho:], vistos, mejor
+
+
 # ------------------------------------------------------------------------------------ quién habla
 class Quien:
     def __init__(self, carpeta, disp):
@@ -274,8 +354,9 @@ def leer(p):
     import numpy as np
     if p.get("audio") and os.path.isfile(p["audio"]):
         return np.fromfile(p["audio"], np.float32)
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", p["ruta"], "-vn", "-ac", "1", "-ar", str(SR),
-                        "-f", "f32le", "-"], capture_output=True, timeout=600,
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", p["ruta"], "-vn", "-af",
+                        "aresample=async=1:first_pts=0", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
+                       capture_output=True, timeout=600,                      # (first_pts: ver voz_local.sacar_audio)
                        creationflags=0x08000000 if os.name == "nt" else 0)
     x = np.frombuffer(r.stdout, np.float32)
     if not len(x) and r.returncode and not re.search("does not contain any stream|matches no streams",
@@ -287,6 +368,7 @@ def leer(p):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cohere")
+    ap.add_argument("--isolator")
     ap.add_argument("--nemotron")
     ap.add_argument("--padre", type=int, default=0)
     ap.add_argument("--disp", default="")
@@ -301,6 +383,12 @@ def main():
     if a.padre:
         threading.Thread(target=_vigilar_padre, args=(a.padre,), daemon=True).start()
     ia = {}
+
+    def cabe_limpia():
+        if disp != "cuda":
+            return disp == "mps"
+        suya = torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
+        return "limpia" in ia or (torch.cuda.mem_get_info()[0] + suya) / 2.0 ** 30 >= REPASA_GB
 
     def decir(d):
         sys.stdout.write(json.dumps(d, ensure_ascii=False) + "\n")
@@ -337,7 +425,21 @@ def main():
                     res = {"segmentos": [], "sin_audio": 1}
                 else:
                     segs, idioma = ia["escribe"].escribir(x, bool(p.get("detectar")))
-                    res = {"segmentos": con_eco(x, segs), "idioma": idioma, "motor": "cohere"}
+                    segs = con_eco(x, segs)
+                    res = {"segmentos": segs, "idioma": idioma, "motor": "cohere"}
+                    if a.isolator and p.get("ruta") and dudosos(segs) and cabe_limpia():
+                        t0 = time.time()
+                        try:
+                            if "limpia" not in ia:
+                                ia["limpia"] = Limpia(a.isolator, disp)
+                            res["segmentos"], n, m = repasar(
+                                x, segs, lambda i, j: ia["limpia"].voz(p["ruta"], i, j),
+                                lambda v: ia["escribe"].oir(v, idioma), max(40.0, 0.6 * len(x) / SR))
+                            res["repaso"] = [n, m, round(time.time() - t0, 1)]
+                        except Exception as ex:              # lo ya leído vale igual
+                            res["repaso"] = [0, 0, round(time.time() - t0, 1), str(ex)[:120]]
+                        if disp == "cuda":
+                            torch.cuda.empty_cache()
         except Exception as ex:
             res = {"error": ("%s: %s" % (ex.__class__.__name__, ex))[:300]}
             if "out of memory" in res["error"].lower():

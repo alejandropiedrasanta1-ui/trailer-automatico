@@ -302,6 +302,8 @@ def plan(forzar=False):
         pid = p["id"]
         if pid in ("gemma", "gemma_chica") and (not _gemma_cabe() or pid != _gemma_que_baja()):
             continue
+        if p.get("espera") and not forzar:
+            continue                                           # (25-dic) aún no toca bajarla sola: solo si viene en el instalador
         if var not in (p.get("solo") or [var]) or pid == "cohere_transcribe_2" and _liviano():
             continue                                           # (25-dic) 4,3 GB que ese equipo no usaría: escribe Whisper
         e = _entrada(p, var)

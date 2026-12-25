@@ -13,7 +13,6 @@ Una línea JSON por tramo: {"sale", "voz_db", "resto_db"} o {"sale", "error"}; {
 """
 import json
 import os
-import subprocess
 import sys
 
 import numpy as np
@@ -21,10 +20,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from voz_archivo import decir, guardar, leer, limpio  # noqa: E402
+
 SR, N_FFT, SALTO, BANDAS = 44100, 2048, 441, 60
 DIM, CAPAS, CABEZAS, DIM_C = 384, 6, 8, 64
 TROZO_S, SOLAPE, LOTE = 8.0, 2, 2
-SIN_VENTANA = 0x08000000 if os.name == "nt" else 0
 
 
 def _bandas_mel():
@@ -199,37 +200,6 @@ def separar(m, a, disp):
     return (out / peso.clamp(min=1e-4))[:, borde:borde + n].numpy()
 
 
-def leer(ffmpeg, ruta, ini, fin, sr=SR):
-    # aresample: en muchos videos de celular el sonido empieza 0,08-0,17 s después que la imagen (MEDIDO: 22 de 50 tomas);
-    # sin ese silencio delante, la voz del principio de la toma iría adelantada a la boca. atrim en vez de «-ss»: al saltar
-    # dentro de un AAC, ffmpeg cae hasta 39 ms antes o después (MEDIDO); leído desde el principio, en su muestra
-    corte = "aresample=async=1:first_pts=0,atrim=start=%.3f:end=%.3f" % (ini, fin)
-    r = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-t", "%.3f" % (fin + 0.5), "-i", ruta, "-map", "0:a:0",
-                        "-af", corte, "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True,
-                       creationflags=SIN_VENTANA)
-    x = np.frombuffer(r.stdout[:len(r.stdout) // 8 * 8], np.float32).reshape(-1, 2).T.copy()
-    nivel = np.sqrt((x ** 2).mean(1)) + 1e-9 if x.size else np.ones(2)
-    if nivel.min() < nivel.max() * 0.05:                                # un canal muerto: el vivo a los dos lados
-        x[int(nivel.argmin())] = x[int(nivel.argmax())]
-    return x
-
-
-def guardar(ffmpeg, ruta, x, sr=SR):
-    """WAV de 48 kHz y 24 bits (como lo quiere DaVinci), entero o nada: se escribe aparte y se cambia de nombre."""
-    tmp = ruta + ".tmp.wav"
-    r = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "-",
-                        "-ar", "48000", "-c:a", "pcm_s24le", tmp], input=x.T.astype(np.float32).tobytes(),
-                       capture_output=True, creationflags=SIN_VENTANA)
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr.decode("utf-8", "replace")[-200:])
-    os.replace(tmp, ruta)
-
-
-def decir(**k):
-    sys.stdout.write(json.dumps(k) + "\n")
-    sys.stdout.flush()
-
-
 def main(tarea):
     libre = torch.cuda.mem_get_info()[0] / 2.0 ** 30 if torch.cuda.is_available() else 0.0
     disp = tarea.get("disp") or ("cuda" if libre >= float(tarea.get("libre_gb") or 0) else "")
@@ -240,11 +210,11 @@ def main(tarea):
     db = lambda z: round(20 * float(np.log10(np.sqrt((z ** 2).mean()) + 1e-9)), 1)
     for t in tarea["tramos"]:
         try:
-            x = leer(tarea["ffmpeg"], t["ruta"], t["ini"], t["fin"])
+            x = leer(tarea["ffmpeg"], t["ruta"], t["ini"], t["fin"], SR)
             if x.shape[1] < SR // 2:
                 raise RuntimeError("sin audio")
             v = separar(m, x, disp)
-            guardar(tarea["ffmpeg"], t["sale"], v + (x - v) * 10 ** (float(tarea["resto_db"]) / 20.0))
+            guardar(tarea["ffmpeg"], t["sale"], limpio(t, x, v, tarea["resto_db"], SR), SR)
             decir(sale=t["sale"], voz_db=db(v), resto_db=db(x - v))
         except Exception as ex:
             decir(sale=t["sale"], error=("%s: %s" % (ex.__class__.__name__, ex))[:200])

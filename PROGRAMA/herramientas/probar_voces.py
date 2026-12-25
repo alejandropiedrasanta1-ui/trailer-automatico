@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-probar_voces.py - (25-dic) Las IA que limpian, escriben y separan voces (mejoras 3051 a 3054), probadas en segundos, sin tarjeta,
+probar_voces.py - (25-dic) Las IA que limpian, escriben y separan voces (mejoras 3051 a 3056), probadas en segundos, sin tarjeta,
 sin modelos y sin tocar nada de la persona: con motores DE MENTIRA que hablan las mismas líneas JSON. Comprueba:
 
   - voz limpia: qué IA se elige y qué pasa si falta; que lo ya limpiado (o un trozo de algo ya limpiado) no se repita; que en
     vivo se guarde aparte y se quede con los aplausos; que un fallo o una IA que no arranca deje la voz para DaVinci;
+  - sin DaVinci Studio: que limpie el procesador lo que la tarjeta no limpió (la IA de verdad, que va dentro del programa), la voz
+    en su muestra y sin que se note dónde se partió;
   - lo que rodea a la voz: se baja en todo el tramo, y donde la gente aplaude vuelve, sin saltos;
   - quien escribe (Cohere): cada palabra en su cuadro, las frases cortadas en el punto o en el silencio y no en los 35 s, el eco
     de una iglesia y la voz lejana marcados, y la voz cercana no; que si no está, no cabe o no arranca escriba Whisper;
+  - la segunda lectura con la voz limpia: solo de lo dudoso, sin tocar la frase de al lado, y solo se queda si no es peor;
   - quién habla (Nemotron): cada frase, de quien más habla encima; y si falla, la IA de antes;
   - los discursos: una pausa de emoción de la misma persona no parte el suyo; otra persona, sí.
 
@@ -28,7 +31,8 @@ os.environ.setdefault("TRAILER_LIBERAR", "0")
 os.environ.setdefault("TRAILER_NO_ESCRIBIR_MATERIAL", "1")
 CASA = tempfile.mkdtemp(prefix="probar_voces_")
 os.environ["TRAILER_DATOS"] = CASA
-for _n in (3051, 3052, 3053, 3054):
+os.environ["TRAILER_EDITOR"] = "studio"
+for _n in (3051, 3052, 3053, 3054, 3055, 3056):
     os.environ["TRAILER_MEJORA_%d" % _n] = "1"
 os.environ["TRAILER_MEJORA_2575"] = "0"
 import numpy as np  # noqa: E402
@@ -128,10 +132,123 @@ def voz_limpia_():
             vale("motor «%s»: {} y se dice" % modo, V.limpiar([(toma, 200.0, 210.0)], dicho.append) == {}
                  and any(frase in d and "DaVinci" in d for d in dicho), dicho)
         archivo(nueva, "bien")
+        sin_davinci_(V, nueva, dicho)
         vale("no queda ninguna tarea a medias", not [f for f in os.listdir(V.CARPETA) if f.startswith("tarea_")])
         os.remove(nueva), os.remove(vieja)
     finally:
         rutas.codigo, ia_propia.python_torch, ia_propia.variante = rutas_codigo, py, var
+
+
+def volumen_():
+    """La voz limpia sale a un volumen que se oiga, sin subir el lugar ni dejar que un aplauso la tape (voz_archivo.limpio)."""
+    import voz_archivo as A
+    rng, n = np.random.default_rng(8), 20 * 48000
+    habla = (np.sin(2 * np.pi * 180 * np.arange(n) / 48000) * (np.arange(n) // 24000 % 3 > 0)).astype(np.float32)
+    lado = rng.standard_normal((2, n)).astype(np.float32)
+
+    def sale(voz_db, lugar_db, aplauso_db=None):
+        v = habla * 10 ** (voz_db / 20.0) * 2 ** 0.5
+        o = lado * 10 ** (lugar_db / 20.0)
+        t = {"ini": 100.0, "resto_db": -14.0, "deja": [], "deja_db": -2.0}
+        if aplauso_db is not None:
+            o[:, 10 * 48000:14 * 48000] *= 10 ** ((aplauso_db - lugar_db) / 20.0)
+            t["deja"] = [[110.0, 114.0]]
+        y = A.limpio(t, v + o, v, -18.0)
+        calla = habla == 0
+        if aplauso_db is not None:
+            calla[:11 * 48000] = calla[13 * 48000:] = False
+        return A.habla_db(y[:, 15 * 48000:]), 10 * np.log10((y[:, calla] ** 2).mean()), 20 * np.log10(np.abs(y).max())
+    v, _l, _p = sale(-39.0, -45.0)
+    vale("unos votos grabados a -39 dB salen a -23", abs(v - A.VOZ_DB) < 0.7, "%.1f" % v)
+    v, _l, _p = sale(-18.0, -40.0)
+    vale("una voz ya fuerte se queda como está", abs(v + 18.0) < 0.5, "%.1f" % v)
+    _v, l, _p = sale(-45.0, -30.0)
+    vale("si el lugar es más fuerte que la voz, no se sube con ella", l <= A.PISO_DB + 0.5 or abs(l + 44.0) < 1.0, "%.1f" % l)
+    v, l, p = sale(-37.0, -50.0, -18.0)
+    vale("un aplauso junto a la cámara no tapa a quien habla", abs(v - A.VOZ_DB) < 1.0 and l - v < A.REACCION_SOBRE_DB + 1.5
+         and p < A.PICO_DB + 0.1, "voz %.1f, aplauso %.1f, pico %.1f" % (v, l, p))
+    v, l, _p = sale(-22.0, -50.0, -28.0)
+    vale("y uno normal se queda casi entero", abs(l + 30.0) < 1.0, "%.1f" % l)
+
+
+def sin_davinci_(V, nueva, dicho):
+    """Con TRAILER_EDITOR=propio: lo que la tarjeta no limpió lo limpia el procesador (voz_ligera), con su IA de verdad."""
+    import voz_archivo
+    import voz_ligera as G
+    if not G.disponible():                                   # en prueba: su modelo aún no va dentro del programa
+        G.MODELO = os.path.join(RAIZ, "datos", "ia", "modelos", "voz_ligera", "onnx", "dpdfnet8_48khz_hr.onnx")
+    if not G.disponible():
+        print("  (sin el modelo de la ligera: no se prueba)")
+        return
+    sr, n = G.SR, 26 * G.SR                                  # 26 s: pasa de un trozo de 20 s
+    t = np.arange(n) / sr
+    rng = np.random.default_rng(4)
+    tono = 120 + 25 * np.interp(t, np.arange(0, 27, 0.5), rng.uniform(-1, 1, 54))
+    fase = 2 * np.pi * np.cumsum(tono) / sr
+    sil = np.interp(t, np.arange(0, 27, 0.11), rng.uniform(0, 1, 246) ** 2) * (np.sin(2 * np.pi * 0.21 * t) > -0.6)
+    forma = [np.interp(k * 120, [0, 500, 1500, 2500, 3500, 6000], [0.5, 1, 0.5, 0.35, 0.1, 0.02]) for k in range(1, 40)]
+    voz = (sil * sum(f * np.sin(k * fase) for k, f in enumerate(forma, 1)) * 0.06).astype(np.float32)
+    ruido = (rng.standard_normal(n) * 0.02).astype(np.float32)
+    toma = os.path.join(CASA, "sin davinci.wav")
+    voz_archivo.guardar("ffmpeg", toma, np.stack([voz + ruido, voz + ruido]), sr)
+    k, partido = (toma, 2.0, 24.0), G.TROZO
+    try:
+        archivo(nueva, "sin sitio")
+        vale("con DaVinci Studio, la del procesador no se mete", V.limpiar([k], dicho.append) == {})
+        os.environ["TRAILER_EDITOR"] = "propio"
+        os.environ["TRAILER_MEJORA_3056"] = "0"
+        vale("apagada, tampoco", V.limpiar([k], dicho.append) == {} and "suena como se grabó" in dicho[-1], dicho[-1:])
+        os.environ["TRAILER_MEJORA_3056"] = "1"
+        r = V.limpiar([k], dicho.append)
+        vale("sin DaVinci y sin sitio en la tarjeta: limpia el procesador, y se dice", list(r) == [k] and
+             any("la limpia el procesador" in d for d in dicho), dicho[-3:])
+        if k in r:
+            x = voz_archivo.leer("ffmpeg", r[k][0], 0.0, 26.0, sr)
+            a, v = x[0, :n][sr:-sr], voz[sr:-sr]
+            c = np.fft.irfft(np.fft.rfft(a, 2 * len(a)) * np.conj(np.fft.rfft(v, 2 * len(v))))
+            vale("la voz queda en su muestra", r[k][1] == 0.0 and int(np.argmax(c)) == 0, (r[k][1], int(np.argmax(c))))
+            calla, solo = sil[sr:-sr] < 1e-6, G.separar(voz + ruido)
+            igual = (solo + (voz + ruido - solo) * 10 ** (V.RESTO_DB / 20.0))[sr:-sr]
+            sube = float(a @ igual / (igual @ igual))                              # (grabada bajito, sale más fuerte)
+            baja = 20 * np.log10(np.sqrt((a[calla] ** 2).mean()) / ruido.std() / sube)
+            vale("en los silencios el ruido baja a donde debe (18 dB)", 1.0 <= sube < 16.0 and -19.5 < baja < -15.0 and
+                 np.abs(a - sube * igual).max() < 1e-3, "%.1f dB, por %.1f" % (baja, sube))
+        entero = G.separar(voz + ruido)
+        G.TROZO = 10 ** 9
+        dif = entero - G.separar(voz + ruido)
+        vale("partida en trozos de 20 s suena igual que seguida", 20 * np.log10(dif.std() / entero.std()) < -30,
+             "%.0f dB" % (20 * np.log10(dif.std() / entero.std())))
+        antes = os.path.getmtime(r[k][0]) if k in r else 0
+        vale("y lo limpiado así tampoco se repite", k in r and V.limpiar([k], dicho.append) == r and
+             os.path.getmtime(r[k][0]) == antes)
+    finally:
+        G.TROZO = partido
+        os.environ["TRAILER_EDITOR"] = "studio"
+        archivo(nueva, "bien")
+
+
+def cliente_():
+    """Un equipo que se actualiza y no tiene los modelos nuevos: nada cambia, nada espera y nada se baja solo."""
+    print("UN CLIENTE SIN LOS MODELOS NUEVOS")
+    import mejoras
+    import voz_limpia as V
+    import voz_local as L
+    vale("ninguna de las que limpian está", V.modelo() is None and V.motor() is None and not V.ligera())
+    t0 = time.time()
+    dicho = []
+    vale("la voz va como siempre, sin un solo aviso", V.limpiar([(__file__, 1.0, 9.0)], dicho.append) == {} and not dicho, dicho)
+    vale("escribe Whisper", L._cohere() is None and L._sitio_gb() == L.SITIO_GB)
+    vale("y sin esperar", time.time() - t0 < 3.0, "%.1f s" % (time.time() - t0))
+    var, py = ia_propia.variante, ia_propia.python_torch
+    ia_propia.variante, ia_propia.python_torch = (lambda: "win-cuda"), (lambda: sys.executable)
+    try:
+        nuevos = {"voz_isolator_v15", "nemotron3_diarization", "cohere_transcribe_2"}
+        baja = {p["id"] for p, _e, _n in ia_propia.plan()}
+        espera = {p["id"] for p in ia_propia.manifiesto()["paquetes"] if p.get("espera")}
+        vale("los que están en espera no se bajan solos", not baja & espera and espera <= nuevos, sorted(baja & espera))
+    finally:
+        ia_propia.variante, ia_propia.python_torch = var, py
+    vale("las dos que están en prueba, apagadas de fábrica", not mejoras.TABLA[3055][1] and not mejoras.TABLA[3056][1])
 
 
 # ---------------------------------------------------------------- quien escribe y quien habla
@@ -199,6 +316,53 @@ def escribe_():
     for que, x, con in (("cercana", voz, False), ("en una nave", nave, True), ("lejana, bajo la canción", lejos, True)):
         s = M.con_eco(x.astype(np.float32), [{"ini": 1.0, "fin": 11.0}])[0]
         vale("voz %s: %s eco" % (que, "con" if con else "sin"), bool(s.get("eco")) == con, s)
+
+
+    repasa_(M, trozo)
+
+
+def repasa_(M, trozo):
+    """La segunda lectura (mejora 3055): qué se vuelve a leer y cuándo se cree."""
+    x = np.random.default_rng(2).standard_normal(100 * M.SR).astype(np.float32) * 0.01
+
+    def frase(ini, texto, lp=-0.1, eco=False):
+        f = M.frases([trozo(ini, texto, lp=lp)])[0]
+        return dict(f, eco=1) if eco else f
+    clara = frase(2.0, "Buenas noches a todos los que nos acompañan hoy.")
+    lejos = frase(10.0, "Hermanos, estamos aquí ante el altar de Dios.", lp=-0.2, eco=True)
+    duda = frase(14.5, "Para que él garantice la voluntad que traen contra el matrimonio.", lp=-0.4)
+    grito = frase(30.0, "¡Vivan los novios!", lp=-0.5)
+    segs = [clara, lejos, duda, grito]
+    vale("se repasa lo que tiene eco o dudas, junto; lo claro y un grito suelto, no", M.dudosos(segs) == [(1, 2)], M.dudosos(segs))
+    larga = [frase(5.0 * k, "una frase con eco de ocho palabras justas.", eco=True) for k in range(30)]
+    vale("una homilía entera, por minutos", all(larga[j]["fin"] - larga[i]["ini"] <= M.REPASA_LARGO_S for i, j in M.dudosos(larga))
+         and M.dudosos(larga)[0][0] == 0 and M.dudosos(larga)[-1][1] == 29, M.dudosos(larga))
+    pedido = []
+
+    def voz(a, b):
+        pedido.append((a, b))
+        return x[int(a * M.SR):int(b * M.SR)]
+
+    def lee(texto, lp, desde=2.0):
+        return lambda v: [trozo(desde, texto, lp=lp)]
+    bueno = "Hermanos, estamos aquí ante el altar de Dios. Para que él garantice la voluntad que traen de contraer matrimonio."
+    r, n, m = M.repasar(x, segs, voz, lee("compañan hoy. " + bueno, -0.05, desde=2.0 - 0.8), 99)
+    vale("lo nuevo entra en su sitio, y lo demás queda igual", (n, m) == (1, 1) and r[0] is clara and r[-1] is grito and
+         " ".join(s["texto"] for s in r[1:-1]).endswith("traen de contraer matrimonio.") and
+         abs(r[-2]["fin"] - (8.0 + 2.0 + 0.4 * 18 + 0.3)) < 0.9, [(s["ini"], s["texto"]) for s in r])
+    vale("se oye 2 s antes y 2 después", len(pedido) == 1 and abs(pedido[0][0] - 8.0) < 0.01, pedido)
+    cerca = [frase(6.0, "Esto lo dijo otra persona, muy cerca.", lp=-0.05), dict(lejos)]
+    r, _n, _m = M.repasar(x, cerca, voz, lambda v: [trozo(0.2, "muy cerca.", lp=-0.01), trozo(2.0, lejos["texto"], lp=-0.01)], 99)
+    vale("lo de la frase de al lado no se repite", [s["texto"] for s in r] == [cerca[0]["texto"], lejos["texto"]],
+         [s["texto"] for s in r])
+    r, n, m = M.repasar(x, segs, voz, lee(bueno, -0.6), 99)
+    vale("con menos seguridad que la primera vez, se queda la primera", (n, m) == (1, 0) and r == segs, m)
+    r, n, m = M.repasar(x, segs, voz, lee("Hermanos, estamos aquí.", -0.01), 99)
+    vale("si se comió palabras, también", m == 0 and r == segs, m)
+    r, n, m = M.repasar(x, segs, voz, lambda v: [], 99)
+    vale("y si no oyó nada", m == 0 and r == segs, m)
+    r, n, m = M.repasar(x, segs, voz, lee(bueno, -0.05), -1)
+    vale("sin tiempo, ni empieza", n == 0 and r == segs, n)
 
 
 ESCRITOR = '''import json, os, sys
@@ -361,7 +525,8 @@ libro = torch.stack(ys, 1) * torch.nn.functional.silu(z)
 with torch.inference_mode():
     mio = M.recorrer(u, paso, a, B, C, d, z)
 print("%.1e" % float((mio - libro).abs().max() / libro.abs().max()))
-g = M.lugar({"ini": 10.0, "deja": [[14.0, 16.0]], "deja_db": -2.0, "resto_db": -14.0}, 10 * M.SR, -18.0)
+import voz_archivo
+g = voz_archivo.lugar({"ini": 10.0, "deja": [[14.0, 16.0]], "deja_db": -2.0, "resto_db": -14.0}, 10 * M.SR, -18.0)
 db = 20 * np.log10(g); s = lambda x: int((x - 10.0) * M.SR)
 print("%.2f %.2f %.2f %.5f" % (db[s(12)], db[s(15)], db[s(18)], np.abs(np.diff(g)).max()))
 print(len(M._bandas()), M._bandas()[0], M._bandas()[-1][1])
@@ -391,7 +556,9 @@ def motor_():
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    cliente_()
     voz_limpia_()
+    volumen_()
     escribe_()
     quien_()
     discursos_()

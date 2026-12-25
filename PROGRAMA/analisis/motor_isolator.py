@@ -28,7 +28,7 @@ import torch.nn.functional as F
 from torch import nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from motor_roformer import decir, guardar, leer  # noqa: E402
+from voz_archivo import decir, guardar, leer, limpio  # noqa: E402
 
 SR, N_FFT, SALTO, ANCHO, CABEZAS = 48000, 2048, 480, 512, 8
 ESTADO, CONV, TOPE_RESIDUO = 16, 4, 0.5
@@ -265,17 +265,6 @@ def separar(m, a, disp):
     return (out / peso.clamp(min=1e-6)).cpu().numpy()
 
 
-def lugar(t, n, resto_db):
-    """Cuánto se deja de lo que rodea a la voz en cada muestra del tramo: poco, y donde la gente aplaude o ríe, casi todo."""
-    g = np.full(n, 10 ** (float(t.get("resto_db", resto_db)) / 20.0), np.float32)
-    alto, rampa = 10 ** (float(t.get("deja_db", -2.0)) / 20.0), 0.4
-    for a, b in t.get("deja") or []:
-        s = np.arange(n, dtype=np.float64) / SR + t["ini"]
-        sube = np.clip(np.minimum((s - a) / rampa + 1.0, (b - s) / rampa + 1.0), 0.0, 1.0)
-        g = np.maximum(g, (g[0] + (alto - g[0]) * (0.5 - 0.5 * np.cos(np.pi * sube))).astype(np.float32))
-    return g
-
-
 def main(tarea):
     libre = torch.cuda.mem_get_info()[0] / 2.0 ** 30 if torch.cuda.is_available() else 0.0
     disp = tarea.get("disp") or ("cuda" if torch.cuda.is_available() and libre >= float(tarea.get("libre_gb") or 0) else "")
@@ -292,8 +281,8 @@ def main(tarea):
             x = leer(tarea["ffmpeg"], t["ruta"], t["ini"], t["fin"], SR)
             if x.shape[1] < SR // 2:
                 raise RuntimeError("sin audio")
-            v = separar(m, x.mean(0), disp)[None]       # la voz va al centro; el lugar conserva sus dos lados
-            guardar(tarea["ffmpeg"], t["sale"], v + (x - v) * lugar(t, x.shape[1], tarea["resto_db"]), SR)
+            v = separar(m, x.mean(0), disp)
+            guardar(tarea["ffmpeg"], t["sale"], limpio(t, x, v, tarea["resto_db"], SR), SR)
             decir(sale=t["sale"], voz_db=db(v), resto_db=db(x - v))
         except Exception as ex:
             decir(sale=t["sale"], error=("%s: %s" % (ex.__class__.__name__, ex))[:200])

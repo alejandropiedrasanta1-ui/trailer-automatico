@@ -478,6 +478,7 @@
   },
   {
    "id": "voz_isolator_v15",
+   "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
    "que": "Voice Isolator 1.5 (la voz limpia, sin música ni gente)",
    "requiere": "motor",
    "licencia": "Apache-2.0 (Inworld AI; con su NOTICE)",
@@ -517,6 +518,7 @@
   },
   {
    "id": "nemotron3_diarization",
+   "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
    "que": "Nemotron 3 Diarization (quién habla y cuándo)",
    "requiere": "motor",
    "licencia": "OpenMDW-1.1 (NVIDIA; con su licencia)",
@@ -566,6 +568,7 @@
   },
   {
    "id": "cohere_transcribe_2",
+   "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
    "que": "Cohere Transcribe 2.0 (escribe lo que se dice)",
    "requiere": "motor",
    "licencia": "Apache-2.0",
