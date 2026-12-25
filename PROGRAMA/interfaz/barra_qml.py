@@ -49,7 +49,7 @@ def _mejora(n):
 # oído» (AnalisisEscena.qml, datos_analisis.py); 2620-2629, las de Armar al final (Armado*.qml, datos_armado.py)
 # (24-dic, la persona: «mejora las animaciones»): «m2931» (las entradas de las páginas, en medio segundo), «m2934» (la tira de la
 # espera, viva mientras no hay nada medido), «m2935» (se entra al armado por la esmeralda)
-PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 1157, 1165, 2202, 2203, 2204, 2205, 2342,
+PULIDO_QML = (1031, 1034, 1035, 1036, 1102, 1113, 1139, 1156, 1165, 2204, 2205,
               2343, 2344, 2345, 2504, 2830, 2832, 2833, 2834, 2931, 2934, 2935) + tuple(range(2610, 2630))
 
 

@@ -33,6 +33,11 @@ def ingles():
     return idioma() == "en"
 
 
+def cambia_algo():
+    """Si lo que se ve pasa por algún cambio: el inglés, o los textos sin DaVinci."""
+    return ingles() or os.environ.get("TRAILER_EDITOR") == "propio"
+
+
 def poner_idioma(cod):
     """Guarda el idioma (se aplica al volver a abrir)."""
     try:
@@ -47,6 +52,11 @@ EN = {
     "Inicio": "Home", "Horizontal": "Horizontal", "Vertical": "Vertical", "Ajustes": "Settings",
     "Tráilers": "Trailers", "Plantillas": "Templates", "Material": "Footage", "Textos": "Text",
     "Empezar": "Start", "Pon el nombre": "Add the name", "Cancelar": "Cancel", "Entendido": "Got it",
+    # (25-dic) armando sin DaVinci, y para editar en otro programa
+    "Preparar": "Get ready", "Preparando todo": "Getting ready", "Todo a punto": "All set", "Acabado": "Finishing", "Material a punto": "Footage ready",
+    "Ordenando tus tomas": "Sorting your shots", "Escuchando votos y brindis": "Listening for vows and toasts", "Dejando todo editable": "Making it editable",
+    "Sigo donde iba": "Picking up where I was", "Lo ya armado se guarda.": "What's already built is saved.", "Se arma otra vez desde cero.": "It will be built again from scratch.",
+    "Más fluido al retocar": "Smoother when retouching", "Míralo": "Check it",
     "Boda": "Wedding", "XV años": "Quinceañera", "Sí": "Yes", "No": "No", "Cerrar": "Close", "Listo": "Done", "Copiar": "Copy", "Borrar": "Delete", "Liberar": "Free up", "Quitarlo": "Remove it", "Traerlo": "Bring it back",
     "Abrir videos terminados": "Open finished videos", "cosa para revisar": "thing to review", "cosas para revisar": "things to review",
     # (25-dic) el estilo «Isla»
@@ -69,7 +79,7 @@ EN = {
     "Abrir carpeta": "Open folder", "Instalar ahora": "Install now", "Ver el detalle": "See details",
     "Borrar caché": "Clear cache", "Quitar": "Remove", "Guardar": "Save", "Continuar": "Continue",
     "Dejarlo así": "Leave it", "Vaciar": "Empty", "Armar sin renderizar": "Build without rendering",
-    "Continuar el armado": "Resume the build", "Ver el registro": "View the log", "Empezar de nuevo": "Start over",
+    "Empezar de nuevo": "Start over",
     # títulos de popup
     "Atención": "Heads up", "Confirma": "Please confirm", "Algo falló": "Something went wrong", "Aviso": "Notice",
     "¿Borrar la caché?": "Clear the cache?", "Falta espacio en el disco": "Not enough disk space",
@@ -148,8 +158,8 @@ EN = {
     "Cola vacía.": "Queue is empty.", "Espera a que termine lo que está haciendo.": "Wait until the current job finishes.",
     "Timelines armadas en DaVinci (sin render).": "Timelines built in DaVinci (no render).",
     # (24-dic) la prueba gratis y la clave (Popup.qml, LicenciaAro.qml, licencia.py)
-    "Prueba gratis": "Free trial", "Tu prueba terminó": "Your trial is over", "Corrige la fecha": "Fix the date", "Tu clave": "Your key",
-    "Empezar": "Start", "Tengo una clave": "I have a key", "Ahora no": "Not now", "Comprar": "Buy", "Cerrar": "Close", "Ya está": "Done",
+    "Prueba gratis": "Free trial", "Tu prueba terminó": "Your trial is over", "Corrige la fecha": "Fix the date", 
+    "Tengo una clave": "I have a key", "Ahora no": "Not now", "Comprar": "Buy", "Ya está": "Done",
     "Activar": "Activate", "día": "day", "días": "days", "hora": "hour", "horas": "hours", "Pegar": "Paste", "Más": "More",
     "Tu prueba gratis terminó": "Your free trial is over", "Prueba en pausa: corrige la fecha": "Trial paused: fix the date",
     "Tu prueba gratis terminó. Activa tu clave o compra la tuya.": "Your free trial is over. Activate your key or buy one.",
@@ -181,22 +191,22 @@ EN = {
     "Salen solas al armar tu primer video.": "They appear when you build your first video.", "Aún no hay plantillas": "No templates yet",
     "Dar permisos": "Allow", "Falta un permiso": "A permission is missing", "Copiar y abrir": "Copy and open", "Ya lo hice": "I did it", "Después": "Later",
     "Arrastra aquí la carpeta del evento.": "Drag the event folder here.", "Agregar carpeta": "Add folder", "Hubo un error": "Something went wrong",
-    "Continuar el armado": "Resume", "Ver el registro": "See the log", "Continuar": "Resume", "Abrir en DaVinci": "Open in DaVinci",
+    "Continuar el armado": "Resume", "Ver el registro": "See the log", "Abrir en DaVinci": "Open in DaVinci",
     "Se crea sola la primera vez que armas un evento.": "It's created the first time you build an event.",
     "Todavía no hay clasificación": "No classification yet", "Se instala sola y se vuelve a abrir.": "It installs itself and reopens.",
     "Actualizar": "Update", "Más tarde": "Later", "Tu antivirus me está bloqueando": "Your antivirus is blocking me",
     "Tus archivos y videos no se tocan.": "Your files and videos are not touched.", "¿Otro evento?": "Another event?",
-    "Tus archivos no se borran.": "Your files are not deleted.", "Quitar": "Remove", "Dejarla": "Keep it", "6 GB, una sola vez.": "6 GB, just once.", "Bajar": "Download",
+    "Tus archivos no se borran.": "Your files are not deleted.", "Dejarla": "Keep it", "6 GB, una sola vez.": "6 GB, just once.", "Bajar": "Download",
     "¿Bajar la IA que ve tus tomas?": "Download the AI that watches your shots?", "No se borra ni se mueve nada.": "Nothing is deleted or moved.",
     "Devolver": "Restore", "¿Los nombres de antes?": "Restore the original names?",
     "Si cierras ahora, el armado se detiene donde va.": "If you close now, the build stops where it is.", "Todavía está trabajando": "Still working",
-    "Disco lleno": "Disk full", "Armar sin renderizar": "Build without rendering", "Borrar": "Delete",
+    "Disco lleno": "Disk full", 
     "Tus videos y tu material no se tocan.": "Your videos and footage are not touched.", "Usa sus propias canciones. Revisa que puedas publicarlas.": "It uses its own songs. Check that you can publish them.",
     "Controlar DaVinci Resolve": "Control DaVinci Resolve", "Guardar en tus carpetas": "Save to your folders", "Leer todos los discos": "Read every disk",
     "Carpetas protegidas de Windows": "Windows protected folders", "Rutas largas": "Long paths",
     # (24-dic) el Inicio
     "Listo para empezar": "Ready to start", "Suelta la carpeta de tu evento": "Drop your event folder", "Suelta aquí": "Drop here", "Analizando…": "Analyzing…",
-    "Un momento…": "One moment…", "Mirando…": "Looking…", "Copiando…": "Copying…", "Cancelando…": "Cancelling…", "Cancelado": "Cancelled", "Cerrando…": "Closing…",
+    "Un momento…": "One moment…", "Mirando…": "Looking…", "Copiando…": "Copying…", "Cancelando…": "Cancelling…", "Cerrando…": "Closing…",
     "Vacía": "Empty", "Armar ya": "Build now",
     # (24-dic) Ajustes, Horizontal y Vertical casi sin texto
     "Al cerrar": "On close", "Nueva": "New", "No se pudo": "Failed", "Prueba": "Trial", "Por verificar": "To verify", "Usar": "Use", "Ver": "Watch",
@@ -282,9 +292,42 @@ _PATRONES = [
 _PATRONES = [(re.compile(a), b) for a, b in _PATRONES]
 
 
+# (25-dic, la persona: «debe funcionar con DaVinci Free y Studio y Premiere Pro, y sin ellos también») Armando sin DaVinci
+# (editores.propio) nada de lo que se VE lo nombra: el registro y el armado siguen diciendo lo mismo por dentro
+SIN_DAVINCI = {
+    "Abrir DaVinci": "Preparar", "Abriendo DaVinci": "Preparando todo", "Conectando con DaVinci": "Preparando todo",
+    "DaVinci listo": "Todo a punto", "DaVinci se abre": "Preparando todo", "Plantilla DaVinci": "Acabado",
+    "Material enlazado en DaVinci": "Material a punto", "Ordenando tus tomas en DaVinci": "Ordenando tus tomas",
+    "DaVinci escucha votos y brindis": "Escuchando votos y brindis", "DaVinci escucha tus videos": "Escuchando tus videos",
+    "Creando las plantillas de DaVinci": "Dejando todo editable", "DaVinci no respondía: me conecto de nuevo": "Sigo donde iba",
+    "DaVinci no respondía: sigo donde iba": "Sigo donde iba", "Lo ya armado se queda en DaVinci.": "Lo ya armado se guarda.",
+    "Volver a armar borra lo que cambiaste a mano en DaVinci.": "Se arma otra vez desde cero.",
+    "DaVinci fluido al retocar": "Más fluido al retocar", "Armada en DaVinci": "Armada", "por mirar en DaVinci": "por mirar",
+    "Míralo en DaVinci": "Míralo"}
+_SIN_DV = [(re.compile(a), b) for a, b in (
+    (r"^DaVinci escucha · (.+)$", r"Escuchando · \1"), (r"^DaVinci prepara (.+)$", r"Preparando \1"),
+    (r"^DaVinci: (\d+) tomas$", r"\1 tomas"), (r"^Guardando su proyecto de DaVinci · (.+)$", r"Dejándolo editable · \1"),
+    (r"^Plantillas de DaVinci listas · (.+)$", r"Editables · \1"), (r" (?:en|de) DaVinci(?: Resolve)?\b", ""),
+    (r"\bDaVinci(?: Resolve)?(?: Studio)?\b", "el programa"))]
+
+
+def sin_davinci(texto):
+    """Ese texto sin nombrar a DaVinci, si aquí se arma sin él (si no, tal cual)."""
+    if not isinstance(texto, str) or "DaVinci" not in texto or os.environ.get("TRAILER_EDITOR") != "propio":
+        return texto
+    if texto.strip() in SIN_DAVINCI:
+        return texto.replace(texto.strip(), SIN_DAVINCI[texto.strip()])
+    for pat, por in _SIN_DV:
+        texto = pat.sub(por, texto)
+    return texto[:1].upper() + texto[1:]
+
+
 def traducir(texto):
     """El texto en el idioma de la ventana (en español: tal cual)."""
-    if not texto or not ingles() or not isinstance(texto, str):
+    if not texto or not isinstance(texto, str):
+        return texto
+    texto = sin_davinci(texto)
+    if not ingles():
         return texto
     t = EN.get(texto)
     if t is not None:
@@ -304,8 +347,8 @@ def tr(texto, **kw):
 
 
 def traducir_widgets(raiz):
-    """Las etiquetas, botones y campos ya creados bajo `raiz`, de una pasada (solo en inglés)."""
-    if not ingles():
+    """Las etiquetas, botones y campos ya creados bajo `raiz`, de una pasada (en inglés, o armando sin DaVinci)."""
+    if not cambia_algo():
         return 0
     from PySide6.QtWidgets import QLabel, QAbstractButton, QLineEdit
     n = 0
@@ -326,7 +369,7 @@ def traducir_widgets(raiz):
 
 def traducir_menu(menu):
     """Las acciones de un QMenu (y sus submenús), antes de mostrarlo."""
-    if not ingles():
+    if not cambia_algo():
         return
     for a in menu.actions():
         if a.menu() is not None:
@@ -340,8 +383,8 @@ _TRADUCTOR = {}
 
 
 def instalar(app):
-    """En inglés: el traductor de los qsTr() de los QML (antes de cargar el primero)."""
-    if not ingles() or "t" in _TRADUCTOR:
+    """En inglés, o sin DaVinci: el traductor de los qsTr() de los QML (antes de cargar el primero)."""
+    if not cambia_algo() or "t" in _TRADUCTOR:
         return
     from PySide6.QtCore import QTranslator
 

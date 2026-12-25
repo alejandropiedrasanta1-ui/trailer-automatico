@@ -1813,7 +1813,8 @@ def _reemplazar_entero(ruta, datos, st):
             f.write(datos)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, ruta)
+        import rutas
+        rutas.reemplazar(tmp, ruta, hasta=2.0)           # (corto: con muchas fotos abiertas en otro programa se sumaría)
     except BaseException:
         # (4-dic, VISTO en D:\14 NOV ZONA 11 BODA\ORIGINAL\FOTOS: 25 «FOTO nnn.jpg.escribiendo» de 1,9 MB del 3-dic, todos
         # en 6 s: la foto estaba abierta en otro programa y os.replace fallo) la copia es NUESTRA: se quita; la foto
@@ -1961,7 +1962,8 @@ def escribir_al_lado(ruta, campos, porque=""):
                 tmp = p + ".escribiendo"
                 with open(tmp, "w", encoding="utf-8") as f:
                     json.dump(datos, f, ensure_ascii=False, indent=1)
-                os.replace(tmp, p)
+                import rutas
+                rutas.reemplazar(tmp, p, hasta=2.0)
                 if os.name == "nt" and p.startswith(os.path.dirname(os.path.abspath(ruta))):
                     try:
                         import ctypes

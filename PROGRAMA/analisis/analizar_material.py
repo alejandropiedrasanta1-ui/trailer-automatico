@@ -4669,7 +4669,7 @@ def _csv_material(destino, suyas, items_por_ruta):
             w.writerow(["archivo", "tipo", "momento", "fuera", "por qué fuera", "hora real", "hora de la cámara",
                         "de dónde sale la hora", "reloj", "cámara", "medidas"])
             w.writerows(filas)
-        os.replace(tmp, destino)
+        rutas.reemplazar(tmp, destino)
     finally:
         if os.path.exists(tmp):                                # la copia a medias es NUESTRA
             os.remove(tmp)
@@ -7230,7 +7230,7 @@ def leer_ultimo():
         tmp = ligero + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False)
-        os.replace(tmp, ligero)
+        rutas.reemplazar(tmp, ligero)
     except OSError:
         pass
     return res
