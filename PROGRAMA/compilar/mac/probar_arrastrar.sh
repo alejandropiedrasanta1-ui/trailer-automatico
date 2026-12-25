@@ -155,6 +155,11 @@ open "$MONTAJE"; sleep 6
 foto "1_disco_$MODO"
 VN="$(ver_disco "$MONTAJE")"
 
+VIGIA=""
+if swiftc -O "$(dirname "$0")/vigia_cuadros.swift" -o "$SAL/vigia" 2> "$SAL/vigia.txt"; then
+    "$SAL/vigia" 900 "$SAL/cuadros" & VIGIA=$!
+else nota "sin swiftc no se vigila si macOS pregunta algo al abrir: $(tail -1 "$SAL/vigia.txt" | cut -c1-120)"; fi
+
 if [ "$MODO" = instalador ]; then
     # ---- 2. doble clic en «Instalar Trailer automatico», como la persona: la ventana copia, fija en el Dock, prepara y abre
     INI=$(date +%s)
@@ -227,12 +232,15 @@ foto 2_programa_abierto
 [ "$(cat "$DATOS/instalado.txt" 2>/dev/null)" = "$VN" ] && ok "primer arranque hecho para la $VN: $(tail -1 "$DATOS/instalacion.txt" 2>/dev/null | cut -c1-150)" \
     || falla "el primer arranque no termino ($(tail -1 "$DATOS/instalacion.txt" 2>/dev/null | cut -c1-120))"
 # (25-dic) al abrir por primera vez no puede salir ningun cuadro de macOS («quiere controlar System Events», «quiere acceder a tu Escritorio»…):
-# lo que macOS le pregunto a la persona por el programa en este rato, segun su propio registro (TCC)
-/usr/bin/log show --last "$(( $(date +%s) - INI + 60 ))s" --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
-    | grep -i 'trailerautomatico' > "$SAL/permisos_macos.txt"
-PREGUNTO="$(grep 'AUTHREQ_PROMPTING' "$SAL/permisos_macos.txt" | sed -n 's/.*service=kTCCService\([A-Za-z]*\).*/\1/p' | sort -u | tr '\n' ' ')"
-[ -s "$SAL/permisos_macos.txt" ] || nota "macOS no apunto ningun permiso del programa (o no deja leer su registro)"
-[ -z "$PREGUNTO" ] && ok "al abrir por primera vez, macOS no pregunta nada" || falla "al abrir por primera vez, macOS pregunta por: $PREGUNTO"
+# el vigia (vigia_cuadros.swift) mira la pantalla desde antes de abrirlo. 25 s mas: el programa mira sus permisos despues de armar la ventana
+if [ -n "$VIGIA" ]; then
+    sleep 25
+    kill "$VIGIA" 2>/dev/null
+    if grep -qiE 'tr.{1,4}iler' "$SAL/cuadros/ventanas.txt" 2>/dev/null; then              # (la «á» son 2 o 3 bytes)
+        [ -s "$SAL/cuadros/cuadros.txt" ] && falla "al abrir por primera vez sale un cuadro de macOS: $(tr '\n' ' ' < "$SAL/cuadros/cuadros.txt" | cut -c1-120) (cuadros/cuadro.png)" \
+            || ok "al abrir por primera vez, macOS no pregunta nada"
+    else falla "el vigia de los cuadros no llego a ver la ventana del programa: no se sabe si macOS pregunto algo"; fi
+fi
 N_AUD=$(ls /Users/Shared/TrailerAutomatico/audio 2>/dev/null | wc -l | tr -d ' ')
 if [ $COMPLETO = 1 ]; then
     [ "$N_AUD" -ge 15 ] && ok "musica y efectos guardados aparte ($N_AUD archivos)" || falla "la musica no se guardo aparte ($N_AUD)"
