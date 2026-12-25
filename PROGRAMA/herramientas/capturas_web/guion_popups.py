@@ -294,7 +294,8 @@ class Guion:
             p.drawPixmap(m[2], m[1])
             p.end()
         f.save(os.path.join(self.salida, "popup_" + nombre + ".png"))
-        print("captura", nombre, flush=True)
+        import cuenta
+        cuenta.anota(self.w, self.salida, "popup_" + nombre)
 
     def salir(self):
         os._exit(0)

@@ -35,6 +35,7 @@ APARTE = {"vertical": "guion_vertical", "popups": "guion_popups",   # (21-dic) p
           "isla_abre": "guion_isla_abre",       # (25-dic) abrir con Isla ya elegida (TRAILER_ESTILO=isla): sin destello de la de siempre
           "isla": "guion_isla",                 # (25-dic) el estilo «Isla»: se pone, se recorre, se suelta un evento y se vuelve al de siempre
           "isla_uso": "guion_isla_uso",         # (25-dic) Isla USADA de principio a fin: cola, cancelar, fallo, final, ya armado, teclado…
+          "secciones": "guion_secciones",       # (25-dic) TODAS las secciones, con sus palabras contadas: el antes y el después
           "referencia": "guion_referencia"}     # (24-dic) subir un video de referencia: se ve, queda elegido y se arma
 A_LA_WEB = {"inicio": ["app-inicio.webp", "centro/app-trailer.webp"], "analizando": ["app-analizando.webp"],
             "capitulos": ["app-capitulos.webp", "centro/mini-trailer.webp"], "ajustes": ["app-ajustes.webp"]}
@@ -102,7 +103,7 @@ def correr(nombre, zona, salida):
                RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"), RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"),
                TRAILER_SIN_DAVINCI="1")      # (21-dic) sin esto el programa encuentra el DaVinci de siempre por su cuenta
     gestos = os.environ.get("CAP_GESTOS", "")
-    if nombre in ("movimiento", "isla", "isla_uso") and os.environ.get("CAP_PLANTILLAS") == "1":     # las de la persona (solo su info y su portada)
+    if nombre in ("movimiento", "isla", "isla_uso", "secciones") and os.environ.get("CAP_PLANTILLAS") == "1":     # las de la persona (solo su info y su portada)
         ref = os.path.join(PROG, "datos", "plantillas_ref")
         for n in (os.listdir(ref) if os.path.isdir(ref) else []):
             a = os.path.join(datos, "plantillas_ref", n)
@@ -112,7 +113,7 @@ def correr(nombre, zona, salida):
                     shutil.copy2(os.path.join(ref, n, f), os.path.join(a, f))
     if nombre == "movimiento":                  # (24-dic, VISTO: recién encendido el equipo, Windows daba las animaciones por apagadas)
         env["TRAILER_QUIETO"] = "1" if os.environ.get("CAP_QUIETO") == "1" else "0"
-    if nombre in ("inicio", "isla", "isla_uso") or (nombre == "movimiento" and (not gestos or "suelta" in gestos or "arrastra" in gestos or "sala" in gestos)):
+    if nombre in ("inicio", "isla", "isla_uso", "secciones") or (nombre == "movimiento" and (not gestos or "suelta" in gestos or "arrastra" in gestos or "sala" in gestos)):
         env["CAP_MATERIAL"] = material(os.environ.get("CAP_MATERIAL_FIJO") or zona)
     if nombre == "vertical":                    # una de XV años (solo info y portada de una de fábrica) para ver «XV 1»
         de = os.path.join(PROG, "recursos", "plantillas_ref", "BODA 1")
@@ -136,7 +137,7 @@ def correr(nombre, zona, salida):
     apagar = _apagar()
     nacio = apagar._creado(p.pid) or 0.0
     try:
-        p.wait(timeout=600 if nombre == "isla_uso" else 240)
+        p.wait(timeout=600 if nombre in ("isla_uso", "popups") else 240)
     finally:
         _recoger(apagar, p, nacio)
 
