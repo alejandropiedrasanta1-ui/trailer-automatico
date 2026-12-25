@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QPoint, QPointF, QTimer
 from PySide6.QtGui import QCursor, QImage
 
 PASO = os.environ.get("MAC_PASO", "mira")
@@ -367,6 +367,21 @@ class Mira:
         os._exit(0)
 
 
+def con_plantillas(w, tope=180.0):
+    """La primera vez que se abre, el programa prepara sus plantillas horizontales (25-dic, VISTO con el compilado: más de 40 s en la Mac de
+    GitHub, de 3 núcleos) y hasta entonces no hay duraciones que elegir: el recorrido llegaba antes. Se esperan con la ventana viva."""
+    vuelta, t0, reloj = QEventLoop(), time.perf_counter(), QTimer()
+
+    def mira():
+        if w._plantillas_trailer("trailer") or time.perf_counter() - t0 > tope:
+            vuelta.quit()
+    reloj.timeout.connect(mira)
+    reloj.start(700)
+    vuelta.exec()
+    reloj.stop()
+    print("      plantillas: %s a los %.0f s" % ("listas" if w._plantillas_trailer("trailer") else "SIN HACER", time.perf_counter() - t0), flush=True)
+
+
 class Recorrido:
     """capturas_web/guion_isla.py, sin los avisos de la primera vez y con más tiempo entre pasos."""
 
@@ -375,6 +390,7 @@ class Recorrido:
         sin_avisos(w)
         g = guion_isla.Guion(w, app, x, salida)
         g.pasos = [(int(ms * LENTO), f) for ms, f in g.pasos]
+        g.pasos.insert(1, (100, lambda: con_plantillas(w)))
         return g
 
 

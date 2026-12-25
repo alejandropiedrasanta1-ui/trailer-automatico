@@ -117,10 +117,7 @@ class Prueba:
             with open(os.path.join(self.salida, nombre + "_salida.txt"), encoding="utf-8", errors="replace") as f:
                 lineas = ["%-6s recorrido: %s" % ("OK" if x[:4] == "BIEN" else "FALLA", x[6:].strip()) for x in f.read().splitlines() if x.startswith(("BIEN  ", "MAL   "))]
         for x in lineas:
-            que, texto = x.split(None, 1)
-            if que == "FALLA" and texto.endswith("con sus plantillas") and orden[0] == sys.executable:
-                que, texto = "NOTA", texto + ": con el código no están (van cifradas en el repositorio); se ve con el compilado"
-            self.di(que, texto)
+            self.di(*x.split(None, 1))
         if not lineas:
             self.di("FALLA", "%s: la ventana no llegó a mirarse (código %s): %s" % (nombre, cod, self.cola(nombre)))
         cierra = os.path.join(suya, "cierra.txt")
@@ -259,7 +256,7 @@ def main(args):
         if "recorrido" in solo:
             m = material(zona)
             if m:
-                p.correr(orden, "recorrido", tope=360, MAC_PASO="recorrido", CAP_MATERIAL=m)
+                p.correr(orden, "recorrido", tope=480, MAC_PASO="recorrido", CAP_MATERIAL=m)
             else:
                 p.di("NOTA", "recorrido: sin ffmpeg no hay material de prueba")
         if "abrir" in solo and not app:
