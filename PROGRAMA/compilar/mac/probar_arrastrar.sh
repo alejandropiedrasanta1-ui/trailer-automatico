@@ -257,6 +257,12 @@ REG="$DATOS/registro/registro.log"
 cp "$REG" "$SAL/registro.log" 2>/dev/null
 if grep -qE "Traceback|ERROR " "$REG" 2>/dev/null; then falla "errores en el registro: $(grep -m1 -E 'Traceback|ERROR ' "$REG" | cut -c1-160)"
 else ok "registro sin errores"; fi
+# (25-dic) y tampoco pide permisos el programa. En una Mac de verdad puede faltar «Acceso total al disco»; en las de GitHub no se puede saber
+case "$(grep -m1 -oE 'Permisos: (faltan .*|no falta ninguno)' "$REG" 2>/dev/null)" in
+    "Permisos: no falta ninguno") ok "al abrir por primera vez, el programa no pide ningun permiso" ;;
+    "") nota "esta version no apunta que permisos pide al abrir" ;;
+    *) falla "al abrir por primera vez, el programa pide: $(grep -m1 -oE 'Permisos: faltan .*' "$REG" | cut -c19-160)" ;;
+esac
 
 # ---- 4. actualizacion sin contrasena (con una version vieja, no: ese pedido la actualiza DE VERDAD y, a la vez, esta prueba reemplazaba la
 #      misma app; 25-dic, VISTO en macOS 15: las dos copias se pisaban y el servicio no volvia a intentar en 6 h. Con la vieja, el paso 5)

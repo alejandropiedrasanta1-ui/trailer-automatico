@@ -8,8 +8,7 @@ Revisa lo que el sistema tiene que dejar hacer al programa y, si la persona lo p
   Windows  DaVinci con «Scripting externo = Local» (sin eso no se le puede controlar), el «Acceso controlado a
            carpetas» de Windows Defender (si esta activo bloquea que el programa y ffmpeg escriban en el Escritorio y
            en Videos), escribir en las carpetas del programa, leer todos los discos y las rutas largas.
-  Mac      Acceso total al disco, Accesibilidad (controlar la Mac), Automatizacion (controlar otras apps), Grabacion
-           de pantalla (leer las ventanas de DaVinci) y el mismo scripting de DaVinci.
+  Mac      Acceso total al disco (sin el, macOS pregunta por cada carpeta y disco del material) y el mismo scripting de DaVinci.
            (25-dic) Mirarlos NUNCA hace que macOS pregunte: al abrir el programa no puede salir ningun cuadro suyo. Lo que se usa, se pide
            cuando se va a usar y con nuestro aviso antes: apagar la Mac al terminar (para_apagar, pedir_para_apagar) y el Escritorio, al
            empezar un evento (pedir_salida).
@@ -178,24 +177,6 @@ def _mac_lib(nombre):
     return ctypes.cdll.LoadLibrary(ctypes.util.find_library(nombre) or nombre)
 
 
-def _mac_accesibilidad():
-    try:
-        f = _mac_lib("ApplicationServices").AXIsProcessTrusted
-        f.restype = __import__("ctypes").c_bool
-        return bool(f())
-    except Exception:
-        return None
-
-
-def _mac_pantalla():
-    try:
-        f = _mac_lib("CoreGraphics").CGPreflightScreenCaptureAccess
-        f.restype = __import__("ctypes").c_bool
-        return bool(f())
-    except Exception:
-        return None
-
-
 def _mac_automatizacion(preguntar=False):
     """¿Deja macOS que el programa le mande algo a System Events? True = sí; False = la persona dijo que no; None = aún no se le ha
     preguntado, o no se sabe (System Events está cerrado). Solo con preguntar=True sale el cuadro de macOS, y espera a que contesten.
@@ -285,6 +266,14 @@ def _mac_abrir(panel):
 
 
 # ------------------------------------------------------------------ comunes
+def _hay_davinci():
+    try:
+        import editores
+        return editores._davinci(con_version=False) is not None
+    except Exception:
+        return os.path.exists(rutas.RESOLVE_APP)
+
+
 def _carpetas():
     out = [rutas.DATOS, rutas.DIR_LUT_MCP]
     for f in ("carpeta_proxies", "_escritorio"):          # los proxies (Videos) y EVENTO TERMINADO (Escritorio)
@@ -293,6 +282,8 @@ def _carpetas():
             out.append(v() if callable(v) else v)
         except Exception:
             pass
+    if not _hay_davinci():                                # (25-dic) sin DaVinci, su carpeta de colores no hace falta (ni se puede crear en una Mac)
+        out.remove(rutas.DIR_LUT_MCP)
     # (25-dic) el Escritorio de una Mac no se toca hasta que haga falta: escribir en él para mirar hace que macOS pregunte al abrir
     return [x for x in out if x and not (rutas.ES_MAC and _mac_protegida(x) and not salida_vista())]
 
@@ -345,8 +336,11 @@ def revisar():
 
     def poner(ident, nombre, para, ok):
         res.append({"id": ident, "nombre": nombre, "para": para, "ok": ok})
-    poner("scripting", "Controlar DaVinci Resolve", "armar, colorear y renderizar en DaVinci (Scripting externo = Local)",
-          _scripting())
+    # (25-dic) armando sin DaVinci (editores.propio) no se pide nada de lo que solo sirve para manejarlo a él
+    propio = os.environ.get("TRAILER_EDITOR") == "propio"
+    if not propio:
+        poner("scripting", "Controlar DaVinci Resolve", "armar, colorear y renderizar en DaVinci (Scripting externo = Local)",
+              _scripting())
     ok_esc, _ = _escribir()
     poner("escribir", "Guardar en tus carpetas", "todo en %s (videos, proxies y datos) y los colores en DaVinci" % rutas.CASA
           if rutas.CASA else "los videos terminados en el Escritorio, los proxies en Videos y los colores en DaVinci", ok_esc)
@@ -358,12 +352,8 @@ def revisar():
     elif sys.platform == "darwin":
         poner("disco_mac", "Acceso total al disco", "leer el material en cualquier disco y guardar en Escritorio y "
               "Películas", _mac_disco())
-        poner("accesibilidad", "Controlar la Mac (Accesibilidad)", "manejar ventanas y teclas de DaVinci",
-              _mac_accesibilidad())
-        poner("automatizacion", "Controlar otras apps (Automatización)", "avisos y abrir / cerrar DaVinci",
-              _mac_automatizacion())
-        poner("pantalla", "Ver las ventanas (Grabación de pantalla)", "saber qué tiene abierto DaVinci",
-              _mac_pantalla())
+        # (25-dic) ni Accesibilidad ni Grabación de pantalla: ninguna parte del programa las usa en una Mac, y pedirlas solo asustaba al
+        # abrirlo por primera vez. Apagar la Mac se pide al elegirlo (para_apagar)
     if os.environ.get("TRAILER_PERMISOS_PRUEBA"):          # para probar el popup en una PC que ya los tiene todos
         for p in res[:3]:
             p["ok"] = False
@@ -371,7 +361,10 @@ def revisar():
 
 
 def faltan(lista=None):
-    return [p for p in (lista if lista is not None else revisar()) if p["ok"] is False]
+    out = [p for p in (lista if lista is not None else revisar()) if p["ok"] is False]
+    import registro                                       # (25-dic) lo miran las pruebas de Mac: a un cliente nuevo no se le pide nada de más
+    registro.info("Permisos: %s" % ("faltan " + ", ".join(p["nombre"] for p in out) if out else "no falta ninguno"))
+    return out
 
 
 def dar(lista):
@@ -397,15 +390,6 @@ def dar(lista):
             msj.append("Permisos de Windows dados." if _como_admin(ordenes) else
                        "Windows no dio los permisos (se canceló la ventana de administrador).")
     elif sys.platform == "darwin":
-        if "automatizacion" in ids:                  # (solo falta si dijo que no: macOS ya no lo pregunta otra vez)
-            _mac_abrir("Privacy_Automation")
-        if "pantalla" in ids:
-            try:
-                _mac_lib("CoreGraphics").CGRequestScreenCaptureAccess()
-            except Exception:
-                _mac_abrir("Privacy_ScreenCapture")
-        if "accesibilidad" in ids:
-            _mac_abrir("Privacy_Accessibility")
         if "disco_mac" in ids:
             _mac_abrir("Privacy_AllFiles")
         msj.append("Se abrió Privacidad y seguridad: activa «Tráiler automático» en cada lista y vuelve al programa.")
