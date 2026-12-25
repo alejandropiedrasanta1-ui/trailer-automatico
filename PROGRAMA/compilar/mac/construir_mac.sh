@@ -157,7 +157,7 @@ if [ "$MODO" = instalador ]; then
     command -v swiftc >/dev/null 2>&1 || falla "Falta swiftc (herramientas de Xcode): corre «xcode-select --install» y vuelve a correr esto."
     INST="$STAGE/Instalar Trailer automatico.app"
     mkdir -p "$INST/Contents/MacOS" "$INST/Contents/Resources"
-    swiftc -O -parse-as-library -target "$ARQ-apple-macos13.0" "$AQUI/instalador/instalador_mac.swift" \
+    swiftc -O -parse-as-library -target "$ARQ-apple-macos13.0" "$AQUI/instalador/instalador_mac.swift" "$AQUI/instalador/ias_mac.swift" \
         -o "$INST/Contents/MacOS/instalar" || falla "swiftc no pudo compilar la ventana del instalador"
     # el programa va COMPRIMIDO (zip sin compresion: el .dmg ya comprime) y no suelto: el disco es HFS+, que guarda los nombres
     # con tildes («Extrañaré») en NFD; con la app suelta en el disco su firma no verificaba («file missing», 2026-11-16) y una
@@ -188,6 +188,10 @@ if [ "$MODO" = instalador ]; then
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSRequiresAquaSystemAppearance</key><false/>
+    <key>NSDownloadsFolderUsageDescription</key><string>Para encontrar la carpeta «IA» y no bajarla de internet.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Para encontrar la carpeta «IA» y no bajarla de internet.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Para encontrar la carpeta «IA» y no bajarla de internet.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Para encontrar la carpeta «IA» en tu disco externo.</string>
 </dict>
 </plist>
 PLIST

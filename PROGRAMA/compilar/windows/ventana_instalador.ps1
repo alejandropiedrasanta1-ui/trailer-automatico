@@ -156,7 +156,7 @@ function Pulsar-Boton($proceso, $boton) {
 # debajo de la barra de tareas, sin poder pulsarse) La ventana, entera dentro del sitio libre y en el centro; si no cabe, al menos su botón.
 function Ver-Sitio($nombre, $boton) {
     $s = [Ventanas]::Sitio($boton.Item1)
-    $que = "ventana de {0},{1} a {2},{3}; botón de {4},{5} a {6},{7}; sitio libre de {8},{9} a {10},{11}" -f $s
+    $que = "ventana de {0},{1} a {2},{3}; botón de {4},{5} a {6},{7}; sitio libre de {8},{9} a {10},{11}" -f [object[]]$s
     $entera = $s[0] -ge $s[8] -and $s[1] -ge $s[9] -and $s[2] -le $s[10] -and $s[3] -le $s[11]
     $boton_se_ve = $s[4] -ge $s[8] -and $s[5] -ge $s[9] -and $s[6] -le $s[10] -and $s[7] -le $s[11]
     $cabe = ($s[2] - $s[0]) -le ($s[10] - $s[8]) -and ($s[3] - $s[1]) -le ($s[11] - $s[9])

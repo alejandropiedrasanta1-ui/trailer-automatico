@@ -1,0 +1,92 @@
+# Contrato de las IA: instalador (Windows y Mac) ↔ programa
+
+Lo que pone las IA es SIEMPRE el programa recién copiado, con una tarea (`nucleo/tareas.py` → `nucleo/paquete_ia.py`). La
+ventana del instalador solo la lanza, lee su `estado.txt` y enseña el avance. Igual en Windows y en Mac.
+
+## 1. Los archivos que se reparten
+```
+Instalar Trailer automatico X.Y.Z.exe   (o el .dmg)
+Instalar Trailer automatico X.Y.Z.dat   (solo Windows)
+IA\                                      las piezas: las MISMAS para Windows y Mac
+   resumen.txt                           lo que la ventana lee ANTES de copiar nada (abajo)
+   indice.json                           índice firmado (Ed25519, las claves de las actualizaciones)
+   LICENCIAS IA.txt
+   <ia>.<n>de<m>.<6 letras>.ia           piezas de menos de 1,9 GB; la ventana NUNCA las abre ni mira sus nombres
+```
+En el repositorio quedan en `3 INSTALADORES/IA` (y los instaladores en `3 INSTALADORES/Windows` y `/Mac`).
+
+`resumen.txt`, UTF-8 sin BOM, una `clave=valor` por línea (las que no conozcas, sáltalas):
+```
+formato=1
+ias=31                cuántas IA trae
+windows=27600000000   bytes que ocupan puestas en Windows, con sus motores
+mac=25100000000       lo mismo en Mac
+piezas_windows=24     cuántas piezas usa cada uno
+piezas_mac=22
+```
+
+## 2. Dónde se buscan las piezas (lo hace el programa, en este orden)
+1. La carpeta que le pasa la ventana y su `IA` · 2. junto al instalador y su `IA`, y `IA` una carpeta más arriba ·
+3. Descargas y su `IA` · 4. cada disco (USB, externos, `/Volumes/*`): la raíz y `IA`, y `3 INSTALADORES/IA` ·
+5. lo que falte, de internet AHÍ MISMO, siguiendo si se corta.
+Cada pieza puede estar en un sitio distinto. Una dañada (sha256) se salta y se busca en el siguiente sitio.
+
+**La ventana pasa la carpeta donde está el .exe / el .dmg** (en Mac, la del .dmg, no la del disco montado: `hdiutil info
+-plist`, `image-path`; si no la sabes, no pases nada: el programa también la busca).
+
+## 3. Las dos tareas
+```
+TrailerAutomatico --tarea cuanto_ias <estado.txt> [carpeta]     al momento, no escribe nada en el disco
+TrailerAutomatico --tarea poner_ias  <estado.txt> [carpeta]     las pone; repetirla sigue donde iba
+```
+- `estado.txt`: ruta temporal de la ventana. Cancelar = crear el archivo `<estado.txt>.parar` (como en «mudar»): para en 1-2 s
+  y lo puesto se queda; esperar a que salga solo (hasta 20 s) antes de matar el proceso. Matarlo tampoco rompe nada.
+- Cuándo: DESPUÉS de «mudar» (así ve las IA que la persona ya tenía) y antes de «instalar». También al actualizar: si ya
+  están, contesta `OK` en menos de 2 s; si una cambió, solo trae esa.
+- Tope de espera: ninguno por tiempo total (de un USB lento o de internet pueden ser horas). Hay vida mientras `estado.txt`
+  crezca: escribe al menos una línea cada 2 s. Sin líneas nuevas en 3 min y con el proceso vivo = colgado.
+
+### Lo que contesta `cuanto_ias` (una línea)
+`OK|<bytes que faltan por poner>|<bytes libres en ese disco>|<bytes que saldrán de las piezas>|<bytes que habrá que bajar>|<IA que faltan>|<IA en total>|<bytes que faltan de sitio, 0 si cabe>`
+
+### Las líneas de `poner_ias` (una por renglón, campos separados por `|`; las que no conozcas, sáltalas)
+| línea | cada | qué es |
+|---|---|---|
+| `PROGRESO\|<0-99>\|<texto>` | ≤ 1 s | la de siempre; el texto ya viene listo para enseñar |
+| `IA\|<va>\|<de>\|<id>\|<nombre>\|<para qué>` | al empezar cada una | «IA 12 de 31 · Gemma 4 · ve y describe cada toma» |
+| `BYTES\|<puestos>\|<total>\|<por segundo>\|<segundos que faltan, -1 si no se sabe>` | 1 s | para la barra y «faltan 3 min» |
+| `FUENTE\|disco\|<carpeta>` o `FUENTE\|internet\|` | al cambiar | de dónde salen ahora |
+| `AVISO\|<texto>` | si pasa | algo menor (una pieza dañada que se trae de otro sitio): sigue |
+| `FALLO\|<código>\|<número>\|<dato>` | justo antes de `ERROR` | para que la ventana sepa qué ofrecer (abajo) |
+| `OK\|<texto>` / `ERROR\|<texto>` | la última | el texto, para la persona |
+
+### Códigos de `FALLO` y de salida del proceso
+| salida | `FALLO` | número · dato | qué ofrecer |
+|---|---|---|---|
+| 0 | — | | todo puesto |
+| 3 | `sin_sitio` | bytes que faltan · disco | «Faltan 12 GB en C:» → liberar y «Reintentar», o elegir otro disco. No se ha copiado nada |
+| 4 | `faltan_piezas` | bytes que faltan · cuántas piezas | sin internet y sin las piezas: «Buscar la carpeta IA» (se repite con esa carpeta) o «Más tarde» |
+| 5 | `cancelado` | bytes ya puestos · total | lo puso la ventana; repetir la tarea sigue desde ahí |
+| 1 | `disco` / `otro` | 0 · detalle | «Reintentar» |
+| 2 | — | | tarea desconocida (programa viejo): saltarse el paso |
+
+**Un ERROR aquí nunca deshace la instalación**: el programa ya funciona; el paso queda en «aviso» y se ofrece reintentar.
+
+## 4. Qué enseña la ventana (poco texto)
+- **Antes de empezar**: si hay `IA/resumen.txt`, sitio necesario = programa + `windows` (o `mac`) + 3 GB; si no cabe se dice ahí,
+  con lo que falta, sin copiar nada. Si ya hay IA puestas (`<Datos>/ia/paquete.json`), este cálculo sobra: lo afina `cuanto_ias`.
+  Sin la carpeta `IA`: «Las IA se bajan ahora, durante la instalación».
+- **Mientras**: una barra por `BYTES`, el nombre de la IA que va y su «para qué», «12 de 31» y lo que falta. Si `FUENTE` es
+  internet, la velocidad. Nada más.
+- **Botón**: «Dejarlo para después» (= `.parar`). Volver a abrir el instalador sigue donde iba.
+- **Al final**: «31 IA listas». Desde ahí el programa no vuelve a bajar ninguna.
+
+## 5. Dónde quedan
+`<Datos>/ia/…` (con casa elegida, `<casa>/Datos/ia`; Windows sin casa, `%LOCALAPPDATA%/TrailerAutomatico/ia`; Mac,
+`~/Library/Application Support/TrailerAutomatico/ia`). Se escriben directo ahí: no hace falta el doble de disco. La ventana no
+toca esa carpeta; al desinstalar se va con los datos, si la persona elige borrarlos.
+
+## 6. Probar la ventana sin las piezas de verdad
+`TRAILER_IA_SIMULA=<segundos>` en el entorno: `poner_ias` escribe todas sus líneas durante esos segundos sin copiar nada (con
+`TRAILER_IA_SIMULA_FALLO=sin_sitio|faltan_piezas|cancelado|disco|otro` termina en ese fallo). Funciona desde el código:
+`python PROGRAMA/interfaz/trailer_xv.py --tarea poner_ias estado.txt`.

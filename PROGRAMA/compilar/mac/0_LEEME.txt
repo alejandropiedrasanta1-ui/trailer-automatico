@@ -7,9 +7,12 @@ instante la ventana del instalador (nativa, la misma de Windows: banner con el a
      a ~/Applications), sin cuarentena. Va en .zip porque el disco (HFS+) cambia los nombres con tildes de la música y la
      firma dejaba de verificar; construir_mac.sh comprueba la firma con el disco montado;
   3. lo fija en el Dock;
-  4. fuentes, color y carpetas: el programa recién copiado hace `--tarea instalar` (música aparte, fuentes, color de DaVinci,
-     servicio de actualizaciones del usuario);
-y al terminar abre el programa, se cierra y expulsa el disco. Si ya está instalada esa versión, solo abre el programa.
+  4. las IA: el programa recién copiado hace `--tarea poner_ias` (compilar/CONTRATO_IAS.md) con las piezas de la carpeta «IA» que va
+     junto al .dmg; las que falten, de internet ahí mismo. Se dice antes de copiar cuánto disco hace falta, se pueden dejar para
+     después (abrir otra vez el instalador sigue donde iba) y un fallo suyo nunca deshace la instalación;
+  5. fuentes, color y carpetas: el programa hace `--tarea instalar` (música aparte, fuentes, color de DaVinci, servicio de
+     actualizaciones del usuario);
+y al terminar abre el programa, se cierra y expulsa el disco. Si ya está instalada esa versión, pone las IA que falten y lo abre.
 Solo pide la contraseña si la app de Aplicaciones es del sistema (Mac instaladas con el .pkg, hasta la 1.5.1).
 Registro: ~/Library/Application Support/TrailerAutomatico/registro/instalador_mac.log
 
@@ -30,7 +33,11 @@ Archivos:
   construir_desde_windows.ps1 . lanza mac.yml en GitHub, espera y baja los .dmg a 3 INSTALADORES/Mac
   instalador/instalador_mac.swift  la ventana del instalador (Contents/MacOS/instalar); --demo / --demo-error la simulan;
                                 sin Metal o con la gráfica virtual de una Mac Intel usa una ventana sencilla (--sencilla)
-  .github/workflows/probar_ventana_mac.yml  prueba rápida (5 min) de la ventana en las Mac de GitHub, con el motivo si se cae
+  instalador/ias_mac.swift .... las IA en esa ventana: de dónde salen, la que va y lo que falta; --demo-ia, --demo-ia-internet,
+                                --demo-ia-piezas, --demo-ia-sitio, --demo-ia-nocabe y --demo-ia-fallo la simulan
+  probar_ias.py ............... el instalador de punta a punta, en un .dmg y con el ratón, con un programa de mentira que cumple el
+                                contrato de las IA (todas, sin sitio, sin piezas, dejar para después y seguir, reintentar…)
+  .github/workflows/probar_ventana_mac.yml  la corre en las Mac de GitHub (unos 10 min, sin compilar el programa)
   trailer_mac.spec ............ receta de PyInstaller (BUNDLE); mete Desinstalar.command dentro de la app
   dmg/fondo_dmg.py ............ dibuja fondo_instalar.png (doble clic) y fondo.png (arrastrar), 600 x 360, y sus @2x
   dmg/ajustes_dmg.py .......... ventana del .dmg (dmgbuild): -D modo=instalador | arrastrar

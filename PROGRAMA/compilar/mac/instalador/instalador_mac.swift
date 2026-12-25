@@ -9,9 +9,11 @@
 //      ahí, ~/Applications), con «ditto -x -k» a «.nuevo» y cambio de nombre (nunca queda a medias); sin cuarentena y
 //      registrada en Launch Services
 //   3. Aplicaciones y Dock: la fija en el Dock (y quita las de otras rutas)
-//   4. Fuentes, color y carpetas: TrailerAutomatico --tarea instalar (lo de tareas.instalar: música aparte, fuentes, color de
+//   4. Las IA (25-dic): TrailerAutomatico --tarea poner_ias; su escena y lo que se pregunta, en ias_mac.swift
+//   5. Fuentes, color y carpetas: TrailerAutomatico --tarea instalar (lo de tareas.instalar: música aparte, fuentes, color de
 //      DaVinci, servicio de actualizaciones del usuario); si falla es solo un aviso: el programa lo repite al abrirse
-// Al terminar abre el programa, se cierra y expulsa el disco. Si ya está instalada esa versión (o una más nueva), solo lo abre.
+// Al terminar abre el programa, se cierra y expulsa el disco. Si ya está instalada esa versión (o una más nueva), pone las IA que
+// falten (las que se dejaron para después) y lo abre.
 // Solo pide la contraseña si la app de Aplicaciones es del sistema (Mac instaladas con el .pkg, hasta la 1.5.1).
 // Registro: ~/Library/Application Support/TrailerAutomatico/registro/instalador_mac.log
 //   instalar --demo | --demo-error     simula una instalación (para ver el diseño)
@@ -125,6 +127,12 @@ func tamano(_ ruta: String) -> Int64 {
 // ---------------------------------------------------------------------------------------------------------------- modelo
 enum EstadoPaso { case pendiente, enCurso, hecho, aviso, error }
 
+/// Cómo quedaron las IA.
+enum FinIA { case nada, listas(Int), despues }
+
+// el lugar de cada paso en la lista
+let P_CERRAR = 0, P_COPIAR = 1, P_DOCK = 2, P_IA = 3, P_FUENTES = 4
+
 struct Paso: Identifiable {
     let id: Int
     let titulo: String
@@ -140,11 +148,18 @@ final class Modelo: ObservableObject {
         Paso(id: 0, titulo: "Cerrar la versión anterior", accion: "Preparando la instalación…", peso: 0.3),
         Paso(id: 1, titulo: "Copiar el programa", accion: "Copiando el programa a Aplicaciones…", peso: 6.0),
         Paso(id: 2, titulo: "Aplicaciones y Dock", accion: "Fijándolo en el Dock…", peso: 0.4),
-        Paso(id: 3, titulo: "Fuentes, color y carpetas", accion: "Instalando fuentes, color y carpetas…", peso: 1.2)]
+        Paso(id: 3, titulo: "Las IA", accion: "Buscando las IA…", peso: 2.0),
+        Paso(id: 4, titulo: "Fuentes, color y carpetas", accion: "Instalando fuentes, color y carpetas…", peso: 1.2)]
     @Published var titulo = "Preparando la instalación…"
     @Published var info = ""
     @Published var fase = 1                  // 1 instalando · 2 listo · 3 error (como el banner de Windows)
     @Published var mostrado = 0.0            // la barra (0-1), suavizada
+    @Published var ia = EstadoIA()           // las IA (ias_mac.swift): su escena, la que va y lo que haya que preguntar
+    @Published var mostradoIA = 0.0
+    @Published var disco: Disco?             // lo que va a ocupar todo (se dice ANTES de copiar)
+    @Published var cierre = "Ya está en Aplicaciones y en el Dock"
+    var dejarIA: (() -> Void)?               // «dejar para después», mientras se ponen
+    var responderIA: ((RespuestaIA) -> Void)?
     var tFase = Date()
 
     var objetivo: Double {
@@ -172,12 +187,23 @@ final class Modelo: ObservableObject {
 
     func avanzar(_ dt: Double) {
         if fase == 3 { return }
-        let obj = objetivo
-        mostrado += (obj - mostrado) * min(1, dt * (fase == 2 ? 6 : 3))
-        if abs(obj - mostrado) < 0.0005 { mostrado = obj }
+        func hacia(_ v: Double, _ obj: Double, _ k: Double) -> Double {
+            let n = v + (obj - v) * min(1, dt * k)
+            return abs(obj - n) < 0.0005 ? obj : n
+        }
+        // (solo si cambia: publicar lo mismo repinta la ventana entera 30 veces por segundo)
+        let n = hacia(mostrado, objetivo, fase == 2 ? 6 : 3), a = hacia(mostradoIA, ia.fraccion, 3)
+        if n != mostrado { mostrado = n }
+        if a != mostradoIA { mostradoIA = a }
     }
 
-    func terminar(avisos: Bool) {
+    func terminar(avisos: Bool, ias: FinIA = .nada) {
+        ia.visible = false
+        switch ias {
+        case .nada: break
+        case .listas(let cuantas): cierre = cuantas == 1 ? "1 IA puesta" : "\(cuantas) IA puestas"
+        case .despues: cierre = "Para las IA que faltan, vuelve a abrir este instalador"
+        }
         fase = 2
         tFase = Date()
         titulo = avisos ? "¡Listo, con avisos!" : "¡Listo!"
@@ -634,7 +660,7 @@ struct Pelicula: View {
 
     var lineaTexto: String {
         if m.fase == 3 { return "No se pudo terminar: pulsa «Ver registro» y envíanoslo si se repite" }
-        if m.fase == 2 { return m.titulo + " Ya está en Aplicaciones y en el Dock" }
+        if m.fase == 2 { return m.titulo + " " + m.cierre }
         let i = m.pasos.firstIndex { $0.estado == .enCurso } ?? m.pasos.filter { $0.estado == .hecho || $0.estado == .aviso }.count
         if i >= m.pasos.count { return "Preparando…" }
         var a = m.pasos[i].accion
@@ -647,13 +673,54 @@ struct Pelicula: View {
         ZStack(alignment: .topLeading) {
                 Color.black
                 escena().frame(width: ANCHO, height: ALTO - 2 * franja).offset(y: franja)
+                Color.black.opacity(m.ia.visible ? 0.62 : 0).frame(width: ANCHO, height: ALTO - 2 * franja).offset(y: franja)
                 // la franja de arriba: el logo y el nombre del instalador
                 HStack(spacing: 10) {
                     if let l = r.logo { Image(nsImage: l).resizable().interpolation(.high).frame(width: 30, height: 30) }
                     Text("Instalar " + NOMBRE).font(.system(size: 13, weight: .bold)).foregroundColor(Color(200, 210, 215))
                 }
                 .offset(x: 26, y: 20)
-                // los titulos
+                // los titulos y la tira de fotogramas; mientras se ponen las IA, su escena
+                if m.ia.visible {
+                    EscenaIA(m: m, r: r).offset(x: 40, y: 92).transition(.opacity)
+                } else {
+                    pelicula.transition(.opacity)
+                }
+                if m.ia.pregunta == nil { avance }
+                // la franja de abajo: «Ver registro», la nota y el boton
+                Button(action: verRegistro) {
+                    Text("Ver registro").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.85)).underline()
+                }
+                .buttonStyle(.plain)
+                .offset(x: 40, y: ALTO - franja + 25)
+                if m.ia.pregunta == nil {
+                    nota.frame(width: ANCHO - 170 - 280, height: 20).offset(x: 170, y: ALTO - franja + 25)
+                } else {
+                    pastilla("DESPUÉS", false) { m.responderIA?(.despues) }
+                        .frame(width: 150, height: 42).offset(x: ANCHO - 40 - 220 - 12 - 150, y: ALTO - franja + 14)
+                }
+                boton(0).frame(width: 220, height: 42).offset(x: ANCHO - 40 - 220, y: ALTO - franja + 14)
+        }
+        .frame(width: ANCHO, height: ALTO, alignment: .topLeading)
+        .animation(.easeInOut(duration: 0.6), value: m.ia.visible)
+        .animation(.easeInOut(duration: 0.35), value: m.ia.pregunta)
+        .animation(.easeInOut(duration: 0.6), value: m.disco)
+        .onAppear { entra = true }
+    }
+
+    // lo que va a ocupar en el disco; si no se sabe, que no toca nada de la persona
+    @ViewBuilder
+    var nota: some View {
+        if let d = m.disco {
+            BarraDisco(d: d, hecho: m.ia.visible ? m.mostradoIA : (m.fase == 2 ? 1 : 0)).transition(.opacity)
+        } else {
+            Text("Solo para tu usuario · tu material no se toca").font(.system(size: 11.5)).foregroundColor(Color(140, 155, 160))
+        }
+    }
+
+    // los titulos y la tira
+    var pelicula: some View {
+        ZStack(alignment: .topLeading) {
                 Text("CINEMA PRODUCTIONS PRESENTA").font(.system(size: 11.5, weight: .bold)).tracking(6)
                     .foregroundColor(Color(226, 176, 79))
                     .frame(width: ANCHO).offset(y: 114)
@@ -668,35 +735,32 @@ struct Pelicula: View {
                     tira(ctx.date.timeIntervalSinceReferenceDate)
                 }
                 .frame(width: ANCHO - 80, height: 124).offset(x: 40, y: 262)
-                // el paso que corre y el porcentaje, con la linea fina de avance
+        }
+        .frame(width: ANCHO, height: ALTO, alignment: .topLeading)
+    }
+
+    // el paso que corre y el porcentaje, con la linea fina de avance; con las IA, «12 de 31» y lo que falta
+    var avance: some View {
+        let conIA = m.ia.visible
+        let lleno = CGFloat(max(0, min(1, conIA ? m.mostradoIA : m.mostrado)))
+        return ZStack(alignment: .topLeading) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(lineaTexto)
+                    Text(conIA ? m.ia.cuenta : lineaTexto)
                         .font(.system(size: 15.5, weight: m.fase == 2 ? .bold : .regular))
                         .foregroundColor(m.fase == 3 ? ERROR_C : .white)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer()
-                    Text(pct).font(.system(size: 19, weight: .light)).monospacedDigit().foregroundColor(.white)
+                    Text(conIA ? rato(m.ia.faltan) : pct).font(.system(size: 19, weight: .light)).monospacedDigit().foregroundColor(.white)
                 }
                 .frame(width: ANCHO - 80).offset(x: 40, y: 408)
                 ZStack(alignment: .leading) {
                     Rectangle().fill(Color.white.opacity(40.0 / 255))
-                    Rectangle().fill(m.fase == 3 ? ERROR_C : Color.white.opacity(0.92))
-                        .frame(width: (ANCHO - 80) * CGFloat(max(0, min(1, m.mostrado))))
+                    Rectangle().fill(m.fase == 3 ? ERROR_C : Color.white.opacity(0.92)).frame(width: (ANCHO - 80) * lleno)
                 }
                 .frame(width: ANCHO - 80, height: 3).offset(x: 40, y: 446)
-                // la franja de abajo: «Ver registro», la nota y el boton
-                Button(action: verRegistro) {
-                    Text("Ver registro").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.85)).underline()
-                }
-                .buttonStyle(.plain)
-                .offset(x: 40, y: ALTO - franja + 25)
-                Text("Solo para tu usuario · tu material no se toca")
-                    .font(.system(size: 11.5)).foregroundColor(Color(140, 155, 160))
-                    .frame(width: ANCHO - 170 - 280).offset(x: 170, y: ALTO - franja + 27)
-                boton(0).frame(width: 220, height: 42).offset(x: ANCHO - 40 - 220, y: ALTO - franja + 14)
         }
         .frame(width: ANCHO, height: ALTO, alignment: .topLeading)
-        .onAppear { entra = true }
+        .allowsHitTesting(false)
     }
 
     // la escena: la foto que se acerca muy despacio, oscurecida y con el pie en negro
@@ -740,21 +804,41 @@ struct Pelicula: View {
     }
 
     // el boton: aqui la instalacion empieza sola; dice lo que pasa (y en un error, CERRAR)
+    // Con las IA, lo que se puede hacer: dejarlas para despues o, si hay que preguntar algo, seguir.
+    @ViewBuilder
     func boton(_ t: Double) -> some View {
-        let activo = m.fase == 3
-        let texto = m.fase == 1 ? "INSTALANDO…" : (m.fase == 2 ? "ABRIENDO…" : "CERRAR")
-        // (la persona: «en vez de verde, blanco; todo mas elegante») pastilla de contorno blanco fino; lista, blanca llena
-        let lleno = m.fase == 2
-        return Button(action: { if activo { cerrar() } }) {
+        if let q = m.ia.pregunta {
+            pastilla(q == .faltanPiezas ? "BUSCAR CARPETA" : "REINTENTAR", true) {
+                if q != .faltanPiezas {
+                    m.responderIA?(.reintentar)
+                } else if let c = elegirCarpetaIA() {
+                    m.responderIA?(.otraCarpeta(c))
+                }
+            }
+        } else if m.ia.visible && !m.ia.listas {
+            pastilla(m.ia.dejando ? "PARANDO…" : "DEJAR PARA DESPUÉS", false) {
+                m.ia.dejando = true
+                m.dejarIA?()
+            }
+            .allowsHitTesting(!m.ia.dejando)
+        } else {
+            pastilla(m.fase == 1 ? "INSTALANDO…" : (m.fase == 2 ? "ABRIENDO…" : "CERRAR"), m.fase == 2) { cerrar() }
+                .allowsHitTesting(m.fase == 3)
+        }
+    }
+
+    // (la persona: «en vez de verde, blanco; todo mas elegante») pastilla de contorno blanco fino; lista, blanca llena
+    func pastilla(_ texto: String, _ lleno: Bool, _ hacer: @escaping () -> Void) -> some View {
+        Button(action: hacer) {
             ZStack {
                 Capsule().fill(Color.white.opacity(lleno ? 0.95 : 0.04))
                 Capsule().stroke(Color.white.opacity(lleno ? 0 : 0.75), lineWidth: 1)
-                Text(texto).font(.system(size: 13, weight: .semibold)).tracking(2)
-                    .foregroundColor(lleno ? Color.black : Color.white.opacity(m.fase == 1 ? 0.85 : 1))
+                Text(texto).font(.system(size: texto.count > 15 ? 11.5 : 13, weight: .semibold)).tracking(texto.count > 15 ? 1.4 : 2)
+                    .foregroundColor(lleno ? Color.black : Color.white.opacity(m.fase == 1 ? 0.85 : 1)).lineLimit(1)
             }
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .allowsHitTesting(activo)
     }
 }
 
@@ -800,35 +884,147 @@ final class Instalacion {
         #endif
         anotar("== Instalar \(NOMBRE) \(version) (\(arq)) · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
         anotar("desde \(Bundle.main.bundlePath)")
-        paso(0, .enCurso)
+        paso(P_CERRAR, .enCurso)
+        let junto = carpetaDelDisco(version)
+        anotar("el instalador está en \(junto ?? "(no se sabe)")")
+        let conIA = cabeTodo(junto)
         cerrarAnterior()
-        paso(0, .hecho)
+        paso(P_CERRAR, .hecho)
 
-        paso(1, .enCurso, 0)
+        paso(P_COPIAR, .enCurso, 0)
         do {
             try copiar()
         } catch let f as Fallo {
             anotar("ERROR copiar: " + f.texto)
-            ui { self.m.fallar(1, f.texto) }
+            ui { self.m.fallar(P_COPIAR, f.texto) }
             return
         } catch {
             anotar("ERROR copiar: \(error.localizedDescription)")
-            ui { self.m.fallar(1, error.localizedDescription) }
+            ui { self.m.fallar(P_COPIAR, error.localizedDescription) }
             return
         }
-        paso(1, .hecho)
+        paso(P_COPIAR, .hecho)
 
-        paso(2, .enCurso)
+        paso(P_DOCK, .enCurso)
         let dock = fijarEnDock(destino)
         anotar(dock ? "Dock: fijado" : "AVISO Dock: no se pudo fijar")
-        paso(2, dock ? .hecho : .aviso)
+        paso(P_DOCK, dock ? .hecho : .aviso)
 
-        paso(3, .enCurso, 0)
+        let ias = conIA ? ponerIAs(junto) : FinIA.despues
+
+        paso(P_FUENTES, .enCurso, 0)
         let (ok, texto) = tareaInstalar()
         anotar((ok ? "tarea instalar: " : "AVISO tarea instalar: ") + texto)
-        paso(3, ok ? .hecho : .aviso)
+        paso(P_FUENTES, ok ? .hecho : .aviso)
         anotar("listo: \(destino)")
-        ui { self.m.terminar(avisos: !dock || !ok) }
+        ui { self.m.terminar(avisos: !dock || !ok, ias: ias) }
+    }
+
+    /// Ya estaba instalada: solo se ponen las IA que falten. El programa puede estar abierto (y armando): no se cierra.
+    func completar(_ app: String) {
+        destino = app
+        let junto = carpetaDelDisco(version)
+        let faltan = cuantoFalta(app, junto)
+        anotar("== ya instalada (\(versionDe(app) ?? "?")) · IA que faltan: \(faltan.map { String($0.ias) } ?? "no lo sabe decir")")
+        ui { for i in [P_CERRAR, P_COPIAR, P_DOCK] { self.m.paso(i, .hecho) } }
+        var ias = FinIA.nada
+        if let f = faltan, f.ias > 0 { ias = ponerIAs(junto, f) }
+        let quedan = ias
+        ui {
+            self.m.paso(P_FUENTES, .hecho)
+            self.m.terminar(avisos: false, ias: quedan)
+        }
+    }
+
+    /// Lo que mide el programa (el .zip va sin comprimir).
+    var bytesPrograma: Int64 {
+        return ((try? FileManager.default.attributesOfItem(atPath: origen)[.size] as? NSNumber)?.int64Value) ?? 0
+    }
+
+    // ---- las IA: las pone el programa recién copiado (ias_mac.swift). Nada de lo que pase aquí deshace la instalación
+    /// ANTES de copiar nada: si las IA vienen con el instalador, ¿cabe todo? false = sigue sin ellas. Con IA ya puestas no se sabe
+    /// cuánto falta: eso lo mira el programa.
+    func cabeTodo(_ junto: String?) -> Bool {
+        if FileManager.default.fileExists(atPath: DATOS + "/ia/paquete.json") { return true }
+        while let r = resumenIA(junto) {
+            let d = discoDeCasa(bytesPrograma + r.bytes), hace = d.hace + SOBRA_IA
+            anotar("las IA vienen en \(r.carpeta): hacen falta \(gigas(hace)) y hay \(gigas(d.libres))")
+            if d.libres == 0 || d.libres >= hace {
+                ui { self.m.disco = d }
+                return true
+            }
+            if case .despues = preguntar(.noCabe(falta: hace - d.libres, hace: hace)) {
+                anotar("sigue sin las IA")
+                return false
+            }
+        }
+        return true
+    }
+
+    func ponerIAs(_ junto: String?, _ sabido: CuantoIA? = nil) -> FinIA {
+        // de un disco lento o de internet pueden ser horas: que la Mac no se duerma a la mitad
+        let vigilia = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Poniendo las IA")
+        defer { ProcessInfo.processInfo.endActivity(vigilia) }
+        paso(P_IA, .enCurso)
+        if let q = sabido ?? cuantoFalta(destino, junto), q.ias > 0 {
+            let d = discoDeCasa(q.bytes)
+            anotar("faltan \(q.ias) IA: \(gigas(q.bytes)); hay \(gigas(d.libres))")
+            ui { self.m.disco = d }
+        }
+        var carpeta = junto
+        while true {
+            let tarea = TareaIA(anotar: { self.anotar($0) }, cambiar: { f in self.ui { f(&self.m.ia) } })
+            ui {
+                self.m.ia.dejando = false
+                self.m.dejarIA = { tarea.dejar() }
+            }
+            let fin = tarea.correr(destino, carpeta)
+            ui { self.m.dejarIA = nil }
+            switch fin {
+            case .listas:
+                if tarea.cuantas > 0 { Thread.sleep(forTimeInterval: 1.6) }          // que se vea la última puesta
+                ui { self.m.ia.visible = false }
+                paso(P_IA, .hecho)
+                return tarea.cuantas > 0 ? .listas(tarea.cuantas) : .nada
+            case .noSabe:
+                ui { self.m.ia.visible = false }
+                paso(P_IA, .hecho)
+                return .nada
+            case .despues:
+                ui { self.m.ia.visible = false }
+                paso(P_IA, .aviso)
+                return .despues
+            case .pregunta(let q):
+                switch preguntar(q) {
+                case .reintentar: anotar("reintenta las IA")
+                case .otraCarpeta(let c): carpeta = c
+                case .despues:
+                    anotar("las IA, para después")
+                    paso(P_IA, .aviso)
+                    return .despues
+                }
+            }
+        }
+    }
+
+    /// Enseña la pregunta y espera, en el hilo de la instalación, a que la persona conteste.
+    func preguntar(_ q: PreguntaIA) -> RespuestaIA {
+        anotar("pregunta: \(q)")
+        let listo = DispatchSemaphore(value: 0)
+        var contesta = RespuestaIA.despues
+        ui {
+            self.m.responderIA = { r in
+                contesta = r
+                self.m.responderIA = nil
+                self.m.ia.pregunta = nil
+                self.m.ia.visible = false
+                listo.signal()
+            }
+            self.m.ia.visible = true
+            self.m.ia.pregunta = q
+        }
+        listo.wait()
+        return contesta
     }
 
     // ---- 1. cerrar la versión anterior (si está abierta) y lo que quede corriendo del programa
@@ -967,7 +1163,7 @@ final class Instalacion {
         return true
     }
 
-    // ---- 4. lo que hacía el .pkg: el programa recién instalado lo hace con «--tarea instalar» (líneas PROGRESO|n|texto)
+    // ---- 5. lo que hacía el .pkg: el programa recién instalado lo hace con «--tarea instalar» (líneas PROGRESO|n|texto)
     func tareaInstalar() -> (Bool, String) {
         let estado = NSTemporaryDirectory() + "trailer_instalar_\(getpid()).txt"
         FileManager.default.createFile(atPath: estado, contents: Data())
@@ -988,7 +1184,7 @@ final class Instalacion {
             for l in leerTexto(estado).split(separator: "\n") {
                 let partes = l.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
                 if partes.first == "PROGRESO" && partes.count >= 3 {
-                    paso(3, .enCurso, Int(partes[1]) ?? 0)
+                    paso(P_FUENTES, .enCurso, Int(partes[1]) ?? 0)
                 } else if partes.first == "OK" || partes.first == "ERROR" {
                     ultima = String(l)
                 }
@@ -1017,6 +1213,7 @@ final class VistaSencilla {
     let ventana: NSWindow
     let estado = NSTextField(labelWithString: "Preparando la instalación…")
     let barra = NSProgressIndicator()
+    let despues = NSButton(title: "Dejar para después", target: nil, action: nil)
 
     init(titulo: String) {
         ventana = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 150), styleMask: [.titled, .miniaturizable],
@@ -1032,7 +1229,12 @@ final class VistaSencilla {
         barra.minValue = 0
         barra.maxValue = 100
         barra.style = .bar
-        barra.frame = NSRect(x: 24, y: 30, width: 472, height: 20)
+        barra.frame = NSRect(x: 24, y: 40, width: 472, height: 20)
+        despues.bezelStyle = .rounded
+        despues.controlSize = .small
+        despues.frame = NSRect(x: 346, y: 8, width: 156, height: 24)
+        despues.isHidden = true
+        ventana.contentView?.addSubview(despues)
         ventana.contentView?.addSubview(t)
         ventana.contentView?.addSubview(estado)
         ventana.contentView?.addSubview(barra)
@@ -1041,8 +1243,39 @@ final class VistaSencilla {
     }
 
     func actualizar(_ m: Modelo) {
-        barra.doubleValue = m.mostrado * 100
-        estado.stringValue = m.fase == 3 ? m.titulo : "\(m.titulo)  ·  \(Int((m.mostrado * 100).rounded())) %"
+        let conIA = m.ia.visible
+        despues.isHidden = !conIA || m.ia.dejando
+        barra.doubleValue = (conIA ? m.mostradoIA : m.mostrado) * 100
+        if conIA {
+            estado.stringValue = [m.ia.cuenta, m.ia.nombre, rato(m.ia.faltan)].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        } else {
+            estado.stringValue = m.fase == 3 ? m.titulo : (m.fase == 2 ? m.titulo + " " + m.cierre
+                                                                       : "\(m.titulo)  ·  \(Int((m.mostrado * 100).rounded())) %")
+        }
+    }
+
+    /// Lo mismo que pregunta la otra ventana, en un aviso de macOS.
+    func preguntar(_ q: PreguntaIA) -> RespuestaIA {
+        let a = NSAlert()
+        switch q {
+        case .noCabe(let falta, let hace):
+            a.messageText = "Faltan \(gigas(falta))"
+            a.informativeText = "Hacen falta \(gigas(hace)) para instalar todo."
+        case .sinSitio(let falta):
+            a.messageText = "Faltan \(gigas(falta))"
+            a.informativeText = "Libera espacio y sigue donde iba."
+        case .faltanPiezas:
+            a.messageText = "¿Dónde está la carpeta «IA»?"
+            a.informativeText = "Viene junto al instalador. Sin internet no se pueden bajar."
+        case .fallo(let texto):
+            a.messageText = texto
+            a.informativeText = "Lo que ya se puso se queda."
+        }
+        a.addButton(withTitle: q == .faltanPiezas ? "Buscar carpeta…" : "Reintentar")
+        a.addButton(withTitle: "Después")
+        if a.runModal() != .alertFirstButtonReturn { return .despues }
+        if q != .faltanPiezas { return .reintentar }
+        return elegirCarpetaIA().map { RespuestaIA.otraCarpeta($0) } ?? .reintentar
     }
 }
 
@@ -1065,19 +1298,18 @@ final class Instalador: NSObject, NSApplicationDelegate {
     var demo: [(Double, () -> Void)] = []
     var tDemo = Date()
     let args = CommandLine.arguments
-    var esDemo: Bool { args.contains("--demo") || args.contains("--demo-error") }
+    var esDemo: Bool { args.contains { $0.hasPrefix("--demo") } }
+    var preguntando = false
     lazy var recursos = Bundle.main.resourcePath ?? "."
     lazy var origen = recursos + "/" + ZIP_APP
     lazy var version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "?"
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        // ya instalada esa versión (o una más nueva) y su primer arranque hecho: solo se abre el programa
-        if !esDemo, let app = appInstalada(), let inst = versionDe(app), numeroVersion(inst) >= numeroVersion(version),
-           leerTexto(DATOS + "/instalado.txt").trimmingCharacters(in: .whitespacesAndNewlines) == inst {
-            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration()) { _, _ in
-                DispatchQueue.main.async { NSApp.terminate(nil) }
-            }
-            return
+        // ya instalada esa versión (o una más nueva) y su primer arranque hecho: las IA que falten y se abre el programa
+        let yaEsta: String? = esDemo ? nil : appInstalada().flatMap { app -> String? in
+            guard let inst = versionDe(app), numeroVersion(inst) >= numeroVersion(self.version),
+                  leerTexto(DATOS + "/instalado.txt").trimmingCharacters(in: .whitespacesAndNewlines) == inst else { return nil }
+            return app
         }
         let titulo = "Instalar " + NOMBRE
         let ficha = "v\(version)  ·  todo incluido  ·  no pide contraseña"
@@ -1091,6 +1323,8 @@ final class Instalador: NSObject, NSApplicationDelegate {
         #endif
         if sinMetal || args.contains("--sencilla") {
             sencilla = VistaSencilla(titulo: titulo + " " + version)
+            sencilla?.despues.target = self
+            sencilla?.despues.action = #selector(dejarIAs)
         } else {
             let vista = VistaInstalador(m: m, r: Recursos(recursos), escena: escena, titulo: titulo, ficha: ficha,
                                         verRegistro: { [weak self] in self?.verRegistro() },
@@ -1118,15 +1352,30 @@ final class Instalador: NSObject, NSApplicationDelegate {
                 inst.anotar("ventana sencilla (\(sinMetal ? "gráfica: " + (grafica.isEmpty ? "sin Metal" : grafica) : "--sencilla"))")
             }
             instalando = true
-            DispatchQueue.global(qos: .userInitiated).async { inst.correr() }
+            DispatchQueue.global(qos: .userInitiated).async {
+                if let app = yaEsta { inst.completar(app) } else { inst.correr() }
+            }
         }
         antes = Date()
         reloj = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in self?.tic() }
     }
 
     func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply {
-        // no se cierra a media instalación (si solo abrió el programa ya instalado, sí: nunca empezó a instalar)
-        return (instalando && m.fase == 1 && !esDemo) ? .terminateCancel : .terminateNow
+        // no se cierra a media instalación. Salir mientras se ponen las IA = dejarlas para después: para, termina lo demás y se cierra
+        if instalando && m.fase == 1 && !esDemo {
+            dejarIAs()
+            return .terminateCancel
+        }
+        return .terminateNow
+    }
+
+    @objc func dejarIAs() {
+        if let r = m.responderIA {
+            r(.despues)
+        } else if let d = m.dejarIA {
+            m.ia.dejando = true
+            d()
+        }
     }
 
     func tic() {
@@ -1137,6 +1386,14 @@ final class Instalador: NSObject, NSApplicationDelegate {
         m.avanzar(dt)
         if let s = sencilla {
             s.actualizar(m)
+            if let q = m.ia.pregunta, !preguntando {
+                preguntando = true
+                DispatchQueue.main.async {
+                    let r = s.preguntar(q)
+                    self.preguntando = false
+                    self.m.responderIA?(r)
+                }
+            }
             if m.fase == 3 && !avisoError && !esDemo {          // en la ventana sencilla, el error va en un aviso
                 avisoError = true
                 let a = NSAlert()
@@ -1175,11 +1432,52 @@ final class Instalador: NSObject, NSApplicationDelegate {
         _ = NSWorkspace.shared.open(URL(fileURLWithPath: REGISTRO))
     }
 
-    // ---- simulación (--demo / --demo-error): para ver el diseño sin instalar nada
+    // ---- simulación (--demo / --demo-error / --demo-ia…): para ver el diseño sin instalar nada
     func empezarDemo() {
         tDemo = Date()
         let m = self.m
         func en(_ t: Double, _ f: @escaping () -> Void) { demo.append((t, f)) }
+        if let modo = args.first(where: { $0.hasPrefix("--demo-ia") }) {
+            for i in [P_CERRAR, P_COPIAR, P_DOCK] { m.paso(i, .hecho) }
+            m.paso(P_IA, .enCurso)
+            m.disco = Disco(total: 494_000_000_000, libres: 182_000_000_000, hace: 27_100_000_000)
+            m.responderIA = { r in
+                print("respuesta: \(r)")
+                m.ia.pregunta = nil
+                m.terminar(avisos: false, ias: .despues)
+            }
+            m.dejarIA = { [weak self] in
+                print("dejadas para después")
+                self?.demo = []
+                m.terminar(avisos: false, ias: .despues)
+            }
+            let tarea = TareaIA(anotar: { _ in }, cambiar: { f in f(&m.ia) })
+            let lineas = modo == "--demo-ia-nocabe" ? [] : demoIA(internet: modo == "--demo-ia-internet")
+            for (t, l) in lineas { en(t) { tarea.linea(l) } }
+            func pregunta(_ q: PreguntaIA) {
+                demo.removeAll { $0.0 > 4.5 }
+                en(4.6) {
+                    m.ia.visible = true
+                    m.ia.pregunta = q
+                }
+            }
+            switch modo {
+            case "--demo-ia-nocabe": pregunta(.noCabe(falta: 12_400_000_000, hace: 31_000_000_000))
+            case "--demo-ia-sitio": pregunta(.sinSitio(falta: 12_400_000_000))
+            case "--demo-ia-piezas": pregunta(.faltanPiezas)
+            case "--demo-ia-fallo": pregunta(.fallo("El disco dejó de contestar"))
+            default:
+                let fin = lineas.last?.0 ?? 1
+                en(fin + 0.4) { tarea.linea("OK|") }
+                en(fin + 2.2) {
+                    m.paso(P_IA, .hecho)
+                    m.ia.visible = false
+                    m.paso(P_FUENTES, .enCurso, 40)
+                }
+                en(fin + 4.0) { m.terminar(avisos: false, ias: .listas(31)) }
+            }
+            return
+        }
         en(0.4) { m.paso(0, .enCurso) }
         en(1.2) { m.paso(0, .hecho); m.paso(1, .enCurso, 0) }
         for k in 1...20 { en(1.2 + Double(k) * 0.3) { m.paso(1, .enCurso, k * 5) } }
@@ -1188,11 +1486,11 @@ final class Instalador: NSObject, NSApplicationDelegate {
             return
         }
         en(7.6) { m.paso(1, .hecho); m.paso(2, .enCurso) }
-        en(8.4) { m.paso(2, .hecho); m.paso(3, .enCurso, 10) }
-        en(9.0) { m.paso(3, .enCurso, 35) }
-        en(9.8) { m.paso(3, .enCurso, 60) }
-        en(10.6) { m.paso(3, .enCurso, 92) }
-        en(11.2) { m.paso(3, .hecho); m.terminar(avisos: false) }
+        en(8.4) { m.paso(2, .hecho); m.paso(P_IA, .hecho); m.paso(P_FUENTES, .enCurso, 10) }
+        en(9.0) { m.paso(P_FUENTES, .enCurso, 35) }
+        en(9.8) { m.paso(P_FUENTES, .enCurso, 60) }
+        en(10.6) { m.paso(P_FUENTES, .enCurso, 92) }
+        en(11.2) { m.paso(P_FUENTES, .hecho); m.terminar(avisos: false) }
     }
 
     func alimentarDemo() {
