@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-ia_local.py - Las IAs SOLO DE ESTA PC (motor_local.py en DATOS/ia_local/venv): YOLO26 pose, SAM 2.1, Qwen3 1,7B.
+ia_local.py - Las IAs que corren en el Python de torchvision (motor_local.py en DATOS/ia_local/venv): las personas enteras
+(D-FINE + ViTPose++), SAM 2.1, Depth Anything 3, LR-ASD, Qwen3 1,7B.
 
 (1-dic, la persona: «será solo para este, ya no lo pones en el instalador») El Python con PyTorch, torchvision y
 ultralytics vive en DATOS/ia_local (lo armó Claude en esta PC: venv + pip). En otro equipo no existe y todo esto no hace
@@ -22,10 +23,6 @@ import rutas
 CARPETA = os.path.join(rutas.DATOS, "ia_local")
 PYTHON = os.path.join(CARPETA, "venv", "Scripts", "python.exe") if os.name == "nt" else \
     os.path.join(CARPETA, "venv", "bin", "python")
-# (17-dic, la persona: «sí, actualízalas») YOLO26 pose (Ultralytics 8.4): más rápido y certero que YOLO11, mismas
-# salidas (caja + 17 puntos). Si falta el archivo, sigue con YOLO11.
-YOLO = next((p for p in (os.path.join(CARPETA, "modelos", n) for n in ("yolo26s-pose.pt", "yolo11s-pose.pt"))
-             if os.path.isfile(p)), os.path.join(CARPETA, "modelos", "yolo26s-pose.pt"))
 
 _m = {"proc": None, "probado": 0.0}
 _candado = threading.Lock()
@@ -100,11 +97,11 @@ def _arrancar(log=None):
             return False
         _m["probado"] = time.time()
         env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8",
-                   PYANNOTE_METRICS_ENABLED="0",
-                   YOLO_OFFLINE="1", YOLO_CONFIG_DIR=os.path.join(CARPETA, "ultralytics"))
+                   PYANNOTE_METRICS_ENABLED="0")
+        gente, puntos = _las_de_personas() or ("", "")
         try:
             p = subprocess.Popen([PYTHON, _script(), "--padre", str(os.getpid()),
-                                  "--yolo", YOLO], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  "--gente", gente, "--puntos", puntos], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, env=env, text=True, encoding="utf-8", bufsize=1,
                                  cwd=CARPETA, creationflags=rutas.SIN_VENTANA)
         except OSError:
@@ -211,10 +208,34 @@ def _b64(img, lado=960):
     return base64.b64encode(b.getvalue()).decode("ascii")
 
 
+def _las_de_personas():
+    """(25-dic, mejora 3061; la persona: todas las IA van dentro del instalador, y YOLO26 —Ultralytics, AGPL-3.0— no se puede
+    repartir) (carpeta de D-FINE X, carpeta de ViTPose++ grande), las dos Apache-2.0, o None si falta alguna."""
+    import ia_propia
+    try:
+        import mejoras
+        if not mejoras.activa(3061):
+            return None
+    except ImportError:
+        pass
+    dos = ia_propia.modelo("dfine_x"), ia_propia.modelo("vitpose_large")
+    return dos if all(dos) else None
+
+
 def personas(imgs, log=None):
-    """[[[x0, y0, x1, y1, conf, cabeza], ...] por imagen] (0-1) con YOLO11 pose, o None."""
+    """[[[x0, y0, x1, y1, conf, cabeza, x, y], ...] por imagen] (0-1): cada persona entera, también de espaldas, lo segura que
+    está su cara o sus orejas y dónde está su cabeza (sin verla, los hombros; None si tampoco). None si no están esas IA."""
+    if not _las_de_personas():
+        return None
     r = _pedir({"personas": [_b64(i) for i in imgs]}, log)
     return (r or {}).get("personas")
+
+
+def puntos(imgs, log=None):
+    """(25-dic, mejora 3063) [[(caja, seguridad, 17 puntos [x, y, seguridad]), ...] por imagen] (0-1), o None (cabezas.py)."""
+    if not _las_de_personas():
+        return None
+    return (_pedir({"puntos": [_b64(i) for i in imgs]}, log) or {}).get("puntos")
 
 
 def seguir(imgs, caja, desde=0, log=None):

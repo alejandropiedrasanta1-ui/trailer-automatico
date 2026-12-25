@@ -8,8 +8,12 @@ lleva licencias de uso no comercial / AGPL: corre aqui, en un Python propio que 
 al instalador, a la actualizacion ni al repositorio (ia_local.py lo arranca solo si existe).
 
 Lineas JSON por stdin / stdout (como motor_clip.py). Cada modelo se carga la primera vez que se le pide:
-  {"personas": [jpg b64]}                 -> {"personas": [[[x0, y0, x1, y1, conf, cabeza 0-1, x de la cabeza o None], ...] por imagen]} (0-1)
-        YOLO26 pose (Ultralytics, AGPL-3.0): cuerpos enteros, tambien de espaldas; «cabeza» = nariz u ojos u orejas
+  {"personas": [jpg b64]}    -> {"personas": [[[x0, y0, x1, y1, conf, cabeza 0-1, x e y de la cabeza o None], ...] por imagen]} (0-1)
+        D-FINE X (USTC) encuentra los cuerpos enteros, tambien de espaldas, y ViTPose++ (Universidad de Sídney) les pone los
+        17 puntos; «cabeza» = lo seguro que se ve nariz, ojos u orejas. Las dos, Apache-2.0 (25-dic, mejora 3061: antes, YOLO26
+        de Ultralytics, AGPL-3.0, que no se puede repartir)
+  {"puntos": [jpg b64]}      -> {"puntos": [[[caja, seguridad, [[x, y, seguridad] x 17]], ...] por imagen]} (0-1): lo mismo, con los
+        puntos de cada una (cabezas.py: a quién le falta la cabeza)
   {"seguir": {"cuadros": [jpg b64], "caja": [x0, y0, x1, y1], "desde": i}} -> {"cajas": [[x0, y0, x1, y1] | None]}
         SAM 2.1 tiny (Meta, Apache-2.0): la persona de esa caja, cuadro a cuadro hacia los dos lados
   {"texto": {"mensajes": [{"role", "content"}], "max": n}} -> {"texto": "..."}
@@ -67,10 +71,20 @@ def _hf(repo):
     return snaps[0]
 
 
+PERSONA_MIN, PERSONAS_MAX = 0.4, 24      # lo seguro que tiene que estar de que es una persona; a cuántas les pone puntos
+
+
+def _solapan(a, b):
+    """Lo que comparten dos cajas (x0, y0, x1, y1), de 0 a 1 (1 = la misma)."""
+    i = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return i / max(1e-6, (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--padre", type=int, default=0)
-    ap.add_argument("--yolo", default="")             # yolo26s-pose.pt (o yolo11s-pose.pt; en DATOS/ia_local/modelos)
+    ap.add_argument("--gente", default="")            # la carpeta de D-FINE X (ia_propia.modelo("dfine_x"))
+    ap.add_argument("--puntos", default="")           # la de ViTPose++ (ia_propia.modelo("vitpose_large"))
     a = ap.parse_args()
     if a.padre:
         threading.Thread(target=_vigilar_padre, args=(a.padre,), daemon=True).start()
@@ -83,35 +97,73 @@ def main():
     def img(b):
         return Image.open(io.BytesIO(base64.b64decode(b))).convert("RGB")
 
+    def puntos(im, minimo=PERSONA_MIN):
+        """(25-dic, mejora 3061) [(caja, seguridad, 17 puntos [x, y, seguridad])] de 0 a 1 de cada persona de la imagen, de la más
+        segura a la menos. D-FINE X encuentra los cuerpos y ViTPose++ les pone los puntos; recortar, enderezar y leer los mapas
+        se hace en la tarjeta (con el procesador ocupado, los preparadores de transformers tardaban 2 s por imagen; así, 0,2)."""
+        import torch.nn.functional as F
+        if "gente" not in m:
+            from transformers import DFineForObjectDetection, VitPoseForPoseEstimation
+            tipo = torch.float16 if disp == "cuda" else torch.float32
+            pose = VitPoseForPoseEstimation.from_pretrained(a.puntos, dtype=tipo).to(disp).eval()
+            m["gente"] = (DFineForObjectDetection.from_pretrained(a.gente, dtype=torch.float32).to(disp).eval(), pose, tipo,
+                          int(getattr(pose.config.backbone_config, "num_experts", 1)),
+                          torch.tensor([0.485, 0.456, 0.406], device=disp).view(1, 3, 1, 1),
+                          torch.tensor([0.229, 0.224, 0.225], device=disp).view(1, 3, 1, 1))
+        red, pose, tipo, expertos, media, desv = m["gente"]
+        x = torch.from_numpy(np.array(im)).to(disp).permute(2, 0, 1)[None].float() / 255.0
+        h, w = x.shape[2:]
+        r = red(pixel_values=F.interpolate(x, (640, 640), mode="bilinear", antialias=True, align_corners=False))
+        conf, caja = r.logits[0, :, 0].float().sigmoid(), r.pred_boxes[0].float()        # la clase 0 es «persona»
+        orden = conf.argsort(descending=True)[:PERSONAS_MAX * 3]
+        orden = orden[conf[orden] >= minimo]
+        conf, caja = conf[orden], caja[orden]
+        caja = torch.cat([caja[:, :2] - caja[:, 2:] / 2, caja[:, :2] + caja[:, 2:] / 2], 1).clamp(0, 1)
+        cajas, queda = caja.cpu().numpy(), []
+        for k in range(len(cajas)):                        # dos cajas casi iguales son la misma persona
+            if len(queda) < PERSONAS_MAX and all(_solapan(cajas[k], cajas[j]) < 0.8 for j in queda):
+                queda.append(k)
+        if not queda:
+            return []
+        n, c = len(queda), caja[queda]
+        cx, cy = (c[:, 0] + c[:, 2]) / 2 * w, (c[:, 1] + c[:, 3]) / 2 * h
+        ancho = torch.maximum((c[:, 2] - c[:, 0]) * w, (c[:, 3] - c[:, 1]) * h * 0.75).clamp(min=2) * 1.25
+        alto = ancho / 0.75                                # el recorte de cada una: 3 x 4 y un cuarto más de sitio
+        gx = (cx[:, None] + (torch.arange(192, device=disp) / 191.0 - 0.5)[None] * ancho[:, None]) / (w - 1) * 2 - 1
+        gy = (cy[:, None] + (torch.arange(256, device=disp) / 255.0 - 0.5)[None] * alto[:, None]) / (h - 1) * 2 - 1
+        rejilla = torch.stack([gx[:, None, :].expand(n, 256, 192), gy[:, :, None].expand(n, 256, 192)], -1)
+        rec = F.grid_sample(x.expand(n, -1, -1, -1), rejilla, mode="bilinear", align_corners=True)
+        extra = {"dataset_index": torch.zeros(n, dtype=torch.long, device=disp)} if expertos > 1 else {}
+        mapas = pose(pixel_values=((rec - media) / desv).to(tipo), **extra).heatmaps.float()
+        mh, mw = mapas.shape[2:]
+        plano = mapas.flatten(2)
+        q, donde = plano.max(-1)
+        py, px = donde // mw, donde % mw
+
+        def vecino(dy, dx):
+            return plano.gather(2, ((py + dy).clamp(0, mh - 1) * mw + (px + dx).clamp(0, mw - 1))[..., None])[..., 0]
+        fx = px + 0.25 * torch.sign(vecino(0, 1) - vecino(0, -1))
+        fy = py + 0.25 * torch.sign(vecino(1, 0) - vecino(-1, 0))
+        kx = ((fx / (mw - 1) - 0.5) * ancho[:, None] + cx[:, None]) / w
+        ky = ((fy / (mh - 1) - 0.5) * alto[:, None] + cy[:, None]) / h
+        pts = torch.stack([kx, ky, q], -1).cpu().numpy()
+        conf = conf.cpu().numpy()
+        return [([float(v) for v in cajas[k]], float(conf[k]), pts[j]) for j, k in enumerate(queda)]
+
     def personas(imgs):
-        if "yolo" not in m:
-            from ultralytics import YOLO
-            m["yolo"] = YOLO(a.yolo or "yolo26s-pose.pt")
+        """Los cuerpos enteros de cada imagen, también de espaldas o de lejos, con lo que el vertical necesita de cada uno."""
         out = []
         for b in imgs:
-            im = img(b)
-            w, h = im.size
-            r = m["yolo"].predict(im, verbose=False, device=0 if disp == "cuda" else "cpu", conf=0.3, classes=[0])[0]
             fila = []
-            if r.boxes is not None:
-                cajas = r.boxes.xyxy.cpu().numpy()
-                confs = r.boxes.conf.cpu().numpy()
-                kps = r.keypoints.conf.cpu().numpy() if r.keypoints is not None and r.keypoints.conf is not None \
-                    else None
-                pts = r.keypoints.xy.cpu().numpy() if kps is not None else None
-
-                def x_cuerpo(k):
-                    """(22-dic, mejora 2588) Dónde está su cabeza a lo ancho (0-1): nariz, ojos y orejas; de espaldas, los
-                    hombros; None si no se ven (la caja sola lleva la cola del vestido)."""
-                    for js in ((range(5), (5, 6)) if kps is not None else ()):
-                        v = [(float(kps[k][j]), float(pts[k][j][0])) for j in js if kps[k][j] >= 0.3]
-                        if v:
-                            return round(sum(q * x for q, x in v) / sum(q for q, _x in v) / w, 4)
-                    return None
-                for k, (c, p) in enumerate(zip(cajas, confs)):
-                    cabeza = float(max(kps[k][:5])) if kps is not None else 0.0   # nariz, ojos, orejas
-                    fila.append([round(float(c[0]) / w, 4), round(float(c[1]) / h, 4), round(float(c[2]) / w, 4),
-                                 round(float(c[3]) / h, 4), round(float(p), 3), round(cabeza, 3), x_cuerpo(k)])
+            for c, conf, p in puntos(img(b)):
+                x = y = None                               # (22-dic, mejora 2588) dónde está su cabeza: nariz, ojos y orejas; de
+                for js in (range(5), (5, 6)):              # espaldas, los hombros; None si no se ven (la caja sola lleva la cola
+                    v = [p[j] for j in js if p[j][2] >= 0.3]                                                # del vestido)
+                    if v:
+                        t = sum(float(z[2]) for z in v)
+                        x, y = (round(sum(float(z[2]) * float(z[e]) for z in v) / t, 4) for e in (0, 1))
+                        break
+                fila.append([round(z, 4) for z in c] + [round(conf, 3), round(float(p[:5, 2].max()), 3), x, y])
             out.append(fila)
         return out
 
@@ -331,6 +383,9 @@ def main():
             with torch.inference_mode():
                 if p.get("personas") is not None:
                     res = {"personas": personas(p["personas"])}
+                elif p.get("puntos") is not None:
+                    res = {"puntos": [[[[round(z, 4) for z in c], round(s, 3), [[round(float(z), 4) for z in q] for q in k]]
+                                       for c, s, k in puntos(img(b))] for b in p["puntos"]]}
                 elif p.get("seguir") is not None:
                     res = {"cajas": seguir(p["seguir"])}
                 elif p.get("diarizar") is not None:
