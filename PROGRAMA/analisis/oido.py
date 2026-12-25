@@ -987,7 +987,7 @@ def clap_activo():
         return False
     try:
         import rendimiento
-        return not rendimiento.liviano()
+        return not rendimiento.liviano() and not rendimiento.cuda_vieja()     # (en el procesador, minutos por toma)
     except Exception:
         return True
 

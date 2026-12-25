@@ -102,7 +102,7 @@ def variante():
     if rutas.ES_WIN:
         try:
             import rendimiento
-            return "win-cuda" if rendimiento.vram_gb() > 0 else "win-cpu"
+            return "win-cuda" if rendimiento.cuda_sirve() else "win-cpu"
         except Exception:
             return "win-cpu"
     if rutas.ES_MAC:
@@ -243,9 +243,15 @@ def _gemma_cabe():
         if rutas.ES_MAC:
             import equipo
             return float(equipo.datos().get("ram_gb") or 0) >= GEMMA_RAM_MAC_GB
-        return rendimiento.vram_gb() >= rendimiento.GRANDE_MIN_GB
+        return rendimiento.vram_cuda_gb() >= rendimiento.GRANDE_MIN_GB
     except Exception:
         return False
+
+
+def _su_variante(pid, var):
+    """El motor de la voz (ctranslate2) sí conoce las NVIDIA que PyTorch ya no: con una GTX 10xx se queda el de siempre."""
+    import rendimiento
+    return "win-cuda" if pid == "motor_voz" and var == "win-cpu" and rendimiento.cuda_vieja() else var
 
 
 def _entrada(p, var):
@@ -376,7 +382,7 @@ def plan(forzar=False):
             continue                                           # (25-dic) aún no toca bajarla sola: solo si viene en el instalador
         if var not in (p.get("solo") or [var]) or pid == "cohere_transcribe_2" and _liviano():
             continue                                           # (25-dic) 4,3 GB que ese equipo no usaría: escribe Whisper
-        e = _entrada(p, var)
+        e = _entrada(p, _su_variante(pid, var))
         if not e:
             continue
         if (hechos.get(pid) or {}).get("huella") == _huella(e) or pid in puestas:

@@ -344,7 +344,8 @@ def _grandes_caben():
     if CLIP_CPU or os.environ.get("TRAILER_VRAM_AHORRO") == "1":
         return False
     try:
-        return not __import__("rendimiento").liviano()
+        r = __import__("rendimiento")
+        return not r.liviano() and not r.cuda_vieja()
     except Exception:
         return False
 
@@ -359,7 +360,7 @@ def tarjeta_para_grandes():
     if not _grandes_caben():
         return False
     try:
-        return (__import__("rendimiento").vram_gb() or 0) >= TARJETA_GRANDES_GB
+        return (__import__("rendimiento").vram_cuda_gb() or 0) >= TARJETA_GRANDES_GB
     except Exception:
         return False
 
@@ -405,7 +406,7 @@ def _dino3_snapshot():
     if not _activa(2304) or not _activa(2355) or CLIP_CPU:
         return None
     try:
-        if __import__("rendimiento").liviano():
+        if __import__("rendimiento").liviano() or __import__("rendimiento").cuda_vieja():
             return None
     except Exception:
         return None
@@ -568,6 +569,8 @@ def _arrancar_ya(log=None, solo_acciones=False):
     if libs is None:
         return False
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8")
+    if CLIP_CPU:                                 # (en el liviano ya está puesto) nunca con todos los núcleos
+        env.setdefault("TRAILER_HILOS_IA", str(__import__("rendimiento").hilos_ia()))
     try:
         sig = _siglip_snapshot() if os.environ.get("TRAILER_SIGLIP") != "0" else None
         # (16-dic) las frases de SigLIP se piden otra vez a ESTE motor: con la grande (mejora 2302) cambian de tamaño

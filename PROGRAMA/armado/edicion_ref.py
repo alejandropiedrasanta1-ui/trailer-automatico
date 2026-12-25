@@ -823,7 +823,7 @@ def _ia_para_plantilla(vision_ia):
         if os.environ.get("TRAILER_IA_GRANDE", "").strip() in ("0", "1") or rendimiento.liviano():
             return False
         libre = rendimiento.vram_libre_gb()
-        if rendimiento.vram_gb() < rendimiento.GRANDE_MIN_GB or libre is None or libre < IA_PLANTILLA_LIBRE_GB:
+        if rendimiento.vram_cuda_gb() < rendimiento.GRANDE_MIN_GB or libre is None or libre < IA_PLANTILLA_LIBRE_GB:
             return False
         os.environ["TRAILER_IA_GRANDE"] = "1"
         try:

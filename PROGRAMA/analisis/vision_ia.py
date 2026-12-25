@@ -1390,7 +1390,7 @@ def gemma_instalada():
         import rendimiento      # no quiere decir que la IA falte (antes Ajustes decía «falta instalarla»)
         forzado = os.environ.get("TRAILER_IA_GRANDE", "").strip()
         if forzado == "0" or (forzado != "1" and not rendimiento.ia_mediana() and (rendimiento.liviano() or (
-                os.name == "nt" and rendimiento.vram_gb() < rendimiento.GRANDE_MIN_GB))):
+                os.name == "nt" and rendimiento.vram_cuda_gb() < rendimiento.GRANDE_MIN_GB))):
             return None
     except Exception:
         pass

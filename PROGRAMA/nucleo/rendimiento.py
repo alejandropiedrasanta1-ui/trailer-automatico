@@ -38,6 +38,69 @@ def vram_gb():
         return 0.0
 
 
+# (25-dic) El motor de PyTorch (cu132, desde el 4-dic) y el de llama.cpp van con CUDA 13, que ya no trae núcleos para las NVIDIA de antes
+# de las GTX 16 y RTX 20: comprobado en sus .dll, el más viejo es sm_75. A las GTX 9xx y 10xx (y las MX150-MX350) el programa las mandaba a la
+# tarjeta y la primera cuenta fallaba. Todo lo demás de esas tarjetas vale: NVENC, leer video, DirectML, DaVinci y Whisper (ctranslate2 sí
+# trae los suyos, desde sm_53). Por eso son dos preguntas: cuánta memoria hay (vram_gb) y si ESE CUDA la conoce (cuda_sirve)
+CUDA_DESDE = 7.5
+_generacion = {"leida": False, "es": None}
+
+
+def _generaciones_nvml():
+    """[6.1, 8.6…] de las NVIDIA que hay, por NVML (la trae el controlador; no abre procesos); [] si no contesta."""
+    try:
+        import ctypes
+        nv = ctypes.WinDLL(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll"))
+        if nv.nvmlInit_v2() != 0:
+            return []
+        try:
+            n, out = ctypes.c_uint(0), []
+            if nv.nvmlDeviceGetCount_v2(ctypes.byref(n)) != 0:
+                return []
+            for i in range(n.value):
+                h, a, b = ctypes.c_void_p(), ctypes.c_int(0), ctypes.c_int(0)
+                if nv.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(h)) == 0 and \
+                        nv.nvmlDeviceGetCudaComputeCapability(h, ctypes.byref(a), ctypes.byref(b)) == 0 and a.value > 0:
+                    out.append(a.value + b.value / 10.0)
+            return out
+        finally:
+            nv.nvmlShutdown()
+    except Exception:
+        return []
+
+
+def generacion():
+    """La de la NVIDIA más nueva del equipo (GTX 1080 = 6.1, RTX 2060 = 7.5, RTX 5070 = 12.0) o None si NVML no contesta. Se pregunta una vez
+    por proceso. TRAILER_CUDA_GEN la finge («6.1»; «muda» = NVML no contesta: todo como antes de mirarla)."""
+    f = os.environ.get("TRAILER_CUDA_GEN", "").strip()
+    if f:
+        try:
+            return float(f)
+        except ValueError:
+            return None
+    if not _generacion["leida"]:
+        _generacion["es"] = max(_generaciones_nvml(), default=None) if os.name == "nt" else None
+        _generacion["leida"] = True
+    return _generacion["es"]
+
+
+def cuda_sirve():
+    """¿Hay una NVIDIA y la conoce el CUDA de PyTorch y de llama.cpp? Solo para lo que corre con ellos. Si NVML no contesta, basta con que la
+    haya, como siempre."""
+    g = generacion() if vram_gb() > 0 else 0.0
+    return g is None or g >= CUDA_DESDE
+
+
+def cuda_vieja():
+    """¿Hay una NVIDIA, pero de las que ese CUDA ya no conoce? (sin NVIDIA o en Mac, False: ahí ya decide lo de siempre)"""
+    return vram_gb() > 0 and not cuda_sirve()
+
+
+def vram_cuda_gb():
+    """vram_gb() para decidir algo que corre con PyTorch o llama.cpp en la tarjeta: 0 si no la conocen."""
+    return vram_gb() if cuda_sirve() else 0.0
+
+
 # (1.9.28, la persona: «que aprovechen la máquina al máximo con IAs pequeñas, no una grande que solo ocupe espacio y
 # rendimiento») las IAs chicas (vista ligera = CLIP + YuNet, caras, emocion, Whisper) van siempre; la grande (Gemma 4,
 # ~9 GB de video) SOLO con tarjeta de GRANDE_MIN_GB o mas y GRANDE_LIBRE_GB libres al empezar (con DaVinci abierto la
@@ -113,7 +176,7 @@ def tarjeta_de_grande():
         return f == "1"
     try:
         import mejoras
-        return os.name != "nt" or not mejoras.activa(3066) or vram_gb() >= GRANDE_MIN_GB
+        return os.name != "nt" or not mejoras.activa(3066) or vram_cuda_gb() >= GRANDE_MIN_GB
     except Exception:
         return True
 
@@ -126,7 +189,7 @@ def ia_mediana():
     try:
         import mejoras
         import rutas
-        if not mejoras.activa(3065) or not MEDIANA_MIN_GB <= vram_gb() < GRANDE_MIN_GB:
+        if not mejoras.activa(3065) or not MEDIANA_MIN_GB <= vram_cuda_gb() < GRANDE_MIN_GB:
             return False
         import equipo
         ram = float(equipo.datos().get("ram_gb") or 0)
@@ -156,6 +219,8 @@ def ia_grande():
         return False, "equipo liviano"
     if os.name != "nt":
         return True, "Mac"
+    if cuda_vieja():
+        return False, "la tarjeta es anterior a las GTX 16 y RTX 20"
     v = vram_gb()
     if v < GRANDE_MIN_GB and not mediana:
         return False, "tarjeta de %.0f GB (pide %.0f)" % (v, GRANDE_MIN_GB)
@@ -220,16 +285,33 @@ ANIM_FPS_LIVIANO = 12      # (30-nov, MEDIDO con 4 nucleos: el astrolabio a 24 c
 CIELO_FPS_LIVIANO = 15
 
 
+def _clip_sin_cuda():
+    """CLIP sin CUDA: por DirectML o en el procesador (motor_clip, con ONNX Runtime), y por eso con menos cuadros por toma."""
+    import ia_tomas
+    ia_tomas.CLIP_CPU = True
+    ia_tomas.PASO = max(ia_tomas.PASO, 8.0)
+    ia_tomas.MAX_CUADROS = min(ia_tomas.MAX_CUADROS, 60)
+
+
 def aplicar(log=None):
     """En el modo liviano: sin Gemma (no cabe), la mitad de cuadros por toma, menos
     preguntas y archivos a la vez, y nucleos libres para que la PC se pueda seguir usando. Una vez por proceso."""
+    if not _hecho["aplicado"] and not liviano() and cuda_vieja():
+        _hecho["aplicado"] = True                    # (25-dic) equipo grande con una GTX 10xx: solo la IA de las tomas cambia de sitio
+        try:
+            _clip_sin_cuda()
+        except Exception:
+            pass
+        if log:
+            log("La tarjeta es anterior a las GTX 16 y RTX 20: la IA de las tomas va sin CUDA; lo demás, como siempre.")
+        return False
     if _hecho["aplicado"] or not liviano():
         return False
     _hecho["aplicado"] = True
     nucleos = nucleos_usables()
     hilos = max(1, nucleos // 4)
     v = vram_gb()
-    cambios = []
+    cambios = ["la tarjeta es anterior a las GTX 16 y RTX 20, así que la IA va sin CUDA"] if cuda_vieja() else []
     try:
         import vision_ia
         # Gemma 4 entera (~9 GB) no cabe y en 4 bits pide bitsandbytes (bajarlo por internet en segundo plano tambien
@@ -255,10 +337,9 @@ def aplicar(log=None):
         ia_tomas.PASO = max(ia_tomas.PASO, 4.0)
         ia_tomas.MAX_CUADROS = min(ia_tomas.MAX_CUADROS, 120)
         ia_tomas.LOTE = 8                         # menos memoria de video por pedido
-        ia_tomas.CLIP_CPU = v < CLIP_GPU_MIN_GB
+        ia_tomas.CLIP_CPU = vram_cuda_gb() < CLIP_GPU_MIN_GB
         if ia_tomas.CLIP_CPU:                     # (30-nov, MEDIDO sin NVIDIA y 4 nucleos: 280 s vs 98 s con tarjeta)
-            ia_tomas.PASO = max(ia_tomas.PASO, 8.0)          # CLIP en el procesador: menos cuadros por toma
-            ia_tomas.MAX_CUADROS = min(ia_tomas.MAX_CUADROS, 60)
+            _clip_sin_cuda()
             cambios.append("IA de las tomas en el procesador (un cuadro cada 8 s)")
     except Exception:
         pass
@@ -1204,7 +1285,7 @@ def _video_dificil(ruta):
     return res
 
 
-def _cuda_sirve(ruta):
+def _cuda_sirve(ruta):                               # para LEER ese video (NVDEC): no es cuda_sirve(), aquí las viejas valen
     import sys
     if os.environ.get("TRAILER_ACEL_CUDA") == "0" or sys.platform == "darwin" or not ruta:
         return False

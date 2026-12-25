@@ -29,7 +29,7 @@ def _python():
     base = os.path.join(rutas.DATOS, "ia", "motor", "python")
     propio, sitio = (os.path.join(base, "python.exe"), os.path.join(base, "Lib", "site-packages")) if os.name == "nt" else \
         (os.path.join(base, "bin", "python3.14"), os.path.join(base, "lib", "python3.14", "site-packages"))
-    if os.path.isfile(propio) and all(os.path.isdir(os.path.join(sitio, x)) for x in ("torchvision", "cv2", "scipy")):
+    if os.path.isfile(propio) and all(os.path.isdir(os.path.join(sitio, x)) for x in ("torchvision", "scipy")):
         return propio
     return os.path.join(CARPETA, "venv", *(("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")))
 

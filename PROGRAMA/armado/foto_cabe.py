@@ -301,7 +301,7 @@ def medir(fotos, log=None, a_la_vez=4):
         faltan = list({_clave(it): it for it in fotos if it.get("ruta") and _clave(it) not in sabe}.items())
         if faltan and not ia_local.encendido():
             import rendimiento
-            if (rendimiento.vram_libre_gb() or 0.0) < LIBRE_GB:
+            if not rendimiento.cuda_sirve() or (rendimiento.vram_libre_gb() or 0.0) < LIBRE_GB:
                 return 0                             # (MEDIDO: sin tarjeta, 30 s por foto; y llenarla tumba a DaVinci) valen las caras
         ia_local.usar()
         try:
