@@ -282,7 +282,8 @@ class Mira:
             return oscuro > 0.5 and colores > 40, txt
         # la pieza negra es un sombreador (isla_forma.frag.qsb): sin su versión para Metal quedaría todo claro, con el texto en blanco
         r, k = self.w.isla.raiz.property("isla"), im.width() / float(self.w.width())
-        en = [im.pixelColor(int((r.x() + a * r.width()) * k), int((r.y() + b * r.height()) * k)) for a, b in ((0.1, 0.5), (0.9, 0.5), (0.5, 0.12), (0.5, 0.88))]
+        # (pegado al borde: por dentro pasa la tira de fotos del Inicio. 25-dic, VISTO: mirando más adentro, a veces caía en una y salía rojo)
+        en = [im.pixelColor(int((r.x() + a * r.width()) * k), int((r.y() + b * r.height()) * k)) for a, b in ((0.035, 0.5), (0.965, 0.5), (0.5, 0.05), (0.5, 0.95))]
         pieza = all(max(c.red(), c.green(), c.blue()) < 24 for c in en)
         return claro > 0.6 and pieza, txt + (", la pieza negra está" if pieza else ", SIN la pieza negra")
 
