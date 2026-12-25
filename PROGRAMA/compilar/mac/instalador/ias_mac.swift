@@ -109,7 +109,16 @@ func elegirCarpetaIA() -> String? {
     return p.runModal() == .OK ? p.url?.path : nil
 }
 
-/// Lo que dice IA/resumen.txt: cuántas IA vienen y cuánto ocupan puestas en una Mac.
+/// Qué IA puede mover esta Mac: la MISMA regla que nucleo/paquete_ia.nivel(), la buena (por memoria: m8, m16 o m24). TRAILER_IA_NIVEL lo fuerza
+/// (las pruebas).
+func nivelDeEstaMac() -> String {
+    let e = ProcessInfo.processInfo
+    if let n = e.environment["TRAILER_IA_NIVEL"], !n.isEmpty { return n }
+    let ram = Double(e.physicalMemory) / 1_073_741_824
+    return ram < 15.5 ? "m8" : (ram >= 23.5 ? "m24" : "m16")
+}
+
+/// Lo que dice IA/resumen.txt: cuántas IA le tocan a esta Mac y cuánto ocupan puestas (mac_m16=…, ias_m16=…; sin su nivel, mac= e ias=).
 struct ResumenIA {
     let carpeta: String
     let ias: Int
@@ -131,8 +140,9 @@ func resumenIA(_ junto: String?) -> ResumenIA? {
             let p = l.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             if p.count == 2 { claves[p[0]] = p[1] }
         }
-        if let b = Int64(claves["mac"] ?? ""), b > 0 {
-            return ResumenIA(carpeta: d, ias: Int(claves["ias"] ?? "") ?? 0, bytes: b)
+        let nivel = nivelDeEstaMac()
+        if let b = Int64(claves["mac_" + nivel] ?? claves["mac"] ?? "") {
+            return ResumenIA(carpeta: d, ias: Int(claves["ias_" + nivel] ?? claves["ias"] ?? "") ?? 0, bytes: max(0, b))
         }
     }
     return nil

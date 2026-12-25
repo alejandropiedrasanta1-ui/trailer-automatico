@@ -269,8 +269,8 @@ class Prueba:
         self.nombre = nombre
         self.carpeta = os.path.join(self.obra, "bajado", nombre.replace(" ", "_") + "_%d" % int(time.time()))
         os.makedirs(self.carpeta)
-        if resumen:
-            escribe(os.path.join(self.carpeta, "IA", "resumen.txt"),
+        if resumen:                                          # (los bytes de mac=, o el archivo entero)
+            escribe(os.path.join(self.carpeta, "IA", "resumen.txt"), resumen if isinstance(resumen, str) else
                     "formato=1\nias=31\nwindows=27600000000\nmac=%d\npiezas_windows=24\npiezas_mac=22\n" % resumen)
         dmg = shutil.copy(self.dmg, self.carpeta)
         r = corre("hdiutil", "attach", dmg, "-noverify", "-noautoopen", check=False)
@@ -440,6 +440,18 @@ def main():
     t.foto("sencilla_poniendo")
     t.acaba()
     t.pide("cuanto_ias", "poner_ias", "instalar")
+
+    # 10. las IA por nivel de equipo (paquete_ia.nivel): cuenta lo que le toca a ESTA Mac, no la lista entera
+    todo = "formato=1\nias=31\nmac=9000000000000000\n" + "".join(
+        "mac_%s=%d\nias_%s=%d\n" % (n, b, n, i) for n, b, i in (("m8", 900_000_000, 12), ("m16", 1_000_000_000, 20), ("m24", 1_100_000_000, 28)))
+    memoria = int(corre("sysctl", "-n", "hw.memsize").stdout) / 2.0 ** 30
+    suyo = ("m8", 12) if memoria < 15.5 else ("m24", 28) if memoria >= 23.5 else ("m16", 20)
+    for nombre, (nivel, cuantas), entorno in (("su nivel", suyo, {}), ("nivel forzado", ("m16", 20), {"TRAILER_IA_NIVEL": "m16"})):
+        t.apartar()
+        t.abrir(nombre, todo, TRAILER_IA_SIMULA=3, **entorno)
+        t.acaba()
+        t.di("%d para esta Mac (%s)" % (cuantas, nivel) in t.registro() and "pregunta:" not in t.registro(),
+             "%s: una Mac de %.0f GB cuenta las %d IA de %s, y cabe" % (nombre, memoria, cuantas, nivel), t.registro()[:400])
 
     t.nota("\n%s" % ("TODO BIEN" if not t.malas else "%d FALLAS" % t.malas))
     return 1 if t.malas else 0

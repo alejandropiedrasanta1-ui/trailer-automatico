@@ -951,7 +951,7 @@ final class Instalacion {
         if FileManager.default.fileExists(atPath: DATOS + "/ia/paquete.json") { return true }
         while let r = resumenIA(junto) {
             let d = discoDeCasa(bytesPrograma + r.bytes), hace = d.hace + SOBRA_IA
-            anotar("las IA vienen en \(r.carpeta): hacen falta \(gigas(hace)) y hay \(gigas(d.libres))")
+            anotar("las IA vienen en \(r.carpeta): \(r.ias) para esta Mac (\(nivelDeEstaMac())); hacen falta \(gigas(hace)) y hay \(gigas(d.libres))")
             if d.libres == 0 || d.libres >= hace {
                 ui { self.m.disco = d }
                 return true
