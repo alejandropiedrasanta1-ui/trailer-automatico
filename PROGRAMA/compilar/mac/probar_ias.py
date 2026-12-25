@@ -389,7 +389,7 @@ def main():
 
     # 4. faltan piezas y no hay internet: se deja para despues y la instalacion no se deshace
     t.apartar()
-    t.abrir("faltan piezas", TRAILER_IA_SIMULA=6, TRAILER_IA_SIMULA_FALLO="faltan_piezas")
+    t.abrir("faltan piezas", 1_000_000_000, TRAILER_IA_SIMULA=6, TRAILER_IA_SIMULA_FALLO="faltan_piezas")
     if t.pregunta("faltanPiezas"):
         t.pulsa(SEGUNDO, "DESPUÉS", "las IA, para después")
     t.acaba()
@@ -398,21 +398,21 @@ def main():
 
     # 5. «dejar para despues» a la mitad, y seguir otro dia
     t.apartar()
-    t.abrir("para despues", TRAILER_IA_SIMULA=90)
+    t.abrir("para despues", 1_000_000_000, TRAILER_IA_SIMULA=90)
     t.espera(lambda: "IA 3 de" in t.registro(), 50)
     ini = time.time()
     t.pulsa(PRIMERO, "DEJAR PARA DESPUÉS", "se dejan para después")
     t.acaba()
     t.nota("       para despues: %.0f s desde el clic hasta cerrarse" % (time.time() - ini))
     t.pide("cuanto_ias", "poner_ias", "instalar")
-    t.abrir("sigue otro dia", TRAILER_IA_SIMULA=5)
+    t.abrir("sigue otro dia", 1_000_000_000, TRAILER_IA_SIMULA=5)
     t.acaba()
     t.pide("cuanto_ias", "poner_ias")
     t.di("copia:" not in t.registro(), "sigue otro dia: solo pone las IA, no copia el programa otra vez")
 
     # 6. un tropiezo y «reintentar»
     t.apartar()
-    t.abrir("reintentar", TRAILER_IA_SIMULA=6, FALSO_FALLA_UNA_VEZ="disco")
+    t.abrir("reintentar", 1_000_000_000, TRAILER_IA_SIMULA=6, FALSO_FALLA_UNA_VEZ="disco")
     if t.pregunta("fallo"):
         t.pulsa(PRIMERO, "REINTENTAR", "reintenta las IA")
     t.acaba()
@@ -421,14 +421,14 @@ def main():
 
     # 7. se queda callado: lo dice y no se queda esperando para siempre
     t.apartar()
-    t.abrir("callado", FALSO_CALLADO=1, TRAILER_IA_CALLADO=8)
+    t.abrir("callado", 1_000_000_000, FALSO_CALLADO=1, TRAILER_IA_CALLADO=8)
     if t.pregunta("fallo(\"Dejó de avanzar\")"):
         t.pulsa(SEGUNDO, "DESPUÉS", "las IA, para después")
     t.acaba()
 
     # 8. un programa que no conoce esa tarea: se salta el paso sin decir nada
     t.apartar()
-    t.abrir("programa viejo", FALSO_VIEJO=1)
+    t.abrir("programa viejo", 1_000_000_000, FALSO_VIEJO=1)
     t.acaba()
     t.pide("cuanto_ias", "poner_ias", "instalar")
     t.di("pregunta:" not in t.registro(), "programa viejo: no pregunta nada")
@@ -452,6 +452,15 @@ def main():
         t.acaba()
         t.di("%d para esta Mac (%s)" % (cuantas, nivel) in t.registro() and "pregunta:" not in t.registro(),
              "%s: una Mac de %.0f GB cuenta las %d IA de %s, y cabe" % (nombre, memoria, cuantas, nivel), t.registro()[:400])
+
+    # 11. sin su carpeta IA al lado: solo el programa; ni las ofrece, ni pregunta, ni le pide al programa que las busque (las bajaría)
+    for nombre in ("sin carpeta", "sin carpeta otra vez"):       # recién instalado, y con esa versión ya puesta
+        if nombre == "sin carpeta":
+            t.apartar()
+        t.abrir(nombre, TRAILER_IA_SIMULA=6)
+        t.acaba()
+        t.di(not [x for x in t.llamadas() if x[0] in ("poner_ias", "cuanto_ias")] and "pregunta:" not in t.registro() and
+             "sin carpeta IA al lado" in t.registro(), "%s: ni las ofrece ni las baja" % nombre, (t.llamadas(), t.registro()[:400]))
 
     t.nota("\n%s" % ("TODO BIEN" if not t.malas else "%d FALLAS" % t.malas))
     return 1 if t.malas else 0

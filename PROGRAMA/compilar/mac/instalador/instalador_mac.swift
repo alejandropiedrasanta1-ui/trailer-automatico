@@ -154,6 +154,8 @@ final class Modelo: ObservableObject {
     @Published var info = ""
     @Published var fase = 1                  // 1 instalando · 2 listo · 3 error (como el banner de Windows)
     @Published var mostrado = 0.0            // la barra (0-1), suavizada
+    @Published var conIA = false             // ¿vienen las IA junto al instalador? Si no, ese paso ni se nombra
+    var vistos: [Paso] { return conIA ? pasos : pasos.filter { $0.id != P_IA } }
     @Published var ia = EstadoIA()           // las IA (ias_mac.swift): su escena, la que va y lo que haya que preguntar
     @Published var mostradoIA = 0.0
     @Published var disco: Disco?             // lo que va a ocupar todo (se dice ANTES de copiar)
@@ -167,7 +169,7 @@ final class Modelo: ObservableObject {
         if fase == 2 { return 1 }
         var total = 0.0
         var hecho = 0.0
-        for p in pasos {
+        for p in vistos {
             total += p.peso
             if p.estado == .hecho || p.estado == .aviso {
                 hecho += p.peso
@@ -497,7 +499,7 @@ struct Cuerpo: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("PASOS").font(.system(size: 12, weight: .bold)).foregroundColor(SUAVE)
                 .padding(.leading, 4).frame(height: 26, alignment: .topLeading)
-            ForEach(m.pasos) { p in fila(p, t) }
+            ForEach(m.vistos) { p in fila(p, t) }
         }
         .frame(width: 372, alignment: .leading)
     }
@@ -664,11 +666,12 @@ struct Pelicula: View {
     var lineaTexto: String {
         if m.fase == 3 { return "No se pudo terminar: pulsa «Ver registro» y envíanoslo si se repite" }
         if m.fase == 2 { return m.titulo + " " + m.cierre }
-        let i = m.pasos.firstIndex { $0.estado == .enCurso } ?? m.pasos.filter { $0.estado == .hecho || $0.estado == .aviso }.count
-        if i >= m.pasos.count { return "Preparando…" }
-        var a = m.pasos[i].accion
+        let ps = m.vistos
+        let i = ps.firstIndex { $0.estado == .enCurso } ?? ps.filter { $0.estado == .hecho || $0.estado == .aviso }.count
+        if i >= ps.count { return "Preparando…" }
+        var a = ps[i].accion
         while a.hasSuffix("…") || a.hasSuffix(".") { a.removeLast() }
-        return a + "  ·  escena \(i + 1) de \(m.pasos.count)"
+        return a + "  ·  escena \(i + 1) de \(ps.count)"
     }
 
     var body: some View {
@@ -890,7 +893,9 @@ final class Instalacion {
         paso(P_CERRAR, .enCurso)
         let junto = carpetaDelDisco(version)
         anotar("el instalador está en \(junto ?? "(no se sabe)")")
-        let conIA = cabeTodo(junto)
+        let vienen = resumenIA(junto) != nil                     // sin su carpeta al lado, ni se ofrecen ni se bajan
+        ui { self.m.conIA = vienen }
+        let conIA = vienen && cabeTodo(junto)
         cerrarAnterior()
         paso(P_CERRAR, .hecho)
 
@@ -913,7 +918,13 @@ final class Instalacion {
         anotar(dock ? "Dock: fijado" : "AVISO Dock: no se pudo fijar")
         paso(P_DOCK, dock ? .hecho : .aviso)
 
-        let ias = conIA ? ponerIAs(junto) : FinIA.despues
+        var ias = FinIA.nada
+        if vienen {
+            ias = conIA ? ponerIAs(junto) : .despues
+        } else {
+            anotar("sin carpeta IA al lado: se instala solo el programa")
+            paso(P_IA, .hecho)
+        }
 
         paso(P_FUENTES, .enCurso, 0)
         let (ok, texto) = tareaInstalar()
@@ -927,8 +938,11 @@ final class Instalacion {
     func completar(_ app: String) {
         destino = app
         let junto = carpetaDelDisco(version)
-        let faltan = cuantoFalta(app, junto)
-        anotar("== ya instalada (\(versionDe(app) ?? "?")) · IA que faltan: \(faltan.map { String($0.ias) } ?? "no lo sabe decir")")
+        let vienen = resumenIA(junto) != nil
+        ui { self.m.conIA = vienen }
+        let faltan = vienen ? cuantoFalta(app, junto) : nil
+        anotar("== ya instalada (\(versionDe(app) ?? "?")) · " + (vienen
+            ? "IA que faltan: \(faltan.map { String($0.ias) } ?? "no lo sabe decir")" : "sin carpeta IA al lado"))
         ui { for i in [P_CERRAR, P_COPIAR, P_DOCK] { self.m.paso(i, .hecho) } }
         var ias = FinIA.nada
         if let f = faltan, f.ias > 0 { ias = ponerIAs(junto, f) }
@@ -1441,6 +1455,7 @@ final class Instalador: NSObject, NSApplicationDelegate {
         let m = self.m
         func en(_ t: Double, _ f: @escaping () -> Void) { demo.append((t, f)) }
         if let modo = args.first(where: { $0.hasPrefix("--demo-ia") }) {
+            m.conIA = true
             for i in [P_CERRAR, P_COPIAR, P_DOCK] { m.paso(i, .hecho) }
             m.paso(P_IA, .enCurso)
             m.disco = Disco(total: 494_000_000_000, libres: 182_000_000_000, hace: 27_100_000_000)

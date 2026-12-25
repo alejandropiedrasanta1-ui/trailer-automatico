@@ -8,6 +8,8 @@
 # (25-dic) Y un cliente de ANTES: con una version publicada vieja (desde = 1.9.132) y sus cosas, se actualiza a la ultima, sola y con
 # el boton (compilar/windows/probar_actualizar.ps1; en la Mac, el paso 5 de probar_arrastrar.sh).
 #   solo = actualizar: nada mas eso.   solo = windows | mac: lo publicado, solo ahi (instalar, abrir, cerrar y desinstalar).
+#   solo = red: a donde se conecta el programa mientras analiza cientos de fotos y hace un video (herramientas/vigilar_red.py). Mira la version
+#   publicada que diga «desde» o, con «compilacion», ese .dmg sin publicar. Hasta la 1.9.147 se espera ROJO: su MediaPipe avisa a Google.
 #   macs = ["macos-26"]: en que Mac (de fabrica, 15 y 26); vale para mac, actualizar y estilos. macs = [] es ninguna: solo Windows.
 #   compilacion = <numero de una ejecucion de «Instaladores Mac»>: con solo = mac, prueba ESE .dmg, sin publicarlo.
 #   manifiesto = <version.json firmado, en base64>: con solo = actualizar y compilacion, un cliente de antes se actualiza a ESE .dmg, que
@@ -20,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       solo:
-        description: "Vacio = todo · estilos · actualizar · windows · mac"
+        description: "Vacio = todo · estilos · actualizar · windows · mac · red"
         type: string
         default: ""
       desde:
@@ -184,6 +186,92 @@ jobs:
         if: always()
         with:
           name: actualizar-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
+  red-mac:
+    if: ${{ inputs.solo == 'red' && inputs.macs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.macs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    env:
+      PYTHONIOENCODING: utf-8
+      DESDE: ${{ inputs.desde }}
+      COMPILACION: ${{ inputs.compilacion }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Bajar el .dmg y poner la app en Aplicaciones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
+          D="$RUNNER_TEMP/bajado"; mkdir -p "$D"
+          if [ -n "$COMPILACION" ]; then
+            for i in $(seq 1 90); do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$COMPILACION/artifacts" --jq '.artifacts[].name' | grep -q '^Trailer-automatico-Mac-' && break
+              echo "todavia no ha salido la compilacion $COMPILACION"; sleep 30
+            done
+            gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*' --dir "$D"
+          else
+            N="Actualizar_Trailer_automatico_Mac_AppleSilicon_$DESDE.dmg"
+            curl -fsSL "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$DESDE/$N" -o "$D/$N"
+          fi
+          DMG="$(find "$D" -name '*.dmg' | head -1)"; ls -la "$DMG"
+          mkdir -p "$RUNNER_TEMP/disco" && hdiutil attach "$DMG" -nobrowse -noverify -noautoopen -mountpoint "$RUNNER_TEMP/disco" >/dev/null
+          APP="$(find "$RUNNER_TEMP/disco" -maxdepth 2 -name TrailerAutomatico.app | head -1)"
+          ZIP="$(find "$RUNNER_TEMP/disco" -maxdepth 5 -name TrailerAutomatico.zip | head -1)"
+          if [ -n "$APP" ]; then ditto "$APP" /Applications/TrailerAutomatico.app; else ditto -x -k "$ZIP" /Applications; fi
+          hdiutil detach "$RUNNER_TEMP/disco" -force >/dev/null || true
+          codesign --verify --deep /Applications/TrailerAutomatico.app && echo "firma bien"
+          find /Applications/TrailerAutomatico.app -name version.txt | head -1 | xargs cat
+      - name: A donde se conecta
+        run: |
+          EXTRA="--armar"
+          [ -z "$COMPILACION" ] && case "$DESDE" in 1.9.14[0-7]|1.9.1[0-3][0-9]) EXTRA="--rojo";; esac
+          python3 PROGRAMA/herramientas/vigilar_red.py --programa /Applications/TrailerAutomatico.app --salida prueba $EXTRA
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: red-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
+  red-windows:
+    if: ${{ inputs.solo == 'red' && inputs.compilacion == '' }}
+    runs-on: windows-2025
+    timeout-minutes: 100
+    env:
+      PYTHONIOENCODING: utf-8
+      DESDE: ${{ inputs.desde }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Instalar la version publicada
+        shell: pwsh
+        run: |
+          $n = "Actualizar_Trailer_automatico_$env:DESDE.exe"
+          Invoke-WebRequest "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$env:DESDE/$n" -OutFile "$env:RUNNER_TEMP\$n"
+          $p = Start-Process "$env:RUNNER_TEMP\$n" -ArgumentList "/silencioso" -PassThru -Wait
+          "instalador: codigo $($p.ExitCode)"
+          $exe = Get-ChildItem $env:LOCALAPPDATA, $env:USERPROFILE\Documents, $env:USERPROFILE\Videos -Recurse -Depth 6 -Filter TrailerAutomatico.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          "programa: $($exe.FullName)"
+          "PROGRAMA_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: A donde se conecta
+        shell: pwsh
+        run: |
+          $extra = $env:DESDE -match '^1\.9\.(14[0-7]|1[0-3]\d)$' ? "--rojo" : "--armar"
+          python PROGRAMA/herramientas/vigilar_red.py --programa $env:PROGRAMA_EXE --salida prueba --administrador $extra
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: red-windows-2025
           path: prueba/
           retention-days: 5
   estilos-mac:
