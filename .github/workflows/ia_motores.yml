@@ -15,6 +15,10 @@ on:
         description: "mac | windows; vacio = todo"
         required: false
         default: ""
+      equipo:
+        description: "En que Mac se arman y se prueban (las piezas salen iguales: son ruedas de PyPI y el llama.cpp publicado)"
+        required: false
+        default: "macos-26"
 permissions:
   contents: read
 jobs:
@@ -50,7 +54,7 @@ jobs:
           compression-level: 0
   mac:
     if: ${{ inputs.solo != 'windows' }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.equipo }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
