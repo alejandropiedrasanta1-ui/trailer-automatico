@@ -8,6 +8,7 @@ lo va leyendo (mismo patron que CineCaptions).
 
   instalar          carpetas de trabajo, musica/SFX guardados aparte, fuentes, DCTL/LUT de color, datos de la version anterior,
                     y (Windows) la tarea programada de actualizaciones
+  cuanto_ias, poner_ias [carpeta]   las IA que vienen con el instalador (paquete_ia.py; el contrato, en compilar/CONTRATO_IAS.md)
   verificar         autoprueba: librerias, recursos, firma de actualizaciones, ffmpeg y el scripting de DaVinci (sin abrirlo)
   actualizar_fondo  actualizaciones con el programa cerrado (tarea programada de Windows / servicio de la Mac)
   instalar_dmg      Mac: reemplaza la app instalada con la del .dmg que se le pasa (lo mismo que hace una actualizacion)
@@ -44,6 +45,10 @@ class Estado:
 
     def progreso(self, n, texto):
         self._escribir("PROGRESO|%d|%s" % (n, texto))
+
+    def linea(self, *campos):
+        """Una línea de campos separados por «|» (las IA del instalador: compilar/CONTRATO_IAS.md)."""
+        self._escribir("|".join(" ".join(str(c).replace("|", "/").split()) for c in campos))
 
     def fin(self, ok, texto):
         self._escribir("%s|%s" % ("OK" if ok else "ERROR", texto))
@@ -156,9 +161,9 @@ def verificar(est):
     prueba("onnxruntime", lambda: __import__("onnxruntime").get_available_providers())
     prueba("OpenCV", lambda: __import__("cv2").__version__)
     prueba("zstd", lambda: __import__("drx_nodos")._zstd())
-    # (5-dic) MediaPipe ARMADO de verdad: el instalado lo importaba sin su libreria y ninguna foto se leia (ojos
-    # cerrados, sonrisa, mirada: gestos.py)
-    prueba("ojos y sonrisa de las fotos (MediaPipe)", _probar_gestos)
+    # (5-dic) las redes ABIERTAS de verdad: el instalado las importaba sin su libreria y ninguna foto se leia (ojos
+    # cerrados, sonrisa, mirada: gestos.py y, desde el 25-dic, malla_cara.py en vez de MediaPipe)
+    prueba("ojos y sonrisa de las fotos", _probar_gestos)
     for m in ("motor", "analizar_material", "renderizar", "masterizar", "mezcla", "ritmo", "ruido", "sfx", "indexar",
               "escenas_ia", "actualizaciones", "actualizar_fondo"):
         prueba(m, lambda m=m: __import__(m))
@@ -226,7 +231,9 @@ def _probar_firma():
         not firma_ed25519.verificar(firma_ed25519.publica(k), b"trailer!", s)
 
 
-def correr(nombre, archivo):
+def correr(nombre, archivo, extra=None):
+    if extra is None and "--tarea" in sys.argv:     # lo que va detrás del estado (la carpeta de las piezas de las IA)
+        extra = (sys.argv[sys.argv.index("--tarea") + 3:] + [None])[0]
     if nombre == "actualizar_fondo":
         import actualizar_fondo
         return actualizar_fondo.correr()
@@ -268,6 +275,9 @@ def correr(nombre, archivo):
         elif nombre == "cuanto":                    # cuánto ocupa lo que pasaría (lo pregunta el instalador antes de empezar)
             import mudanza
             est.fin(True, "%d|%d" % mudanza.cuanto(os.environ.get("TRAILER_CASA_VIEJA") or None))
+        elif nombre in ("cuanto_ias", "poner_ias"):  # (25-dic) las IA que vienen con el instalador
+            import paquete_ia
+            return paquete_ia.tarea(nombre, est, extra)
         elif nombre == "instalar":
             instalar(est)
         elif nombre == "verificar":
@@ -284,4 +294,4 @@ def correr(nombre, archivo):
 
 
 if __name__ == "__main__":
-    sys.exit(correr(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None))
+    sys.exit(correr(*(sys.argv[1:4] + [None, None])[:3]))

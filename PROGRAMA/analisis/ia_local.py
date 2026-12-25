@@ -3,9 +3,9 @@
 ia_local.py - Las IAs que corren en el Python de torchvision (motor_local.py en DATOS/ia_local/venv): las personas enteras
 (D-FINE + ViTPose++), SAM 2.1, Depth Anything 3, LR-ASD, Qwen3 1,7B.
 
-(1-dic, la persona: «será solo para este, ya no lo pones en el instalador») El Python con PyTorch, torchvision y
-ultralytics vive en DATOS/ia_local (lo armó Claude en esta PC: venv + pip). En otro equipo no existe y todo esto no hace
-nada: el programa sigue igual. TRAILER_IA_LOCAL=0 lo apaga aquí.
+(25-dic) Van en el instalador, con el Python de todas las IA (DATOS/ia/motor). Del 1 al 24-dic fueron solo de la PC de la
+persona, en DATOS/ia_local/venv, por YOLO (AGPL), que ya no está. Sin ese Python todo esto no hace nada: el programa sigue
+igual. TRAILER_IA_LOCAL=0 lo apaga.
 
     disponible() · personas([img RGB]) · seguir([img RGB], caja, desde) · texto(mensajes, max) · traducir([frases])
     usar() / soltar() (el ultimo lo apaga y suelta la GPU)
@@ -21,8 +21,20 @@ import time
 import rutas
 
 CARPETA = os.path.join(rutas.DATOS, "ia_local")
-PYTHON = os.path.join(CARPETA, "venv", "Scripts", "python.exe") if os.name == "nt" else \
-    os.path.join(CARPETA, "venv", "bin", "python")
+
+
+def _python():
+    """El Python de estas IA. (25-dic) El de todas, DATOS/ia/motor, que viene con el instalador (paquete_ia.py), si ya trae lo que piden; si
+    no, el que tuvo esta PC para ellas solas (DATOS/ia_local/venv)."""
+    base = os.path.join(rutas.DATOS, "ia", "motor", "python")
+    propio, sitio = (os.path.join(base, "python.exe"), os.path.join(base, "Lib", "site-packages")) if os.name == "nt" else \
+        (os.path.join(base, "bin", "python3.14"), os.path.join(base, "lib", "python3.14", "site-packages"))
+    if os.path.isfile(propio) and all(os.path.isdir(os.path.join(sitio, x)) for x in ("torchvision", "cv2", "scipy")):
+        return propio
+    return os.path.join(CARPETA, "venv", *(("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")))
+
+
+PYTHON = _python()
 
 _m = {"proc": None, "probado": 0.0}
 _candado = threading.Lock()
@@ -37,9 +49,8 @@ _usos = {"n": 0}
 
 
 def _script():
-    """motor_local.py: junto al código o, en el programa INSTALADO, en DATOS/ia_local. (2-dic, MEDIDO en el registro:
-    desde la 1.9.39 cada armado decía «el motor de las IAs locales no arrancó»: motor_local.py no va en el instalador
-    —solo de esta PC, 1-dic— y el instalado lo buscaba junto al .exe. construir.ps1 deja la copia al día en DATOS.)"""
+    """motor_local.py: junto al código, también en el programa instalado (25-dic: antes no iba en el instalador y se buscaba en
+    DATOS/ia_local, que queda de respaldo)."""
     p = rutas.codigo("motor_local.py")
     if os.path.isfile(p):
         return p
@@ -49,6 +60,11 @@ def _script():
 
 def disponible():
     return os.environ.get("TRAILER_IA_LOCAL") != "0" and os.path.isfile(PYTHON) and _script() is not None
+
+
+def encendido():
+    p = _m["proc"]
+    return p is not None and p.poll() is None
 
 
 def usar():
@@ -97,7 +113,8 @@ def _arrancar(log=None):
             return False
         _m["probado"] = time.time()
         env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8",
-                   PYANNOTE_METRICS_ENABLED="0")
+                   PYANNOTE_METRICS_ENABLED="0", TRAILER_IA_MODELOS=os.path.join(rutas.DATOS, "ia", "modelos"))
+        os.makedirs(CARPETA, exist_ok=True)
         gente, puntos = _las_de_personas() or ("", "")
         try:
             p = subprocess.Popen([PYTHON, _script(), "--padre", str(os.getpid()),
@@ -264,10 +281,12 @@ PROFUNDIDAD = os.path.join(rutas.DATOS, "ia", "profundidad")      # (18-dic) cac
 
 
 def profundidad_disponible():
-    """(18-dic) ¿Está Depth Anything 3 Mono-Large (DATOS/ia/modelos/da3_mono_large y su código en DATOS/ia/libs_da3)?"""
+    """(18-dic) ¿Está Depth Anything 3 Mono-Large (DATOS/ia/modelos/da3_mono_large)? Su código, dentro, en libs (así viene con el
+    instalador), o en DATOS/ia/libs_da3."""
     base = os.path.join(rutas.DATOS, "ia")
-    return disponible() and os.path.isfile(os.path.join(base, "modelos", "da3_mono_large", "model.safetensors")) \
-        and os.path.isdir(os.path.join(base, "libs_da3", "depth_anything_3"))
+    m = os.path.join(base, "modelos", "da3_mono_large")
+    return disponible() and os.path.isfile(os.path.join(m, "model.safetensors")) \
+        and any(os.path.isdir(os.path.join(x, "depth_anything_3")) for x in (os.path.join(m, "libs"), os.path.join(base, "libs_da3")))
 
 
 def profundidad(imgs, log=None):
@@ -296,7 +315,8 @@ def profundidad(imgs, log=None):
 
 
 LR_ASD = os.path.join(rutas.DATOS, "ia", "modelos", "lr_asd", "LR-ASD-main")
-LIBS_ASD = os.path.join(rutas.DATOS, "ia", "libs_asd")
+LIBS_ASD = next((x for x in (os.path.join(rutas.DATOS, "ia", "modelos", "lr_asd", "libs"),) if os.path.isdir(x)),
+                os.path.join(rutas.DATOS, "ia", "libs_asd"))        # (25-dic) dentro de su carpeta: así viene con el instalador
 
 
 def asd_disponible():

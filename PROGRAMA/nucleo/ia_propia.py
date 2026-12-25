@@ -287,6 +287,73 @@ def _liviano():
         return False
 
 
+def _del_paquete():
+    """Los nombres de config/ia.json que ya puso el instalador (alguno, aligerado: su huella es otra): no se vuelven a bajar."""
+    try:
+        import paquete_ia
+        ya = set(paquete_ia._registro())
+    except Exception:
+        return set()
+    return ya | {n for n, x in (("motor", "motor_cuda"), ("motor", "motor_cpu"), ("motor", "motor_mac"), ("motor_voz", "motor_voz_mac"),
+                                ("gemma", "gemma_12b_qat"), ("gemma", "gemma_e4b_qat")) if x in ya}
+
+
+def _plan_paquete():
+    """(25-dic) Las IA vienen con el instalador (paquete_ia.py). Lo que le falte a este equipo —se dejó para después, cambió de tarjeta, o la
+    versión nueva trae una más— en la forma de plan(), si sus piezas están a mano (un USB con la carpeta IA) o ya se publicaron.
+    None: aún no están publicadas (paquete_ia.PUBLICADAS), o no hay de dónde sacarlas: como siempre, por config/ia.json."""
+    try:
+        import paquete_ia
+        if not paquete_ia.PUBLICADAS:
+            return None
+        ind = paquete_ia.indice()
+        if ind is None or not paquete_ia.nivel():
+            return None
+        ias = paquete_ia.falta(ind)
+        if ias and not paquete_ia._base(ind):
+            donde = paquete_ia.buscar([p for ia in ias for p in ia["piezas"]])
+            ias = [ia for ia in ias if all(p["n"] in donde for p in ia["piezas"])]
+            if not ias:
+                return None
+        return [(dict(ia, que=ia["nombre"]), {"paquete": True}, sum(p["tam"] for p in ia["piezas"])) for ia in ias]
+    except Exception:
+        return None
+
+
+def _poner_paquete(pl, progreso, parar, log):
+    """bajar() con las del paquete: lo mismo que hace el instalador, contándoselo a la ventana."""
+    import paquete_ia
+
+    class Aviso:
+        nombre = ""
+
+        def linea(self, que, *x):
+            if que == "IA":
+                self.nombre = str(x[3])
+                if log:
+                    log("IA: poniendo %s" % self.nombre)
+            elif que == "BYTES" and progreso:
+                progreso(int(x[0]), int(x[1]), self.nombre)
+            elif que == "AVISO" and log:
+                log("IA: %s" % x[0])
+
+        def progreso(self, *_):
+            pass
+
+        def parar(self):
+            return parar is not None and parar.is_set()
+    try:
+        paquete_ia.poner(Aviso())
+    except paquete_ia.Fallo as ex:
+        if ex.codigo == "cancelado":
+            raise Cancelado()
+        if ex.codigo != "faltan_piezas":
+            raise IOError(str(ex))
+    quedan = {ia["id"] for ia in paquete_ia.falta(paquete_ia.indice())}
+    return {"hechos": [p["id"] for p, _, _ in pl if p["id"] not in quedan],
+            "fallos": [(p["id"], "faltan sus piezas") for p, _, _ in pl if p["id"] in quedan], "bytes": sum(x[2] for x in pl)}
+
+
 def plan(forzar=False):
     """Lo que falta bajar en este equipo: [(paquete, entrada, bytes)] en orden (motores primero, Gemma al final).
     No baja lo que CineCaptions ya trae (salvo forzar o TRAILER_SIN_CINECAPTIONS=1), ni Gemma donde no se usaria
@@ -296,7 +363,10 @@ def plan(forzar=False):
     var = variante()
     if not var:
         return []
-    m, hechos = manifiesto(), _instalado()
+    pk = None if forzar else _plan_paquete()
+    if pk is not None:
+        return pk
+    m, hechos, puestas = manifiesto(), _instalado(), _del_paquete()
     falta, motores = [], {"motor": python_torch(), "motor_voz": python_voz()}
     for p in m.get("paquetes") or []:
         pid = p["id"]
@@ -309,7 +379,7 @@ def plan(forzar=False):
         e = _entrada(p, var)
         if not e:
             continue
-        if (hechos.get(pid) or {}).get("huella") == _huella(e):
+        if (hechos.get(pid) or {}).get("huella") == _huella(e) or pid in puestas:
             continue
         if "archivos" in e and not forzar and _ya_completo(pid, e):
             continue
@@ -495,10 +565,10 @@ def _completar_cambios():
         for n in os.listdir(CARPETA):
             if n.endswith(".nuevo"):
                 _cambiar(os.path.join(CARPETA, n), os.path.join(CARPETA, n[:-6]))
-        mods = os.path.join(CARPETA, "modelos")
-        for n in (os.listdir(mods) if os.path.isdir(mods) else []):
-            if n.endswith(".nuevo"):
-                _cambiar(os.path.join(mods, n), os.path.join(mods, n[:-6]))
+        for mods in (os.path.join(CARPETA, *x) for x in (("modelos",), ("gguf",), ("llama_cpp",), ("earshot", "hf"))):
+            for n in (os.listdir(mods) if os.path.isdir(mods) else []):
+                if n.endswith(".nuevo"):
+                    _cambiar(os.path.join(mods, n), os.path.join(mods, n[:-6]))
     except OSError:
         pass
 
@@ -572,6 +642,8 @@ def bajar(progreso=None, parar=None, log=None, forzar=False, pl=None):
         pl = plan(forzar) if pl is None else pl
         if not pl:
             return {"hechos": [], "fallos": [], "bytes": 0}
+        if pl[0][1].get("paquete"):
+            return _poner_paquete(pl, progreso, parar, log)
         total = sum(x[2] for x in pl)
         os.makedirs(CARPETA, exist_ok=True)
         libre = shutil.disk_usage(CARPETA).free

@@ -691,20 +691,33 @@ def python_earshot():
                 os.path.join(d, "earshot", "bin", "python")
             if os.path.isfile(py):
                 return py
-    return None
+    # (25-dic) el que viene con el instalador, dentro del motor de las IA (paquete_ia.py): antes, un cliente se quedaba sin oído
+    try:
+        py = __import__("ia_propia").python_torch()
+        return py if py and _paquete_earshot(py) else None
+    except Exception:
+        return None
 
 
 def carpeta_cache():
-    """Donde guarda earshot sus modelos (hf) y, si alguien lo usa a mano, audio decodificado (decoded)."""
-    return os.environ.get("EARSHOT_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "earshot")
+    """Donde guarda earshot sus modelos (hf) y, si alguien lo usa a mano, audio decodificado (decoded): la del equipo, si ya los tiene,
+    o la que viene con el instalador (DATOS/ia/earshot)."""
+    suya, propia = os.path.join(os.path.expanduser("~"), ".cache", "earshot"), os.path.join(rutas.DATOS, "ia", "earshot")
+    return os.environ.get("EARSHOT_HOME") or (propia if os.path.isdir(os.path.join(propia, "hf")) and
+                                              not os.path.isdir(os.path.join(suya, "hf")) else suya)
+
+
+def _sitios(py):
+    """Las carpetas de librerías de ese Python: la de un entorno (Scripts/python.exe) o la de un motor (python/python.exe)."""
+    import glob
+    raiz = os.path.dirname(os.path.dirname(py))
+    return [os.path.join(raiz, "Lib", "site-packages"), os.path.join(os.path.dirname(py), "Lib", "site-packages")] + \
+        glob.glob(os.path.join(raiz, "lib", "python*", "site-packages"))
 
 
 def _puede_escuchar(py):
     """¿El Python de earshot trae torch? (sin el se cae al cargar el modelo de sonidos)"""
-    import glob
-    raiz = os.path.dirname(os.path.dirname(py))
-    return bool(glob.glob(os.path.join(raiz, "Lib", "site-packages", "torch"))
-                or glob.glob(os.path.join(raiz, "lib", "python*", "site-packages", "torch")))
+    return any(os.path.isdir(os.path.join(x, "torch")) for x in _sitios(py))
 
 
 def estado():
@@ -729,13 +742,7 @@ def estado():
 
 def _paquete_earshot(py):
     """La carpeta del paquete earshot junto a ese Python (Lib/site-packages/earshot), o None."""
-    import glob
-    raiz = os.path.dirname(os.path.dirname(py))
-    for d in [os.path.join(raiz, "Lib", "site-packages", "earshot")] + glob.glob(
-            os.path.join(raiz, "lib", "python*", "site-packages", "earshot")):
-        if os.path.isfile(os.path.join(d, "__init__.py")):
-            return d
-    return None
+    return next((os.path.join(x, "earshot") for x in _sitios(py) if os.path.isfile(os.path.join(x, "earshot", "__init__.py"))), None)
 
 
 def _python_tarjeta(py):
@@ -832,7 +839,7 @@ def _correr_con(py, trabajo, recibir, log, nombre):
             # -I: el Python de earshot no carga nada de la carpeta del script ni del entorno del programa
             p = subprocess.Popen([py, "-I", script, tarea], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err,
                                  text=True, encoding="utf-8", errors="replace", creationflags=rutas.SIN_VENTANA,
-                                 env=dict(os.environ, EARSHOT_THREADS=str(HILOS)))
+                                 env=dict(os.environ, EARSHOT_THREADS=str(HILOS), EARSHOT_HOME=carpeta_cache()))
             try:
                 __import__("apagar").anotar(p.pid, "oído (earshot)")
             except Exception:

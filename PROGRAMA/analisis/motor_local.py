@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-motor_local.py - El motor de las IAs SOLO DE ESTA PC (DATOS/ia_local/venv: PyTorch + torchvision + ultralytics...).
+motor_local.py - El motor de las IAs que piden torchvision: corre en el Python de las IA (DATOS/ia/motor o, en la PC de la
+persona, DATOS/ia_local/venv), aparte del programa; ia_local.py lo arranca solo si ese Python existe.
 
-(1-dic, la persona: «usa las IAs, no será comercial, el programa va a correr en local solo en esta PC; será solo para
-este, ya no lo pones en el instalador») Lo que necesita torchvision (que no existe para el PyTorch de CineCaptions) o
-lleva licencias de uso no comercial / AGPL: corre aqui, en un Python propio que vive en los datos de ESTA PC y nunca va
-al instalador, a la actualizacion ni al repositorio (ia_local.py lo arranca solo si existe).
+(25-dic) Va en el instalador: todo lo de aqui se puede repartir. Del 1 al 24-dic fue solo de la PC de la persona, por YOLO26 de
+Ultralytics (AGPL), que ya no esta.
 
 Lineas JSON por stdin / stdout (como motor_clip.py). Cada modelo se carga la primera vez que se le pide:
   {"personas": [jpg b64]}    -> {"personas": [[[x0, y0, x1, y1, conf, cabeza 0-1, x e y de la cabeza o None], ...] por imagen]} (0-1)
@@ -61,7 +60,14 @@ def _vigilar_padre(pid):
             os._exit(0)
 
 
+# (25-dic) las que vienen con el instalador, en DATOS/ia/modelos/<nombre> (paquete_ia.py); si no, la caché de Hugging Face de esta PC
+PROPIAS = {"facebook/sam2.1-hiera-tiny": "sam21_tiny", "Qwen/Qwen3-1.7B": "qwen3_17b"}
+
+
 def _hf(repo):
+    propia = os.path.join(os.environ.get("TRAILER_IA_MODELOS") or "", PROPIAS.get(repo) or "-")
+    if os.path.isfile(os.path.join(propia, "model.safetensors")):
+        return propia
     hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
         os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
     snaps = sorted(glob.glob(os.path.join(hub, "models--" + repo.replace("/", "--"), "snapshots", "*")),
@@ -202,7 +208,10 @@ def main():
         pide numpy<2, xformers, open3d… y no se instala."""
         if "da3" not in m:
             base = d["ia"]
-            sys.path.insert(0, os.path.join(base, "libs_da3"))
+            libs = os.path.join(base, "modelos", "da3_mono_large", "libs")
+            sys.path.insert(0, libs if os.path.isdir(libs) else os.path.join(base, "libs_da3"))
+            if not hasattr(torch.jit, "script"):         # torch 2.16 lo quitó y su código lo usa de adorno: sin él, las mismas cuentas
+                torch.jit.script = lambda f=None, *_a, **_k: f if callable(f) else (lambda g: g)
             from depth_anything_3.cfg import create_object
             from safetensors.torch import load_file
             mod = os.path.join(base, "modelos", "da3_mono_large")

@@ -1,0 +1,151 @@
+{
+  "formato": 1,
+  "base": "http://127.0.0.1:9/",
+  "ias": [
+    {
+      "id": "prueba_motor",
+      "nombre": "Motor de prueba",
+      "para": "hace andar a las demás",
+      "carpeta": "prueba_motor",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "python/bin/python3.14",
+          20
+        ],
+        [
+          "python/lib/python3.14/site-packages/una_carpeta_con_un_nombre_largo_0/una_carpeta_con_un_nombre_largo_1/una_carpeta_con_un_nombre_largo_2/una_carpeta_con_un_nombre_largo_3/una_carpeta_con_un_nombre_largo_4/una_carpeta_con_un_nombre_largo_5/una_carpeta_con_un_nombre_largo_6/modulo.py",
+          4000
+        ],
+        [
+          "python/python.exe",
+          2000
+        ]
+      ],
+      "puesto": 6020,
+      "piezas": [
+        {
+          "n": "prueba_motor.1de1.4f67c7.ia",
+          "tam": 6373,
+          "sha256": "4f67c7c50f2047ead42e09fbd9b1f7fed595dd8cc32dc7bf16468fff20018617"
+        }
+      ],
+      "licencia": "-",
+      "de_quien": "-",
+      "origen": "-",
+      "cambio": "-",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "huella": "8e8e940550cb654b183c392a42ab6c7684e04bf75db4037db8f6e3128423b0f5"
+    },
+    {
+      "id": "prueba_grande",
+      "nombre": "IA grande de prueba",
+      "para": "prueba la instalación",
+      "carpeta": "modelos/prueba_grande",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "pesos.bin",
+          13500001,
+          "c6d50614bef553223837c281c2f1bc7eab5238fa92cbce8faf402bc26a5faebd"
+        ],
+        [
+          "config.json",
+          900,
+          "48022cd69d59f6fbbf4a2858f79c61a5b8bbd2d85a9f26f83c6649ab2faf6240"
+        ]
+      ],
+      "puesto": 13500901,
+      "piezas": [
+        {
+          "n": "prueba_grande.1de4.a06f77.ia",
+          "tam": 4000000,
+          "sha256": "a06f7722df477cfc54a21aa275ae08853bc023d74316b2c8b4a79ceb51de67b7"
+        },
+        {
+          "n": "prueba_grande.2de4.26fa19.ia",
+          "tam": 4000000,
+          "sha256": "26fa19dbe09d8d0dee35d4c70728aa9b91c0185276a6fd49e9895e616c0d66ed"
+        },
+        {
+          "n": "prueba_grande.3de4.0f7b91.ia",
+          "tam": 4000000,
+          "sha256": "0f7b915afaa153793b7e54fe32bedbc692fa47a97cac6db0e580d5572618cea2"
+        },
+        {
+          "n": "prueba_grande.4de4.62c53e.ia",
+          "tam": 1500901,
+          "sha256": "62c53e3a0e6382a8a73c41814c64b6758d5ae5d0ac94b780a6b215b98aa9f5cf"
+        }
+      ],
+      "licencia": "-",
+      "de_quien": "-",
+      "origen": "-",
+      "cambio": "-",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "huella": "a5b497ece3d2c6b00db58515e3fbad7e3f3e0512050f59b3f9198678415b3c15"
+    },
+    {
+      "id": "prueba_chica",
+      "nombre": "IA chica de prueba",
+      "para": "prueba la instalación",
+      "carpeta": "modelos/prueba chica/con tílde",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "datos/únicos.bin",
+          300000,
+          "f669f702244105d7df71aa05a7eae03912edf76f51f92444f5d9d3251c42b52c"
+        ],
+        [
+          "vacío.txt",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      ],
+      "puesto": 300000,
+      "piezas": [
+        {
+          "n": "prueba_chica.1de1.f669f7.ia",
+          "tam": 300000,
+          "sha256": "f669f702244105d7df71aa05a7eae03912edf76f51f92444f5d9d3251c42b52c"
+        }
+      ],
+      "licencia": "-",
+      "de_quien": "-",
+      "origen": "-",
+      "cambio": "-",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "huella": "3f407bcc26bb19b1f6b56b18869c26d36e866518084525e8eb29cb425b213c53"
+    }
+  ],
+  "firma": {
+    "alg": "ed25519",
+    "clave": "d02b9e47",
+    "valor": "l9yRBHFQyGN7mrUdufXt63JgJdCjrlwXk+pBXpKCMq4mfg85OtUfzGJAd5pUdCn+5o4IHttfHJLrNGL4lLo3BA=="
+  }
+}
