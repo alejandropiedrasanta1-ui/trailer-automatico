@@ -1310,10 +1310,11 @@ registrar(3065, "Una IA que mira, donde la grande no cabe", False,
 registrar(3066, "Donde la IA grande no cabe, mira la vista ligera", True,
           "(25-dic) en tarjetas de 10 y 11 GB con los archivos de la IA grande en el disco, el programa la esperaba a ella y no miraba "
           "nadie las tomas: ni el techo, ni el piso, ni a quien sale sin cabeza. Apagada, como antes")
-registrar(3071, "Una sola IA de caras para todos (en prueba)", False,
-          "(25-dic, MEDIDO con cuatro eventos y 8.141 caras) ArcFace es solo para uso no comercial. Encendida, a cada quien se le reconoce "
-          "con SFace (Apache 2.0, la que ya va en el instalador), con los ojos, la nariz y la boca afinados; lo ya analizado sigue valiendo: "
-          "no se vuelve a mirar. Apagada, como antes")
+registrar(3071, "Una sola IA de caras para todos", True,
+          "(25-dic, MEDIDO con cuatro eventos y 8.141 caras) a cada quien se le reconoce con SFace (Apache 2.0, la que ya va en el "
+          "instalador) con los ojos, la nariz y la boca afinados: de las 1.179 veces que salen la novia, el novio o la festejada acierta "
+          "1.082 (antes 956) y confunde 12 (antes 27). Lo ya analizado sigue valiendo: no se vuelve a mirar. En la PC que tenga ArcFace "
+          "(1.088 y 2) deja de usarlo, porque solo permite investigación, y no lo borra. Apagada, como antes")
 registrar(2576, "Las voces se escuchan antes de armar", True,
           "Mientras esperas «Empezar» (o al empezar, si no hubo espera), Whisper escucha ya todas las tomas, antes "
           "de hacer el plan. En el armado real del XV del 19-dic eso eran 202 segundos con DaVinci abierto, y "

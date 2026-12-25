@@ -44,8 +44,10 @@ CADA_S = 0.4                      # un cuadro cada tanto del tramo...
 CUADROS_MIN, CUADROS_MAX = 3, 14  # ...entre tantos
 CARA_MIN = 0.03                   # caras desde este alto (las de 3-4,5 % no las cuenta caras.py, pero cortarlas se ve)
 HUELLA_MIN = 0.07                 # alto desde el que se mira QUIEN es (mas chica, SFace no la distingue)
-PARECIDO_PROTA = 0.36             # coseno con la huella media de la festejada desde el que es ella (caras.MISMA = 0,42
-#                                   entre dos huellas; contra una media se parece un poco menos)
+try:                              # parecido con la huella media de la festejada desde el que es ella: va con la huella (caras.UMBRALES)
+    from caras import PROTA as PARECIDO_PROTA
+except Exception:
+    PARECIDO_PROTA = 0.36
 PROTAS_POR_TIPO = {"boda": 2}     # como escenas_ia: en una boda, los dos novios
 SFACE_BASTA = 0.5                 # si SFace la reconocio en al menos esta parte de los cuadros, no se pregunta a la IA
 # (MEDIDO, VERTICAL 15 min del XV: 2,1 s por plano con dos preguntas por plano largo = 8 min para 267 planos) una sola
