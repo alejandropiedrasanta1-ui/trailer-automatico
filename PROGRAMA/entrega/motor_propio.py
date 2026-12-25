@@ -1216,6 +1216,8 @@ def _cadena_audio(c, canales):
     lim = float(c.get("limpia") or 0)
     if lim > 0:
         f.append("highpass=f=100")
+    if c.get("pareja"):                              # el nivelador de diálogo de DaVinci sube la voz: MEDIDO en esas dos, +1,9 y +5,5 dB
+        f.append("volume=3dB")
     if lim >= 70:                                    # en los largos el aislamiento va más fuerte (se colaba el DJ)
         f.append("afftdn=nr=5:nf=-50")
     v = float(c.get("velocidad") or 1.0)

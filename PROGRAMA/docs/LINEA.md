@@ -64,7 +64,7 @@ poner la línea en la cola de render (ya armada y revisada) y otra vez al empeza
   `crece` (cuánto se agranda de principio a fin) · `espacio` [al empezar, al acabar] entre letras (1 = el normal).
 - **`claves_db`**: si están, mandan ellas (ya llevan `db` sumado). Entre dos claves, recta en dB.
 - **`limpia`** 0-100: cuánto se le quita el fondo a esa voz (lo que en Studio es Voice Isolation). **`pareja`**: DaVinci le
-  pone el nivelador de diálogo (el motor propio ya no: lo medido suena más igual sin él). **`canales`**: el mapeo de canales
+  pone el nivelador de diálogo (el motor propio, +3 dB: lo que ese nivelador la subía de media en lo medido). **`canales`**: el mapeo de canales
   del clip tal como lo da DaVinci (JSON en texto), cuando solo uno de los dos trae sonido.
 - **`franjas`** [arriba, abajo] de la LÍNEA entera, en parte del alto (0-1): negro encima de todo.
 - **`efectos[].tipo`** (quien no sepa hacerlo, lo salta): `relleno_lados` (la toma entera y los lados llenos con ella misma,
