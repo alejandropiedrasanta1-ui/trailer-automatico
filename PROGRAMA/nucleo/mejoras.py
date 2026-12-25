@@ -1295,10 +1295,11 @@ registrar(3056, "La voz limpia también sin tarjeta ni DaVinci (en prueba)", Fal
           "el procesador con DPDFNet (Ceva), una IA de 15 MB. Medido: con la música igual de fuerte la voz queda 10 dB por encima "
           "(sin limpiar, 2 por debajo). Nace apagada y sin su modelo dentro: a una voz lejana en una iglesia que retumba le quita "
           "palabras. Con DaVinci Studio no cambia nada")
-registrar(3061, "Las personas enteras, también de espaldas", False,
+registrar(3061, "Las personas enteras, también de espaldas", True,
           "(25-dic) sin la IA grande, el vertical busca a la festejada o a la novia con D-FINE y ViTPose++ (Apache-2.0) en vez de "
-          "YOLO26, que por su licencia no puede ir en el instalador. Medido en 145 cuadros de una boda: ve a 925 de las 936 "
-          "personas que veía YOLO y a 355 más. Apagada o sin los modelos, el vertical se guía por las caras")
+          "YOLO26, que por su licencia no puede ir en el instalador. Medido en 62 planos de una boda, a ciegas: en 42 sale el "
+          "mismo encuadre, en 14 queda mejor (la novia de espaldas en el altar, el novio con su mamá, el papá con ella) y en 6 da "
+          "igual; en ninguno queda peor. Apagada o sin los modelos, el vertical se guía por las caras")
 registrar(3062, "Un juez que cabe en tarjetas de 8 GB", False,
           "(25-dic) d3 (Apache-2.0, 4 GB) puede juzgar los planos donde la IA grande no cabe. APAGADA: falta conectarlo al juez del "
           "plan y verlo en un armado real. Apagada o sin el modelo, como antes")
