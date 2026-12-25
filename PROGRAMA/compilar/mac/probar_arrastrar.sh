@@ -220,16 +220,18 @@ if [ "$MODO" = instalador ]; then
     for i in $(seq 1 15); do [ -d "$MONTAJE" ] || break; sleep 1; done
     [ -d "$MONTAJE" ] && falla "el disco no se expulso solo" || ok "el disco se expulso solo"
     [ -d "$MONTAJE" ] && { hdiutil detach "$MONTAJE" -quiet 2>/dev/null || hdiutil detach "$MONTAJE" -force -quiet 2>/dev/null; }
-    # segunda vez: con la misma version ya instalada, el instalador solo abre el programa (sin ventana)
+    # segunda vez: con la misma version ya instalada no copia nada: mira si falta alguna IA (la ventana, un momento), abre el programa y se cierra
     pkill -f "$BIN" 2>/dev/null; sleep 3
     M2="$(montar "$DMG")"
     INI=$(date +%s)
+    COPIAS=$(grep -c 'copia:' "$DATOS/registro/instalador_mac.log" 2>/dev/null)
     open "$M2/$INSTALADOR"
-    for i in $(seq 1 30); do pgrep -f "$BIN" >/dev/null && break; sleep 1; done
-    sleep 2
+    for i in $(seq 1 60); do pgrep -f "$BIN\$" >/dev/null && break; sleep 1; done          # («$BIN --tarea …» no cuenta: es el instalador preguntandole)
+    pgrep -f "$BIN\$" >/dev/null && ok "segunda vez: abre el programa ya instalado (en $(( $(date +%s) - INI )) s)" || falla "segunda vez: no abrio el programa"
+    for i in $(seq 1 15); do pgrep -f "$INSTALADOR/Contents/MacOS/instalar" >/dev/null || break; sleep 1; done
     foto 4_segunda_vez
-    pgrep -f "$BIN" >/dev/null && ok "segunda vez: abre el programa ya instalado (en $(( $(date +%s) - INI )) s)" || falla "segunda vez: no abrio el programa"
-    pgrep -f "$INSTALADOR/Contents/MacOS/instalar" >/dev/null && falla "segunda vez: el instalador quedo abierto" || ok "segunda vez: sin ventana de instalar"
+    pgrep -f "$INSTALADOR/Contents/MacOS/instalar" >/dev/null && falla "segunda vez: el instalador quedo abierto" || ok "segunda vez: el instalador se cierra solo"
+    [ "$(grep -c 'copia:' "$DATOS/registro/instalador_mac.log" 2>/dev/null)" = "$COPIAS" ] && ok "segunda vez: no copia el programa otra vez" || falla "segunda vez: copio el programa otra vez"
     hdiutil detach "$M2" -quiet 2>/dev/null || hdiutil detach "$M2" -force -quiet 2>/dev/null
 else
 # ---- 2. «arrastrar» a Aplicaciones como la persona: sin sudo
