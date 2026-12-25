@@ -63,7 +63,7 @@ if (($log | Select-Object -Last 1) -match "al_dia") { Ok "el servicio de actuali
 Instalar-Con-Ventana $exe @() "doble_clic" $true
 Guardar-Log-Instalador "doble_clic"
 Mirar-Programa "doble_clic" "$DIR\TrailerAutomatico.exe" $DAT $false
-Ver (-not (Test-Path "C:\TrailerAutomatico")) "doble_clic: se quedó donde estaba, sin carpetas nuevas"
+Ver ((Donde-Quedo) -eq $DIR -and -not (Carpetas-Nuevas)) "doble_clic: se quedó donde estaba, sin carpetas nuevas" "«$(Donde-Quedo)» $(Carpetas-Nuevas)"
 
 # 7. carpeta con espacios y acentos
 $otra = "C:\Programas Ñandú\Tráiler Prueba"
@@ -89,10 +89,14 @@ if ($des) {
     if (-not $quedan) { Ok "desinstalado sin dejar nada" } else { Falla ("al desinstalar quedo: " + ($quedan -join ", ")) }
 } else { Falla "no encuentro el desinstalador en $DIR" }
 
-# 9. (25-dic) un cliente NUEVO: doble clic en una computadora limpia; acepta la carpeta que sugiere y TODO queda dentro de ella
-$casa = "C:\TrailerAutomatico"
+# 9. (25-dic) un cliente NUEVO: doble clic en una computadora limpia; acepta la carpeta que sugiere y TODO queda dentro de ella. La sugiere
+# el instalador: en C: si le sobran 100 GB y, si no, en el disco con más sitio (en GitHub, D:)
+Mirar-Pantallas $exe
 Remove-Item $DAT -Recurse -Force -ErrorAction SilentlyContinue
 Instalar-Con-Ventana $exe @() "nuevo" $true
+$prog = Donde-Quedo
+$casa = if ($prog) { Split-Path $prog } else { "C:\TrailerAutomatico" }
+Ver ($casa -match '^[A-Z]:\\TrailerAutomatico$') "nuevo: quedó en la carpeta que sugirió ($casa)" "«$prog»"
 Guardar-Log-Instalador "nuevo" $casa
 Ver ((Test-Path "$casa\TrailerAutomatico.casa") -and (Version-De "$casa\Programa") -eq $ver) "nuevo: el programa, en $casa\Programa" "versión «$(Version-De "$casa\Programa")»"
 Mirar-Programa "nuevo" "$casa\Programa\TrailerAutomatico.exe" "$casa\Datos" $false

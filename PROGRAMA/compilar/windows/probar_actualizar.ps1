@@ -29,7 +29,7 @@ function Sus-Cosas($nombre) {
 
 function Como-Quedo($nombre) {
     Ver ((Version-De $DIR) -eq $ver) "$nombre`: tiene la $ver, en su sitio de siempre" "versión «$(Version-De $DIR)»"
-    Ver (-not (Test-Path "C:\TrailerAutomatico")) "$nombre`: no se mudó nada"
+    Ver ((Donde-Quedo) -eq $DIR -and -not (Carpetas-Nuevas)) "$nombre`: no se mudó nada" "«$(Donde-Quedo)» $(Carpetas-Nuevas)"
     Sus-Cosas $nombre
     schtasks /Query /TN $TAREA 2>$null | Out-Null
     Ver ($LASTEXITCODE -eq 0) "$nombre`: sigue la tarea de actualizaciones"

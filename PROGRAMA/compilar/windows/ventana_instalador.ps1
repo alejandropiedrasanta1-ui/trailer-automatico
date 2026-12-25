@@ -66,6 +66,45 @@ public static class Ventanas
         }, IntPtr.Zero);
         return l;
     }
+    [StructLayout(LayoutKind.Sequential)] struct Caja { public int X1, Y1, X2, Y2; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Caja c);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, out Caja c, uint d);
+    /// <summary>Dónde están la ventana de ese botón, el botón y el sitio libre de la pantalla (sin la barra de tareas): x1, y1, x2, y2 de cada uno.</summary>
+    public static int[] Sitio(IntPtr boton)
+    {
+        Caja v, b, a;
+        GetWindowRect(GetAncestor(boton, 2), out v); GetWindowRect(boton, out b); SystemParametersInfo(0x30, 0, out a, 0);
+        return new int[] { v.X1, v.Y1, v.X2, v.Y2, b.X1, b.Y1, b.X2, b.Y2, a.X1, a.Y1, a.X2, a.Y2 };
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Punto { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Punto p);
+    /// <summary>El proceso de lo que se ve en el centro de ese botón, con su ventana puesta delante de todo.</summary>
+    public static int QuienEstaEncima(IntPtr boton)
+    {
+        SetWindowPos(GetAncestor(boton, 2), (IntPtr)(-1), 0, 0, 0, 0, 0x53);
+        System.Threading.Thread.Sleep(300);
+        Caja b; GetWindowRect(boton, out b);
+        Punto p; p.X = (b.X1 + b.X2) / 2; p.Y = (b.Y1 + b.Y2) / 2;
+        uint pid; GetWindowThreadProcessId(WindowFromPoint(p), out pid);
+        return (int)pid;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Modo
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Aparato;
+        public ushort Version, Controlador, Tam, Extra; public uint Campos; public int X, Y; public uint Giro, Fija;
+        public short Color, Caras, YRes, Tt, Junta; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Forma;
+        public ushort Ppp; public uint Bits, Ancho, Alto, Marcas, Hz, I1, I2, I3, I4, R1, R2, P1, P2;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int n, ref Modo m);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref Modo m, uint f);
+    /// <summary>Pone la pantalla a ese tamaño; false si no lo tiene.</summary>
+    public static bool Pantalla(int ancho, int alto)
+    {
+        Modo m = new Modo(); m.Tam = (ushort)Marshal.SizeOf(typeof(Modo));
+        for (int i = 0; EnumDisplaySettings(null, i, ref m); i++)
+            if (m.Ancho == ancho && m.Alto == alto) { m.Campos = 0x180000; return ChangeDisplaySettings(ref m, 0) == 0; }
+        return false;
+    }
     /// <summary>Un clic en ese botón. (Windows Forms solo lo cuenta si el botón es lo que se ve en ese punto: su ventana, delante.)</summary>
     public static void Pulsar(IntPtr h)
     {
@@ -89,6 +128,20 @@ function Esperar-Boton($proceso, [string[]]$textos, $seg = 40) {
     return $null
 }
 
+# (25-dic, VISTO en Windows 11 ARM de GitHub) la bienvenida de Windows y, sin ella, el menú Inicio abierto tapaban la ventana. Se cierran, y
+# solo eso: nunca otra cosa (la consola del propio GitHub también tiene ventana).
+$DE_WINDOWS = "StartMenuExperienceHost", "SearchHost", "SearchApp", "ShellExperienceHost", "WWAHost", "CloudExperienceHost", "CloudExperienceHostBroker", "UserOOBEBroker", "TextInputHost"
+function Destapar($proceso, $boton) {
+    foreach ($k in 1..6) {
+        $otro = [Ventanas]::QuienEstaEncima($boton.Item1)
+        if ($otro -eq $proceso.Id) { return }
+        $quien = (Get-Process -Id $otro -ErrorAction SilentlyContinue).ProcessName
+        if ($quien -notin $DE_WINDOWS) { Nota "tapa la ventana «$quien»"; return }
+        Stop-Process -Id $otro -Force -ErrorAction SilentlyContinue
+        Start-Sleep 2
+    }
+}
+
 # Pulsa el botón y mira que haga caso (su texto cambia a «INSTALANDO…»): hasta tres veces.
 function Pulsar-Boton($proceso, $boton) {
     foreach ($k in 1..3) {
@@ -98,6 +151,42 @@ function Pulsar-Boton($proceso, $boton) {
     }
     return $false
 }
+
+# (25-dic, VISTO con la 1.9.145: la ventana salía donde Windows quisiera —26,26 y luego 156,156— y en una pantalla baja INSTALAR quedaba
+# debajo de la barra de tareas, sin poder pulsarse) La ventana, entera dentro del sitio libre y en el centro; si no cabe, al menos su botón.
+function Ver-Sitio($nombre, $boton) {
+    $s = [Ventanas]::Sitio($boton.Item1)
+    $que = "ventana de {0},{1} a {2},{3}; botón de {4},{5} a {6},{7}; sitio libre de {8},{9} a {10},{11}" -f $s
+    $entera = $s[0] -ge $s[8] -and $s[1] -ge $s[9] -and $s[2] -le $s[10] -and $s[3] -le $s[11]
+    $boton_se_ve = $s[4] -ge $s[8] -and $s[5] -ge $s[9] -and $s[6] -le $s[10] -and $s[7] -le $s[11]
+    $cabe = ($s[2] - $s[0]) -le ($s[10] - $s[8]) -and ($s[3] - $s[1]) -le ($s[11] - $s[9])
+    $centrada = [Math]::Abs(($s[0] + $s[2]) - ($s[8] + $s[10])) -le 6 -and [Math]::Abs(($s[1] + $s[3]) - ($s[9] + $s[11])) -le 6
+    Ver $boton_se_ve "$nombre`: su botón se ve entero" $que
+    if ($cabe) { Ver ($entera -and $centrada) "$nombre`: la ventana sale entera y centrada" $que } else { Nota "$nombre`: la ventana no cabe en esta pantalla ($que)" }
+}
+
+# La pregunta del instalador en las pantallas de los clientes, dos veces en cada una (Windows no la pone siempre en el mismo sitio). /vista
+# no instala nada. 1280x720 es también lo que «mide» una laptop de 1080p al 150 %.
+function Mirar-Pantallas($exe) {
+    foreach ($r in @(1280, 720), @(1366, 768), @(1920, 1080), @(1024, 768)) {
+        $n = "pantalla_$($r[0])x$($r[1])"
+        if (-not [Ventanas]::Pantalla($r[0], $r[1])) { Nota "$n`: este equipo no la tiene"; continue }
+        Start-Sleep 3
+        foreach ($k in 1, 2) {
+            $g = Start-Process $exe -ArgumentList "/vista", "/elegir" -PassThru
+            $b = Esperar-Boton $g @("INSTALAR", "ACTUALIZAR", "PASAR TODO AQUÍ") 60
+            if ($b) { Start-Sleep 1; Ver-Sitio "$n ($k)" $b; if ($k -eq 2) { Foto $n } } else { Falla "$n`: no salió la pregunta" }
+            Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep 1
+        }
+    }
+}
+
+# Dónde quedó instalado, según Windows (Configuración > Aplicaciones), o "".
+function Donde-Quedo { ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TrailerAutomatico" -ErrorAction SilentlyContinue).InstallLocation ?? "").TrimEnd("\") }
+
+# Las carpetas «TrailerAutomatico» en la raíz de algún disco (la que el instalador sugiere a un cliente nuevo).
+function Carpetas-Nuevas { @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root "TrailerAutomatico" } | Where-Object { Test-Path $_ }) }
 
 # Abre el instalador con ventana. $contesta: si pregunta dónde, se pulsa su botón (como la persona que acepta lo que sugiere); sin él, que
 # no pregunte (así se abre una actualización). Devuelve $true si se cerró solo.
@@ -110,9 +199,11 @@ function Instalar-Con-Ventana($exe, [string[]]$opciones, $nombre, $contesta, $to
         if (-not $b) { Falla "$nombre`: no salió la pregunta de dónde instalar"; Foto "$nombre`_sin_pregunta" }
         else {
             Start-Sleep 4                                      # (mide lo que ya había y vuelve a pintarse)
+            Destapar $g $b
             Foto "$nombre`_pregunta"
             $b = Esperar-Boton $g @("INSTALAR", "ACTUALIZAR", "PASAR TODO AQUÍ") 20
             Ok ("$nombre`: pregunta dónde instalar y ofrece «{0}»" -f $b.Item2.Trim())
+            Ver-Sitio $nombre $b
             if (-not (Pulsar-Boton $g $b)) { Falla "$nombre`: se pulsó «$($b.Item2.Trim())» y no hizo nada (¿algo tapa la ventana?)" }
         }
     } elseif ($b) { Falla "$nombre`: es una actualización y aun así pregunta dónde («$($b.Item2.Trim())»): el cliente se queda con esa ventana"; Foto "$nombre`_pregunta"; Pulsar-Boton $g $b | Out-Null }
@@ -134,8 +225,13 @@ function Instalar-Con-Ventana($exe, [string[]]$opciones, $nombre, $contesta, $to
 function Guardar-Log-Instalador($nombre, $casa = "") {
     $l = if ($casa) { "$casa\Datos\registro\instalador.log" } else { Join-Path ([IO.Path]::GetTempPath()) "trailer_instalador.log" }
     Copy-Item $l "$SAL\$nombre`_instalador.log" -ErrorAction SilentlyContinue
-    $mal = Get-Content $l -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'NO SE PUDO|ERROR' } | Select-Object -Last 1
+    # solo lo de esta vez: el archivo sigue de una instalación a otra (25-dic, VISTO: un «tardó demasiado» del instalador de la 1.9.132)
+    $lineas = @(Get-Content $l -Encoding utf8 -ErrorAction SilentlyContinue)
+    $desde = 0; for ($i = 0; $i -lt $lineas.Count; $i++) { if ($lineas[$i] -match '=== Instalar ') { $desde = $i } }
+    $suyas = if ($lineas) { $lineas[$desde..($lineas.Count - 1)] } else { @() }
+    $mal = $suyas | Where-Object { $_ -match 'NO SE PUDO|ERROR' } | Select-Object -Last 1
     if ($mal) { Falla "$nombre`: el instalador apuntó: $mal" }
+    Ver ($suyas -match 'Terminado bien') "$nombre`: el instalador terminó bien" ($suyas | Select-Object -Last 1)
 }
 
 # El programa abierto: que siga vivo, su foto y que su registro no tenga errores. Lo cierra al final.
@@ -164,7 +260,7 @@ function Mirar-Programa($nombre, $exePrograma, $datos, $abrir = $true) {
     if ($quedan) { Falla "$nombre`: al cerrarse dejó $($quedan.Count) proceso(s) suyos abiertos"; Foto "$nombre`_quedan"; $quedan | Stop-Process -Force; Start-Sleep 3 }
 }
 
-function Version-De($programa) { (Get-Content "$programa\_internal\version.txt" -Raw -ErrorAction SilentlyContinue ?? "").Trim() }
+function Version-De($programa) { ((Get-Content "$programa\_internal\version.txt" -Raw -ErrorAction SilentlyContinue) ?? "").Trim() }
 
 function Autoprueba($nombre, $exePrograma) {
     $env:TRAILER_SIN_MUSICA = "1"                              # (el instalador público no trae la música)

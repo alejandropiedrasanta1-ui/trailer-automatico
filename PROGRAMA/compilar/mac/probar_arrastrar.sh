@@ -235,9 +235,11 @@ cp "$REG" "$SAL/registro.log" 2>/dev/null
 if grep -qE "Traceback|ERROR " "$REG" 2>/dev/null; then falla "errores en el registro: $(grep -m1 -E 'Traceback|ERROR ' "$REG" | cut -c1-160)"
 else ok "registro sin errores"; fi
 
-# ---- 4. actualizacion sin contrasena
+# ---- 4. actualizacion sin contrasena (con una version vieja, no: ese pedido la actualiza DE VERDAD y, a la vez, esta prueba reemplazaba la
+#      misma app; 25-dic, VISTO en macOS 15: las dos copias se pisaban y el servicio no volvia a intentar en 6 h. Con la vieja, el paso 5)
 pkill -f "$BIN" 2>/dev/null; sleep 4
 mkdir -p "$DATOS/actualizacion/pedidos"
+if [ "${PROBAR_ACTUALIZACION:-0}" != 1 ]; then
 echo '{"dmg": "", "reabrir": false, "pid": 0}' > "$DATOS/actualizacion/pedidos/pedido_prueba.json"
 for i in $(seq 1 45); do [ -z "$(ls -A "$DATOS/actualizacion/pedidos" 2>/dev/null)" ] && break; sleep 2; done
 cp "$DATOS/actualizacion/fondo.log" "$SAL/fondo_usuario.log" 2>/dev/null
@@ -258,6 +260,7 @@ SIN_M=0; [ $COMPLETO = 1 ] || SIN_M=1      # (7-dic) el publico no trae musica: 
 TRAILER_SIN_MUSICA=$SIN_M "$BIN" --tarea verificar "$SAL/autoprueba_reemplazada.txt" >/dev/null 2>&1
 case "$(tail -1 "$SAL/autoprueba_reemplazada.txt" 2>/dev/null)" in OK*) ok "la app reemplazada arranca (autoprueba completa)" ;; *) falla "la app reemplazada no pasa la autoprueba" ;; esac
 [ $COMPLETO = 1 ] && { N2=$(ls /Users/Shared/TrailerAutomatico/audio 2>/dev/null | wc -l | tr -d ' '); [ "$N2" -ge 15 ] && ok "la musica sigue despues de reemplazar ($N2)" || falla "se perdio la musica ($N2)"; }
+fi
 
 # ---- 5. con una version vieja, el servicio la actualiza solo a la publicada
 if [ "${PROBAR_ACTUALIZACION:-0}" = 1 ]; then
@@ -273,6 +276,12 @@ d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 d["nombre_xv"] = "Ana y Jose (cliente)"
 json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$EST"
     echo "no se toca" > "$DATOS/trabajo/de la persona.txt"
+    # su cancion, dentro de la app vieja (asi venia en el instalador completo): al abrirla, el programa la guarda aparte
+    AUD="$(dirname "$(find "$APP" -name version.txt 2>/dev/null | head -1)")/recursos/audio"
+    CAN="/Users/Shared/TrailerAutomatico/audio/cancion del cliente.mp3"
+    mkdir -p "$AUD" && echo "no se borra" > "$AUD/cancion del cliente.mp3"
+    TRAILER_SIN_MUSICA=1 "$BIN" --tarea instalar "$SAL/guarda_cancion.txt" >/dev/null 2>&1
+    [ -f "$CAN" ] && ok "la $V0 guardo aparte la cancion de la persona" || falla "la $V0 no guardo la cancion: $(tail -1 "$SAL/guarda_cancion.txt" 2>/dev/null | cut -c1-120)"
     LINEAS=$(wc -l < "$REG" 2>/dev/null | tr -d ' ')          # el registro sigue: despues se miran solo las lineas nuevas
     launchctl kickstart -k "gui/$(id -u)/$ETQ"
     INI=$(date +%s); V="$V0"
@@ -292,10 +301,30 @@ json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$EST"
     pgrep -f "$BIN" >/dev/null && ok "la $V abre" || falla "la $V no abre"
     if grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && [ -f "$DATOS/trabajo/de la persona.txt" ]; then ok "su evento y sus archivos siguen"
     else falla "se perdio algo de la persona al actualizar"; fi
+    grep -q "no se borra" "$CAN" 2>/dev/null && ok "y su cancion ($CAN)" || falla "se perdio la cancion de la persona"
     tail -n "+$(( ${LINEAS:-0} + 1 ))" "$REG" > "$SAL/registro_actualizada.log" 2>/dev/null
     if grep -qE "Traceback|ERROR " "$SAL/registro_actualizada.log"; then falla "errores en el registro de la $V: $(grep -m1 -E 'Traceback|ERROR ' "$SAL/registro_actualizada.log" | cut -c1-160)"
     elif grep -q "automatico $V " "$SAL/registro_actualizada.log"; then ok "registro de la $V sin errores"
     else falla "la $V no dejo nada en el registro"; fi
+    pkill -f "$BIN" 2>/dev/null; sleep 4
+
+    # ---- 5b. otra vez la vieja y, ahora, con el boton de su ventana: el programa deja un pedido con el .dmg ya bajado y se cierra; el
+    #      servicio lo instala y lo vuelve a abrir
+    "$BIN" --tarea instalar_dmg "$DMG" > "$SAL/volver_a_la_vieja.txt" 2>&1
+    [ "$(VER_TXT "$APP")" = "$V0" ] && ok "de vuelta en la $V0" || falla "no volvi a la $V0: $(tail -1 "$SAL/volver_a_la_vieja.txt" | cut -c1-160)"
+    URL_N="$(curl -sL "$PUBLICADA_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["estable"]["archivos"]["mac_arm64"]["url"])' 2>/dev/null)"
+    curl -fsSL "$URL_N" -o "$DATOS/actualizacion/$(basename "$URL_N")"
+    INI=$(date +%s)
+    python3 -c 'import json, sys; json.dump({"dmg": sys.argv[1], "reabrir": True, "pid": 0}, open(sys.argv[2], "w"))' \
+        "$DATOS/actualizacion/$(basename "$URL_N")" "$DATOS/actualizacion/pedidos/pedido_boton.json"
+    for i in $(seq 1 120); do [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && pgrep -f "$BIN" >/dev/null && break; sleep 2; done
+    T=$(( $(date +%s) - INI ))
+    cp "$DATOS/actualizacion/fondo.log" "$SAL/fondo_boton.log" 2>/dev/null
+    [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && ok "con el boton: actualizada a la $PUBLICADA (en $T s, sin contrasena)" \
+        || falla "con el boton no se actualizo (sigue en $(VER_TXT "$APP")): $(tail -1 "$SAL/fondo_boton.log" 2>/dev/null | cut -c1-140)"
+    sleep 15; foto 4_con_el_boton
+    pgrep -f "$BIN" >/dev/null && ok "con el boton: el programa se volvio a abrir solo" || falla "con el boton: el programa no se volvio a abrir"
+    grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && grep -q "no se borra" "$CAN" 2>/dev/null && ok "con el boton: siguen su evento y su cancion" || falla "con el boton: se perdio algo de la persona"
     pkill -f "$BIN" 2>/dev/null; sleep 4
 fi
 
