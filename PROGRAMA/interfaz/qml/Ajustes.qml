@@ -73,6 +73,9 @@ Item {
     readonly property int fichasY: ancha ? 0 : altoMed + px(26)
     readonly property int anchoF: Math.floor((width - fichasX - 4 * aire) / 5)
     readonly property int altoF: Math.floor((altoTodo - fichasY - 2 * aire) / 3)
+    // (25-dic) tres filas de cinco; con dieciséis o con doce se reparten sin huecos: 5, 5 y 6; 4, 4 y 4
+    function enFila(f) { var n = clavesL.length, b = Math.floor(n / 3); return n >= 13 && n <= 15 ? 5 : Math.max(1, b + (f >= 3 - n % 3 ? 1 : 0)) }
+    function sitioF(j) { var f = 0; while (f < 2 && j >= enFila(f)) { j -= enFila(f); f++ } var c = enFila(f); return [f, j, c === 5 ? anchoF : Math.floor((width - fichasX - (c - 1) * aire) / c)] }
     implicitHeight: altoTodo + px(18)
 
     // ---------------------------------------------------------------- lo que dice cada medidor
@@ -125,7 +128,7 @@ Item {
     function ayuda(m) {
         var t = { "igualar": "Color natural limpio en cada toma", "ruido": "UltraNR en todas las tomas", "nitidez": "UltraSharpen (IA) en el nodo 2",
             "vert": "Los del celular entran al horizontal", "datos": "Momento y calidad en el archivo", "proxies": "En Videos › PROXIES",
-            "cache": "DaVinci fluido al retocar", "rescate": "Motion Deblur en lo clave",
+            "cache": "DaVinci fluido al retocar", "rescate": "Motion Deblur en lo clave", "editor": m.nota || "",
             "flujo": m.si ? "Speed Warp: render +47 % donde inventa" : "Movimiento fluido sin saltos",
             "super": m.si ? "IA solo en las tomas agrandadas" : "Más detalle en lo vertical",
             "4k": m.si ? "3840 × 2160 a 80 Mbps" : "Hoy: 1080p H.265 a 25 Mbps" }[m.clave] || m.nota || ""
@@ -255,8 +258,9 @@ Item {
     Repeater {
         model: raiz.clavesL
         Ficha { objectName: "ficha_" + modelData; dato: raiz.porClave[modelData] || ({}); retraso: raiz.turno(index)
-            x: raiz.fichasX + (index % 5) * (raiz.anchoF + raiz.aire); y: raiz.fichasY + Math.floor(index / 5) * (raiz.altoF + raiz.aire)
-            width: raiz.anchoF; height: raiz.altoF }
+            readonly property var donde: raiz.sitioF(index)
+            x: raiz.fichasX + donde[1] * (width + raiz.aire); y: raiz.fichasY + donde[0] * (raiz.altoF + raiz.aire)
+            width: donde[2]; height: raiz.altoF }
     }
 
     // ------------------------------------------------------------------ un medidor: su aro y su dibujo, el valor y una cosa más
@@ -351,6 +355,7 @@ Item {
         property var dato: ({})
         property int retraso: 0
         readonly property bool encendida: sw.v
+        readonly property bool fija: !!dato.fijo         // (25-dic) solo dice cuál hay (el editor): sin interruptor
         radius: raiz.px(26)
         color: sobreF.hovered ? Qt.rgba(1, 1, 1, 0.075) : f.encendida ? Qt.rgba(22 / 255, 34 / 255, 36 / 255, 0.62) : Qt.rgba(12 / 255, 19 / 255, 21 / 255, 0.5)
         Behavior on color { ColorAnimation { duration: 180 } }
@@ -365,7 +370,7 @@ Item {
         HoverHandler { id: sobreF }
         // toda la ficha cambia el interruptor
         MouseArea { id: zonaF; anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-            onClicked: { sw.v = !sw.v; raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
+            onClicked: { if (!f.fija) sw.v = !sw.v; raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
         AjusteDemo {
             x: raiz.px(14); y: raiz.px(14); width: f.width - 2 * x; height: f.height - y - raiz.px(81)
             clave: f.dato.clave || ""; si: f.encendida; encima: sobreF.hovered; conTeclado: sw.activeFocus; vivo: raiz.activa
@@ -373,7 +378,7 @@ Item {
         Text {
             id: nombreF
             readonly property string base: qsTr(raiz.corto[f.dato.clave] || f.dato.texto || "")
-            x: raiz.px(22); y: f.height - raiz.px(45) - height / 2; width: sw.x - x - raiz.px(8)
+            x: raiz.px(22); y: f.height - raiz.px(45) - height / 2; width: (f.fija ? f.width - raiz.px(16) : sw.x) - x - raiz.px(8)
             text: mideF.advanceWidth <= width ? base : raiz.parte(base); color: f.encendida ? "#F4F5F5" : "#9DAAAE"; lineHeight: 0.94
             Behavior on color { ColorAnimation { duration: 220 } }
             font.family: raiz.familia; font.pixelSize: raiz.px(raiz.ancha ? 30 : 25); font.weight: Font.Medium
@@ -381,6 +386,7 @@ Item {
         }
         Interruptor {
             id: sw
+            visible: !f.fija
             anchors.right: parent.right; anchors.rightMargin: raiz.px(20); y: f.height - raiz.px(45) - height / 2
             escala: raiz.escala * 0.8; si: !!f.dato.si
             Accessible.name: f.dato.texto || ""

@@ -48,6 +48,7 @@ def poner_idioma(cod):
 
 
 EN = {
+    "Cancelado: lo ya armado sigue en DaVinci": "Cancelled: what’s built stays in DaVinci", "en pausa": "on hold",
     # pestañas, barra del Inicio y botones
     "Inicio": "Home", "Horizontal": "Horizontal", "Vertical": "Vertical", "Ajustes": "Settings",
     "Tráilers": "Trailers", "Plantillas": "Templates", "Material": "Footage", "Textos": "Text",
@@ -57,6 +58,22 @@ EN = {
     "Ordenando tus tomas": "Sorting your shots", "Escuchando votos y brindis": "Listening for vows and toasts", "Dejando todo editable": "Making it editable",
     "Sigo donde iba": "Picking up where I was", "Lo ya armado se guarda.": "What's already built is saved.", "Se arma otra vez desde cero.": "It will be built again from scratch.",
     "Más fluido al retocar": "Smoother when retouching", "Míralo": "Check it",
+    "Editar en Premiere": "Edit in Premiere", "Preparando para editar": "Getting it ready to edit", "Preparando para editar…": "Getting it ready to edit…",
+    "Ahora, en DaVinci": "Now, in DaVinci", "Ahora, en Premiere": "Now, in Premiere", "Listo en DaVinci": "Ready in DaVinci", "Ya puedes editarlo": "You can edit it now",
+    "Abre un proyecto": "Open a project", "Cierra y abre DaVinci": "Reopen DaVinci", "Importar": "Import", "Importar línea": "Import timeline", "Pega y abre": "Paste and open",
+    "Doble clic": "Double-click", "No me sale": "It's not there", "Abrir": "Open", "¿Dónde lo editas?": "Where will you edit it?", "Ver los videos": "See the videos",
+    "¿Retocar un video?": "Want to retouch a video?", "Instala DaVinci (gratis) o Premiere.": "Install DaVinci (free) or Premiere.", "Aún no hay qué editar": "Nothing to edit yet",
+    "Sale solo al armar tu primer video.": "It shows up when you build your first video.", "Espera a que termine: después podrás editarlo.": "Wait until it finishes, then you can edit it.",
+    "Espera a que termine: después lo cambias.": "Wait until it finishes, then change it.", "No pude llevarlo a DaVinci": "I couldn't take it to DaVinci", "No pude llevarlo a Premiere": "I couldn't take it to Premiere",
+    "Traer mi evento": "Bring my event", "Seguir en segundo plano": "Keep going in the background",
+    "Mayús": "Shift", "Ese evento todavía no tiene videos armados.": "That event has no built videos yet.",
+    "No encuentro DaVinci ni Premiere en este equipo.": "I can't find DaVinci or Premiere on this computer.", "No encuentro DaVinci en este equipo.": "I can't find DaVinci on this computer.",
+    "DaVinci no contesta. Ábrelo y vuelve a pulsar «Editar».": "DaVinci isn't answering. Open it and click “Edit” again.",
+    "DaVinci no pudo abrir ninguna línea del evento.": "DaVinci couldn't open any of the event's timelines.",
+    "Sin DaVinci": "Without DaVinci", "Sin editor": "No editor", "DaVinci gratis": "Free DaVinci", "Falta 1 toma: conecta su disco.": "1 shot is missing: connect its drive.",
+    "El programa hace el video; DaVinci lo abre para editar.": "The program makes the video; DaVinci opens it for editing.",
+    "El programa hace el video; Premiere lo abre para editar.": "The program makes the video; Premiere opens it for editing.",
+    "El programa hace el video. Con DaVinci (gratis) o Premiere, además lo editas.": "The program makes the video. With DaVinci (free) or Premiere you can also edit it.",
     "Boda": "Wedding", "XV años": "Quinceañera", "Sí": "Yes", "No": "No", "Cerrar": "Close", "Listo": "Done", "Copiar": "Copy", "Borrar": "Delete", "Liberar": "Free up", "Quitarlo": "Remove it", "Traerlo": "Bring it back",
     "Abrir videos terminados": "Open finished videos", "cosa para revisar": "thing to review", "cosas para revisar": "things to review",
     # (25-dic) el estilo «Isla»
@@ -287,6 +304,7 @@ _PATRONES = [
     (r"^(\d+) horas$", "\\1 hours"), (r"^1 hora$", "1 hour"), (r"^(\d+) días$", "\\1 days"), (r"^1 día$", "1 day"), (r"^Automático (\d+)$", "Automatic \\1"), (r"^Se detuvo: (.+)$", "Stopped: \\1"),
     (r"^Ahí no encontré fotos ni videos que sirvan(.*)$", "I found no usable photos or videos there\\1"),
     (r"^DaVinci: (\d+) tomas$", "DaVinci: \\1 shots"), (r"^Versión ([\d.]+)$", "Version \\1"), (r"^Empiezo en (\d+)$", "Starting in \\1"), (r"^Falta un video$", "One video is missing"),
+    (r"^Faltan (\d+) tomas: conecta su disco\.$", "\\1 shots are missing: connect their drive."), (r"^DaVinci gratis ([\d.]+)$", "Free DaVinci \\1"),
     (r"^Falta 1 video$", "One video is missing"), (r"^(\d+) elegidas?$", "\\1 chosen"),
 ]
 _PATRONES = [(re.compile(a), b) for a, b in _PATRONES]
@@ -311,9 +329,14 @@ _SIN_DV = [(re.compile(a), b) for a, b in (
     (r"\bDaVinci(?: Resolve)?(?: Studio)?\b", "el programa"))]
 
 
+# (el DaVinci donde la persona lo edita sí se nombra)
+_CON_DV = re.compile(r"^(?:Editar en|Ahora, en|Listo en|Cierra y abre|Instala|Sin|No pude llevarlo a|No encuentro|El programa hace el video) ?.*DaVinci"
+                     r"|^DaVinci(?: Studio| gratis)?(?: [\d.]+)?$|^DaVinci no (?:contesta|pudo|dejó)")
+
+
 def sin_davinci(texto):
     """Ese texto sin nombrar a DaVinci, si aquí se arma sin él (si no, tal cual)."""
-    if not isinstance(texto, str) or "DaVinci" not in texto or os.environ.get("TRAILER_EDITOR") != "propio":
+    if not isinstance(texto, str) or "DaVinci" not in texto or os.environ.get("TRAILER_EDITOR") != "propio" or _CON_DV.match(texto):
         return texto
     if texto.strip() in SIN_DAVINCI:
         return texto.replace(texto.strip(), SIN_DAVINCI[texto.strip()])

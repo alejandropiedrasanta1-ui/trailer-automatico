@@ -22,6 +22,7 @@ IslaPagina {
                      cuadros: x.cuadros && x.cuadros.length ? x.cuadros : _suyas(da, vs[j].etq), armado: vs[j].ruta === false && /DaVinci/.test(vs[j].texto || "") }) }
         r.forEach(function (v, n) { var m = /(\d+)\s*min/.exec(v.corto); v.va = (v.dron ? 2000 : v.vertical ? 4000 : 1000) - (m ? Number(m[1]) : 0) + n * 0.01 }); r.sort(function (a, b) { return a.va - b.va }); return r.slice(0, 9)
     }
+    readonly property int salieron: { var l = t ? t.versiones || [] : [], n = 0, j; for (j = 0; j < l.length; j++) if (l[j].estado !== "error") n++; return n }      // (a la vista, hasta nueve)
     function _suyas(da, e) {             // mientras se leen los del archivo, unas cuantas de sus tomas (sin la intro)
         var l = (da.fotos || {})[e] || [], r = [], j; for (j = 1; j <= 5; j++) { var u = l[Math.floor(j * l.length / 6)]; if (u) r.push(String(u)) } return r }
     // ---- cómo se reparten: [x, y, ancho, alto, radio] de cada uno, en el orden de `videos`
@@ -109,7 +110,10 @@ IslaPagina {
         parent: f.i ? f.i : f
         enabled: f.activa && !f.mal; visible: opacity > 0.01; opacity: f.mal || !f.activa ? 0 : f.g(5); spacing: 12 * k
         x: ((parent ? parent.width : 0) - width) / 2; y: i ? i.ey(f.pieza[1] + f.pieza[3] + 30) : 0
-        IslaBoton { k: f.k; familia: i.familia; texto: qsTr("Abrir carpeta"); icono: "carpeta"; oscuro: "#FFFFFF"; gris: "#2A2A2E"; tam: 26; height: 66 * k; onClic: if (f.t) f.t.abrirCarpeta() }
+        IslaBoton { k: f.k; familia: i.familia; texto: qsTr("Abrir carpeta") + (f.salieron > f.videos.length && f.videos.length ? "  +" + (f.salieron - f.videos.length) : ""); icono: "carpeta"; oscuro: "#FFFFFF"; gris: "#2A2A2E"; tam: 26; height: 66 * k; onClic: if (f.t) f.t.abrirCarpeta() }
+        // (armado sin DaVinci: a su DaVinci gratis o a su Premiere, listo para editar)
+        Repeater { model: f.t && f.t.editarEn ? f.t.editarEn : []
+            IslaBoton { required property var modelData; k: f.k; familia: i.familia; texto: modelData[1]; icono: "corte"; oscuro: "#FFFFFF"; gris: "#2A2A2E"; tam: 26; height: 66 * k; onClic: f.t.editarClic(modelData[0]) } }
         IslaBoton { k: f.k; familia: i.familia; texto: qsTr("Volver al inicio"); oscuro: "#FFFFFF"; gris: "#2A2A2E"; tam: 26; height: 66 * k; onClic: if (f.t) f.t.volverClic() }
     }
     Text {

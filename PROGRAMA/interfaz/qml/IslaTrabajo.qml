@@ -251,7 +251,7 @@ IslaPagina {
             if (x && x.u && cuadro.id !== "j" + x.id && _desde >= 2) { s = !!x.v || x.n > 0 && x.n <= 4; cuadro = { id: "j" + x.id, u: String(x.u), nota: x.n || 0, mal: s, icono: s ? motivo(x.v) : "" }; _desde = 0 } else _desde++
             u = cuadro.u || ""
         } else if (que === "revela") {           // el cuadro por donde va, sin cambiar a cada momento
-            x = da.render || {}; l = (da.fotos || {})[x.e] || (da.fotos || {})[da.actual] || []; if (_de !== String(x.e) || _desde >= 5 || !toma) { _de = String(x.e); y = _cerca(l, Math.floor((x.p || 0) * l.length)); if (y && y !== toma) u = y; _desde = 0 } else _desde++
+            x = da.render || {}; l = (da.fotos || {})[x.e] || (da.fotos || {})[da.actual] || []; if (_de !== String(x.e) || _desde >= (x.u ? 2 : 5) || !toma) { _de = String(x.e); y = x.u || _cerca(l, Math.floor((x.p || 0) * l.length)); if (y && y !== toma) u = y; _desde = 0 } else _desde++
         } else if (que === "nivel") {
             l = da.master || []; x = l.length ? l[l.length - 1] : null; y = (da.fotos || {})[x && x.e ? x.e : da.actual] || []; if (y.length && _n % 5 === 1) u = _cerca(y, _n * 3 % y.length)
             if (x && (x.b || []).length && onda.cual !== "n" + x.id) { s = _nivel(x.b, x); onda = { cual: "n" + x.id, modo: "nivel", alto: _nivel(x.a && x.a.length ? x.a : x.b, x), luego: s, tope: Math.max.apply(null, s), suena: [] } }

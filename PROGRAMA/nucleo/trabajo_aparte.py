@@ -36,14 +36,15 @@ import rutas
 FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia",
              "plan_ventana", "cerrar_escondido_aparte",   # (8-dic) cerrar el DaVinci escondido sin trabar la ventana
              "plan_adelantado",                           # (8-dic) el plan de cada plantilla antes de «Empezar»
-             "automaticas_preparar")                      # (17-dic, mejora 2346) AUTOMATICO 1-3 al abrir
+             "automaticas_preparar",                      # (17-dic, mejora 2346) AUTOMATICO 1-3 al abrir
+             "preparar_editor", "editar_en")              # (25-dic) el evento, para editarlo en DaVinci o en Premiere
 DE_FONDO = ("analizar_aparte", "plantillas_al_dia", "plan_ventana", "plan_adelantado",   # por debajo de lo normal
-            "automaticas_preparar")
+            "automaticas_preparar", "preparar_editor")
 # (20-dic, VISTO en «Pruebas en varios equipos» de la 1.9.131: «el instalador con ventana no se cerró» en los 3 Windows)
 # lo que el programa hace SOLO al abrir o al tener el material (nadie lo pidió y cortarlo no pierde nada: se rehace la
 # próxima vez) lleva «--preparacion» en su línea: el instalador (Instalador.cs, ArmadoCorriendo) contaba todo «--trabajo»
 # como un armado y se negaba a instalar («Hay un armado corriendo») mientras se preparaban AUTOMATICO 1-3 al abrir
-PREPARACIONES = ("plantillas_al_dia", "plan_ventana", "plan_adelantado", "automaticas_preparar")
+PREPARACIONES = ("plantillas_al_dia", "plan_ventana", "plan_adelantado", "automaticas_preparar", "preparar_editor")
 MARCA_PREPARACION = "--preparacion"
 
 # (20-dic, auditoría del registro) El 19-dic a las 04:20:41, en pleno render de 8 videos: «el proceso del armado se cerró

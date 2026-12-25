@@ -32,7 +32,16 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))         
 sys.path.insert(0, os.path.join(SKILL_DIR, "nucleo"))      # rutas pone en sys.path las demas carpetas
 import rutas  # noqa: E402
 import registro  # noqa: E402
+import editores  # noqa: E402
+editores.poner_modo("--trabajo" in sys.argv)      # (25-dic) con DaVinci Studio, o sin él con el motor propio: ANTES de cargar motor
 import motor  # noqa: E402
+
+
+
+def _dv_abierto():
+    """¿Está abierto el DaVinci con que se arma? Armando sin él (editores.propio), nunca: el de motor es entonces de mentira."""
+    return not editores.propio() and motor.resolve_abierto()
+
 
 TITULO_APP = "Tráiler automático"
 # (1.9.42, la persona: «solo deja boda o XV años») los demas perfiles siguen en perfiles_evento.json, sin mostrarse
@@ -2785,6 +2794,8 @@ def app():
                     t.raiz.abrirVideo.connect(self._abrir_video_terminado)
                     t.raiz.volverClic.connect(self._volver_del_final)
                     t.raiz.abrirCarpeta.connect(self._abrir_videos)
+                    # (25-dic) armado sin DaVinci: «Editar en DaVinci / Premiere» (después del clic: abre un aviso)
+                    t.raiz.editarClic.connect(lambda cual: QTimer.singleShot(0, lambda c=str(cual): self._editar_clic(c)))
                     if getattr(self, "trabajo", None) is not None and _mejora(2318):
                         # (16-dic, mejora 2318) nació con el armado ya en marcha (▶ antes de que la barra QML
                         # existiera): entra a toda la ventana con el avance, los nombres y el evento que ya tenía
@@ -3550,6 +3561,7 @@ def app():
         def _datos_ajustes(self):
             import barra_qml
             ia, oido = self.l_ia.text(), self.l_oido.text()
+            propio = editores.propio()                   # (25-dic) sin DaVinci, lo que solo hace DaVinci no sale
             return {"interruptores": [{"clave": k, "texto": t, "si": ch.isChecked()} for k, t, ch in (
                         ("igualar", "Igualar luz y color", self.ch_igualar),
                         ("ruido", "Quitar ruido", self.ch_ruido),
@@ -3560,7 +3572,8 @@ def app():
                         ("flujo", "Optical Flow", self.ch_flujo),
                         ("super", "Super Scale x2 Enhanced", self.ch_super),
                         ("proxies", "Proxies para editar", self.ch_proxies),
-                        ("cache", "Caché de render para editar", self.ch_cache))] + [
+                        ("cache", "Caché de render para editar", self.ch_cache))
+                        if not (propio and k in editores.SOLO_DAVINCI)] + self._ficha_editor() + [
                         # (2-dic) la API para IAs y programas, con su dirección a la vista si está encendida
                         {"clave": "api", "texto": "API para IAs y programas", "si": self.ch_api.isChecked(),
                          "nota": self._nota_api()},
@@ -3597,6 +3610,17 @@ def app():
                     "buscando": not self.b_buscar.isEnabled(),
                     "estilo_ventana": "isla" if self._isla_puesta() else "clasico",         # (25-dic) la piel de la ventana
                     "licencia": getattr(self, "_lic_resumen", "") or "Licencia"}          # (1.8.4) el boton de vidrio, «ocupado»
+
+        def _ficha_editor(self):
+            """(25-dic) El editor de este equipo, en Ajustes. Con DaVinci Studio es un interruptor: se arma en él o «Sin DaVinci»; con otro
+            (o con ninguno) dice cuál hay: el video lo hace el programa."""
+            lista = getattr(self, "_editores", None)
+            if lista is None:                            # (aún mirando: 2 s después de abrir)
+                return []
+            studio, propio = any(e["id"] == "davinci_studio" for e in lista), editores.propio()
+            e = dict(lista[0], version="") if lista else None
+            return [{"clave": "editor", "texto": "Sin DaVinci" if studio and propio else editores.corto(e), "fijo": not studio,
+                     "si": not propio if studio else bool(lista), "nota": " · ".join(editores.corto(x) for x in lista)}]
 
         # ---- (25-dic, la persona: «me gustó el 3, pero déjalo en ajustes como interfaz de estilo por si me quedo con el que tengo») el
         # estilo de la ventana: el de siempre o «Isla» (isla.py), que va encima y usa todo lo de aquí
@@ -3708,6 +3732,9 @@ def app():
                     i18n.poner_idioma("en" if v["si"] else "es")
                     self._popup("Reopen the program." if v["si"] else "Vuelve a abrir el programa.",
                                 titulo="English" if v["si"] else "Español", icono="idioma")
+                    return
+                if v["clave"] == "editor":               # (25-dic) con DaVinci o sin él
+                    self._cambio_editor(bool(v["si"]))
                     return
                 if v["clave"] == "quieto":               # (8-dic, mejora 100) no es una casilla: va al motor QML
                     import barra_qml
@@ -4007,6 +4034,9 @@ def app():
         def _plantillas(self):
             """Plantillas: cada video terminado tiene su proyecto de DaVinci. Se marca uno y se abre, o se sacan de
             nuevo los marcados (sin volver a armar). Junta «Editar en DaVinci» y «Renderizar lo editado»."""
+            if editores.propio():
+                self._editar_pregunta()
+                return
             if self.trabajo is not None:
                 self._avisar("Espera a que termine: después podrás editar sus plantillas.", "warn")
                 return
@@ -5344,7 +5374,7 @@ def app():
                         d = motor.leer_estado()
                         d["ruido"] = valor
                         motor.guardar_estado(d)
-                    if trabajando or not motor.resolve_abierto():
+                    if trabajando or not _dv_abierto():
                         return None
                     import ruido
                     # (17-dic, auditoría) solo la línea de un EVENTO (nunca una plantilla ni el molde) y con el candado de DaVinci:
@@ -5384,7 +5414,7 @@ def app():
 
                 def en_davinci():
                     import ruido
-                    if not motor.resolve_abierto() or not os.path.isfile(ruido.RUTA_NODO2):
+                    if not _dv_abierto() or not os.path.isfile(ruido.RUTA_NODO2):
                         return None
                     # (17-dic, auditoría) solo la línea de un EVENTO (nunca una plantilla ni el molde) y con el candado de DaVinci:
                     # sin él, pulsar ▶ enseguida dejaba este hilo cambiando nodos mientras el armado cambiaba de proyecto
@@ -5643,7 +5673,7 @@ def app():
                 return
 
             def hacer():
-                if not motor.resolve_abierto():
+                if not _dv_abierto():
                     return None
                 import ruido
                 # (17-dic, auditoría) solo la línea de un EVENTO (nunca una plantilla ni el molde) y con el candado de DaVinci:
@@ -5861,7 +5891,7 @@ def app():
             self._borrando_cache = True
 
             def todo():
-                return limpieza.borrar(registro.info, davinci_abierto=motor.resolve_abierto(), claves=claves)
+                return limpieza.borrar(registro.info, davinci_abierto=_dv_abierto(), claves=claves)
 
             def fin(r, error):
                 self._borrando_cache = False
@@ -5990,7 +6020,8 @@ def app():
             from PySide6.QtWidgets import QMenu
             m = QMenu(self)
             m.addAction("Clasificación del evento", self._clasificacion)
-            m.addAction("Abrir DaVinci Resolve", rutas.abrir_resolve)
+            if not editores.propio():                    # (25-dic) sin DaVinci no hay qué abrir
+                m.addAction("Abrir DaVinci Resolve", rutas.abrir_resolve)
             m.addAction("Videos terminados", self._abrir_terminado)
             # (15-dic, mejora 1126) lo que el menú lee del disco (eventos terminados y la cola) lo deja listo un hilo
             # (_leer_menu_fondo, al abrir el programa y tras cada apertura del menú): con el Escritorio en un disco lento
@@ -6022,8 +6053,9 @@ def app():
                 apg.setChecked(bool(getattr(self, "_apagar_al_final", False)))
                 apg.toggled.connect(self._poner_apagar)
             dv = self.l_ruido_dv.text()
-            m.addAction("Ruido de DaVinci: usar el del clip actual", self._guardar_ruido_dv).setToolTip(dv)
-            if self.b_ruido_quitar.isVisible() or "clip" in dv:
+            if not editores.propio():
+                m.addAction("Ruido de DaVinci: usar el del clip actual", self._guardar_ruido_dv).setToolTip(dv)
+            if not editores.propio() and (self.b_ruido_quitar.isVisible() or "clip" in dv):
                 m.addAction("Ruido de DaVinci: volver al del programa", self._quitar_ruido_dv)
             m.addSeparator()
             m.addAction("Ver lo que va haciendo", lambda: self.b_log.setChecked(not self.b_log.isChecked()))
@@ -6402,7 +6434,7 @@ def app():
                     return limpieza.borrar(registro.info, davinci_abierto=sigue)
                 qt_kit.correr_en_hilo(self, todo, fin)
             self.l_cache.setText("Revisando la caché…")
-            qt_kit.correr_en_hilo(self, lambda: (limpieza.que_hay(), motor.resolve_abierto()), listo)
+            qt_kit.correr_en_hilo(self, lambda: (limpieza.que_hay(), _dv_abierto()), listo)
 
         def _abrir_terminado(self):
             """La carpeta EVENTO TERMINADO del último evento (o donde se crean, si todavía no hay ninguna)."""
@@ -7125,7 +7157,7 @@ def app():
             """(8-dic, la persona: «la opción más rápida») Material analizado y esperando «Empezar»: DaVinci se abre ya,
             ESCONDIDO, en un hilo (motor.abrir_davinci_escondido) y el armado no espera su arranque (20-28 s). Si en
             motor.ESCONDIDO_MIN no se arma, se cierra; también al cerrar el programa (_apagar_todo)."""
-            if self.trabajo is not None or getattr(self, "_escondido_abriendo", False):
+            if self.trabajo is not None or getattr(self, "_escondido_abriendo", False) or editores.propio():
                 return
             self._escondido_abriendo = True
 
@@ -7342,6 +7374,7 @@ def app():
             QTimer.singleShot(2500, self._comprobar_licencia)            # (1.9.19) licencia: al abrir y cada 12 h
             QTimer.singleShot(5000, self._ofrecer_continuar)             # (1.9.40) un armado que quedo a medias
             QTimer.singleShot(200, self._api_al_abrir)                   # (2-dic) la API, si quedó encendida (ya)
+            QTimer.singleShot(1800, self._mirar_editores)                # (25-dic) qué editores hay en este equipo
             QTimer.singleShot(12000, self._aviso_antivirus)             # (30-nov) guia de la excepcion del antivirus
             QTimer.singleShot(15000, self._ia_por_defecto)               # (1-dic) las IA grandes se bajan solas
             self.t_lic = QTimer(self)
@@ -7431,6 +7464,8 @@ def app():
             qt_kit.correr_en_hilo(self, lambda: permisos.dar(faltan), hecho)
 
         def _ver_davinci(self):
+            if editores.propio():                        # (25-dic) se arma sin él
+                return
             if self.trabajo is not None:
                 self.punto.setStyleSheet("color:#F2F4F5; font-size:16px; padding: 0 10px;")
                 return
@@ -7902,6 +7937,8 @@ def app():
                 if self.flujo != "cuenta":
                     self.t_cuenta.stop()
                     return
+                if isla and (isla._haciendo or getattr(self, "popup_abierto", None) is not None):
+                    return                       # (con Isla la sala sigue a la mano: mientras pone el nombre o elige otra carpeta, la cuenta espera)
                 self._quedan -= 1
                 if self._quedan <= 0:
                     self.t_cuenta.stop()
@@ -8014,10 +8051,15 @@ def app():
             except Exception:
                 cola = []
             if cola and not getattr(self, "_cola_medida", None):
+                if getattr(self, "_midiendo_cola", False):       # (otro clic mientras cuenta las carpetas: ya viene)
+                    return
+                self._midiendo_cola = True
+
                 def medir():
                     return [motor.medir_evento_cola(e) for e in cola]
 
                 def listo(r, error):
+                    self._midiendo_cola = False
                     self._cola_medida = r if error is None else [None] * len(cola)
                     try:
                         self._menu_cola()
@@ -8637,7 +8679,12 @@ def app():
                 ver = bool(est.get("timelines") and motor.evento_terminado()) and self.trabajo is None \
                     and not getattr(self, "_en_espera", False)
             # (19-nov) ya no se ven: los dos van dentro de «Plantillas», en la barra del Inicio
-            self.chip_editar.hide()
+            donde = self._editar_donde() if ver else []          # (25-dic) armado sin DaVinci: a su DaVinci gratis o a su Premiere
+            if donde:
+                import i18n
+                self.chip_editar.setText(i18n.traducir(donde[0][1]))
+            # (en el final ya va entre sus botones: ahí arriba empujaba la página)
+            self.chip_editar.setVisible(bool(donde) and not self.panel_trabajo.isVisible())
             self.chip_render.hide()
 
         def _ya_armado(self):
@@ -8653,6 +8700,12 @@ def app():
         def _preguntar_ya_armado(self, evento):
             """▶ vuelve a armar desde cero y reemplaza las lineas: si la persona las retoco a mano, lo perderia.
             Devuelve "editado", "armar" o None (cancelar)."""
+            if editores.propio():                    # (25-dic) lo editado en su DaVinci o su Premiere va aparte: no se pierde
+                r = self._popup("Se arma otra vez desde cero.", ("Ver los videos", "Volver a armar", "Cancelar"), "pregunta",
+                                titulo="«%s» ya está armado" % evento, icono="capas")
+                if r == 0:
+                    qt_kit.correr_en_hilo(self, self._abrir_terminado, lambda _r, _e: None, baja=True)
+                return "armar" if r == 1 else None
             r = self._popup("Volver a armar borra lo que cambiaste a mano en DaVinci.",
                             ("Renderizar lo editado", "Volver a armar", "Cancelar"), "pregunta",
                             titulo="«%s» ya está armado" % evento, icono="capas")
@@ -8660,6 +8713,9 @@ def app():
 
         def _editar_en_davinci(self, video=None, evento=None):
             """video (y su evento, si es de otro evento terminado): ya elegido en el popup de Plantillas."""
+            if editores.propio() or not video and self._editar_donde(evento):      # (o se armó sin DaVinci, antes de tener Studio)
+                self._editar_pregunta(evento)
+                return
             if self.trabajo is not None:
                 self._avisar("Espera a que termine: después podrás retocarlo en DaVinci.", "warn")
                 return
@@ -8680,6 +8736,224 @@ def app():
             self._avisar("Abriendo en DaVinci solo «%s»…" % video)
             qt_kit.correr_en_hilo(self, lambda: motor.abrir_video_editable(registro.info, video, evento),
                                   self._editar_listo)
+
+        # ---- (25-dic, la persona: «debe funcionar con DaVinci Free y Studio y Premiere Pro, y sin ellos también») armado SIN DaVinci: el
+        # evento, listo para editarlo en el DaVinci o el Premiere de este equipo (nucleo/editores.py)
+        def _mirar_editores(self, luego=None):
+            """Qué editores hay aquí (mira el disco y el registro de Windows: en su hilo). Con DaVinci Studio, solo lo dice Ajustes."""
+            def listo(r, error):
+                if error is None:
+                    if r and r != getattr(self, "_editores", None):
+                        registro.info("Editores: %s. Se arma %s." % (", ".join(editores.corto(e) for e in r),
+                                                                     "sin DaVinci" if editores.propio() else "en DaVinci"))
+                    self._editores = r or []
+                    self._chips_editable()
+                    if self._isla_puesta():
+                        self.isla.sincronizar(forzar=True)
+                if luego is not None:
+                    luego()
+            if editores.activo():                        # (editores.LISTO: apagado, no se mira ni se enseña nada)
+                qt_kit.correr_en_hilo(self, editores.instalados, listo, baja=True)
+
+        def _editar_donde(self, evento=None):
+            """[[id, «Editar en DaVinci»]…]: a dónde se puede llevar ese evento (el de ahora). Vacío si se armó en DaVinci Studio (ahí
+            sigue lo de siempre), si no hay editor o no están sus líneas."""
+            hay = [e["id"] for e in getattr(self, "_editores", None) or []]
+            if not hay:
+                return []
+            evento = evento or motor.leer_estado().get("evento")
+            if not evento or not editores.lineas_de(evento):
+                return []
+            if not editores.propio() and motor.videos_editables(evento):      # (rearmado en Studio: manda su proyecto)
+                return []
+            dv = next((i for i in hay if i.startswith("davinci")), "")
+            return ([[dv, "Editar en DaVinci"]] if dv else []) + (
+                [["premiere", "Premiere" if dv else "Editar en Premiere"]] if "premiere" in hay else [])
+
+        def _editar_pregunta(self, evento=None):
+            """«Editar» sin decir dónde: directo si solo hay un editor; si hay dos, se elige."""
+            donde = self._editar_donde(evento)
+            if len(donde) > 1:
+                r = self._popup("", ("DaVinci", "Premiere", "Cancelar"), "pregunta", titulo="¿Dónde lo editas?", icono="corte")
+                if r not in (0, 1):
+                    return
+                self._editar_en(donde[r][0], evento)
+            else:
+                self._editar_en(donde[0][0] if donde else "", evento)
+
+        def _editar_clic(self, cual):
+            """El botón de la pantalla final: un doble clic no abre dos cuadros."""
+            q = getattr(self, "popup_qml", None)
+            if getattr(self, "popup_abierto", None) is None and not (q is not None and q.abierto()):
+                self._editar_en(cual)
+
+        def _editar_en(self, editor="", evento=None):
+            """Lleva el evento a ese editor: prepara los archivos (en el proceso aparte), abre el programa y enseña, en el mismo cuadro,
+            lo poco que le toca a la persona (qml/EditorPasos.qml). Con DaVinci Studio no le toca nada: queda abierto."""
+            if self.trabajo is not None:
+                self._avisar("Espera a que termine: después podrás editarlo.", "warn")
+                return
+            evento = evento or motor.leer_estado().get("evento")
+            donde = self._editar_donde(evento)
+            e = next((x for x in getattr(self, "_editores", None) or [] if x["id"] == (editor or (donde[0][0] if donde else ""))), None)
+            if e is None or not donde:
+                hay = bool(getattr(self, "_editores", None))
+                self._popup("Sale solo al armar tu primer video." if hay else "Instala DaVinci (gratis) o Premiere.",
+                            titulo="Aún no hay qué editar" if hay else "¿Retocar un video?", icono="corte", mas="")
+                self._mirar_editores()                   # (por si lo acaba de instalar)
+                return
+            va = getattr(self, "_llevando", None)
+            if va:                                       # ya va en segundo plano: el mismo cuadro, otra vez
+                if not va["abierto"]:
+                    self._editor_ensena(va["nombre"], va)
+                return
+            nombre = "Premiere" if e["id"] == "premiere" else "DaVinci"
+            self._llevando = va = {"r": None, "error": None, "abierto": False, "nombre": nombre}
+            registro.info("Editar «%s» en %s." % (evento, editores.corto(e)))
+
+            def hacer():
+                import trabajo_aparte
+                if e["id"] == "davinci_studio":          # tarda en abrir: mientras, los archivos
+                    editores.lanzar(e)
+                with self._candado_editor():             # (si aún los prepara al terminar de armar, se espera)
+                    hecho, r = trabajo_aparte.correr_y_esperar("editar_en", {"evento": evento, "editor": e["id"]}, registro.info)
+                    if not hecho:
+                        r = editores.abrir(evento, e["id"], log=registro.info, lanza=False)
+                if e["id"] != "davinci_studio":
+                    editores.lanzar(e)
+                return r
+
+            def listo(r, error):
+                self._llevando = None
+                va.update(r=r, error=error)
+                registro.info("Editar en %s: %s" % (nombre, error if error is not None else "listo. %s" % " · ".join(
+                    dict.fromkeys(a for v in r["videos"] for a in v.get("avisos") or []))))      # (qué cambia: aquí, no en la ventana)
+                if va["abierto"]:                        # el cuadro sigue ahí: pasa a los pasos (o se cierra y lo cuenta)
+                    self._editor_cambia(nombre, va)
+                elif self.trabajo is None and (error is not None or not r.get("listo")):
+                    self._editor_ensena(nombre, va)
+                elif error is None:
+                    self._avisar("Listo en DaVinci" if r.get("listo") else "Ya puedes editarlo", "ok")
+            qt_kit.correr_en_hilo(self, hacer, listo)
+            self._editor_ensena(nombre, va)
+
+        def _candado_editor(self):
+            if getattr(self, "_candado_ed", None) is None:
+                self._candado_ed = _threading.Lock()
+            return self._candado_ed
+
+        def _editor_vista(self, nombre, va, b=False):
+            """Lo que enseña el cuadro ahora mismo: (título, texto, datos, botones). b: el otro camino («No me sale»)."""
+            import i18n
+            tr, r = i18n.traducir, va["r"]
+            fotos = list(getattr(self.isla, "_fotos", None) or [])[:9] if self.isla is not None else []
+            if r is None:
+                return tr("Preparando para editar"), "", {"fase": "prepara", "fotos": fotos}, [tr("Seguir en segundo plano")]
+            if r.get("listo"):
+                return tr("Listo en DaVinci"), "", {"fase": "listo", "fotos": fotos}, [tr("Entendido")]
+            pasos = [dict(p, t=tr(p["t"]), teclas=[tr(x) for x in p.get("teclas") or []]) for p in (r["plan_b"] if b else r["pasos"])]
+            faltan = len({x for v in r["videos"] for x in v.get("faltan") or []})
+            return (tr("Ahora, en %s" % nombre), tr("Faltan %d tomas: conecta su disco." % faltan if faltan > 1 else
+                                                    "Falta 1 toma: conecta su disco.") if faltan else "",
+                    {"fase": "pasos", "pasos": pasos, "menu": r.get("menu") or [], "fotos": fotos},
+                    [tr("Listo")] + ([tr("No me sale")] if r.get("plan_b") and not b else []))
+
+        def _editor_cambia(self, nombre, va):
+            """Ya está: el cuadro abierto pasa de «Preparando» a los pasos, sin cerrarse. Con un fallo se cierra (y lo cuenta quien lo abrió)."""
+            qml = self.popup_qml
+            if va["error"] is not None:
+                qml.raiz.cerrar(0)
+                return
+            titulo, texto, datos, botones = self._editor_vista(nombre, va)
+            self._editor_copia(nombre, va)
+            qml.cambiar(titulo=titulo, texto=texto, botones=botones, esc=0, datos=datos)
+            if va["r"].get("listo"):                     # ya está abierto en DaVinci, delante: este cuadro se va solo
+                QTimer.singleShot(3200, lambda: qml.raiz.cerrar(0) if va["abierto"] else None)
+
+        def _editor_copia(self, nombre, va, b=False):
+            """La ruta, al portapapeles, cuando un paso es pegarla."""
+            if va["r"].get("copiado") and (b or any(p["e"] == "pega" for p in va["r"]["pasos"])):
+                QApplication.clipboard().setText(va["r"]["copiado"])
+
+        def _editor_ensena(self, nombre, va):
+            """El cuadro (qml/Popup.qml, forma «editor»): «Preparando», los pasos y, si no le sale, el otro camino."""
+            qml, b = self._popup_qml_al_momento(), False
+            if qml is None or qml.abierto():             # sin Qt Quick, o con otro aviso delante: en letras, cuando esté
+                if va["r"] is None and va["error"] is None:
+                    self._avisar("Preparando para editar…")
+                    return
+                if va["error"] is None:
+                    titulo, texto, datos, _b = self._editor_vista(nombre, va)
+                    self._editor_copia(nombre, va)
+                    self._popup("\n".join("%d. %s%s" % (i + 1, p["t"], " (%s)" % " + ".join(p["teclas"]) if p.get("teclas") else "")
+                                          for i, p in enumerate(datos.get("pasos") or [])) or texto, titulo=titulo, icono="corte", mas="")
+                    return
+            while va["error"] is None:
+                titulo, texto, datos, botones = self._editor_vista(nombre, va, b)
+                if va["r"] is not None:
+                    self._editor_copia(nombre, va, b)
+                va["abierto"] = True
+                try:
+                    i, _res = qml.preguntar(titulo, texto, botones, "info", 0, 0, "editor", datos)
+                finally:
+                    va["abierto"] = False
+                if i != 1 or b or va["r"] is None:
+                    break
+                b = True
+            if va["error"] is not None:
+                self._popup(str(va["error"]).split("\n")[0], titulo="No pude llevarlo a %s" % nombre, tipo="error")
+
+        def _preparar_editor(self):
+            """Al terminar de armar sin DaVinci, los archivos para editar se hacen solos, de fondo: el botón responde en el acto."""
+            evento = (self.resultado or {}).get("evento")
+            donde = [i for i, _t in self._editar_donde(evento)] if evento else []
+            if not donde:
+                return
+
+            def hacer():
+                import trabajo_aparte
+                with self._candado_editor():
+                    for i in donde:
+                        trabajo_aparte.correr_y_esperar("preparar_editor", {"evento": evento, "editor": i}, registro.info)
+            qt_kit.correr_en_hilo(self, hacer, lambda _r, e: registro.info(
+                "Archivos para editar: %s" % ("listos" if e is None else "no se pudieron hacer (%s)" % e)), baja=True)
+
+        def _editar_al_final(self):
+            """Los botones de editar de la pantalla final (los dos estilos: Trabajo.qml e IslaFinal.qml los leen de aquí)."""
+            if self.trabajo_qml is not None:
+                import i18n
+                self.trabajo_qml.raiz.setProperty("editarEn", [[i, i18n.traducir(t)] for i, t in self._editar_donde(
+                    (self.resultado or {}).get("evento"))])
+
+        def _cambio_editor(self, con_davinci):
+            """Ajustes > el editor: con DaVinci Studio, si se arma en él o con el motor del programa (vale desde ya); sin Studio, qué hay."""
+            lista = getattr(self, "_editores", None) or []
+            if not any(e["id"] == "davinci_studio" for e in lista):
+                self._popup("El programa hace el video; %s lo abre para editar." % ("Premiere" if lista[0]["id"] == "premiere" else "DaVinci")
+                            if lista else "El programa hace el video. Con DaVinci (gratis) o Premiere, además lo editas.",
+                            titulo=editores.corto(lista[0] if lista else None), icono="corte", mas="")
+                self._mirar_editores()
+                return
+            if self.trabajo is not None or self.copia is not None:
+                self._avisar("Espera a que termine: después lo cambias.", "warn")
+                return
+            desde, self._davinci_escondido = getattr(self, "_davinci_escondido", None), None
+
+            def hacer():
+                import davinci_virtual                   # noqa: F401  (cargarlo tarda: aquí, no en la ventana)
+                import trabajo_aparte
+                if desde and not con_davinci:            # el que esperaba escondido ya no hace falta
+                    trabajo_aparte.correr_y_esperar("cerrar_escondido_aparte", {"desde": desde}, registro.info)
+
+            def listo(_r, _error):
+                import barra_qml
+                import i18n
+                registro.info("Se arma %s." % ("sin DaVinci" if editores.elegir("studio" if con_davinci else "propio") == "propio" else "en DaVinci"))
+                i18n.instalar(QApplication.instance())
+                barra_qml.motor_qml().retranslate()      # (lo que nombra a DaVinci, al día)
+                self._chips_editable()
+                self._mirar_editores()
+            qt_kit.correr_en_hilo(self, hacer, listo)
 
         def _elegir_de_videos(self, titulo, texto, videos, marcados, varios, boton, etiquetas=None):
             """(19-nov) Popup con una pastilla por video («1 min», «Vertical 1 min»...). varios=False: uno solo.
@@ -8735,6 +9009,9 @@ def app():
         def _renderizar_editado(self, elegidos=None, evento_elegido=None):
             """Saca de nuevo los videos con las lineas tal como estan en DaVinci (sin volver a armar). elegidos: ya
             marcados en el popup de Plantillas (si no, se pregunta); evento_elegido: si son de otro evento terminado."""
+            if editores.propio():                    # (25-dic) lo editado sale desde su editor
+                self._editar_pregunta(evento_elegido)
+                return
             if self.trabajo is not None:
                 self.b_log.setChecked(True)
                 return
@@ -8854,6 +9131,11 @@ def app():
                     libre, necesita = motor.espacio_para_render(self._versiones() + self._versiones_v())
                 except Exception:
                     libre, necesita = 1e9, 0.0
+                if libre < necesita and editores.propio():      # (25-dic) sin DaVinci, armar sin hacer el video no deja nada que ver
+                    if self._popup("Quedan %.1f GB y hacen falta %.1f." % (libre, necesita), ("Borrar caché", "Cancelar"), "aviso",
+                                   titulo="Disco lleno", icono="disco", aro=libre / necesita) == 0:
+                        self._borrar_cache()
+                    return
                 if libre < necesita:
                     if not self._si("Quedan %.1f GB y hacen falta %.1f." % (libre, necesita), "Armar sin renderizar", "Cancelar",
                                     "aviso", titulo="Disco lleno", icono="disco", aro=libre / necesita):
@@ -8869,6 +9151,10 @@ def app():
             """Pone la ventana a trabajar y lanza el hilo: armar todo (funcion=None) o renderizar lo editado.
             (1.8.0, auditoria) Protegido: si algo falla al preparar la vista, la ventana no se queda en «Trabajando…»
             con las pastillas apagadas."""
+            if self.trabajo is not None:                 # (nunca dos a la vez: el segundo pisaba al primero y los dos mandaban en DaVinci)
+                registro.info("No arranca otro trabajo: ya hay uno en marcha.")
+                self._avisar("Espera a que termine lo que está haciendo.", "warn")
+                return
             try:
                 self._arrancar_vista(op, con_render, texto, funcion)
             except Exception as ex:
@@ -9025,8 +9311,11 @@ def app():
             # (2-dic) en «Renderizar lo editado» el paso de en medio solo abre DaVinci: se llama asi
             if hasattr(self.pasos, "renombrar"):
                 self.pasos.renombrar("armar", "Abrir DaVinci" if funcion is not None else dict(PASOS_VISTA)["armar"])
+                import i18n                            # (25-dic) «Plantilla DaVinci» o «Acabado», según con qué se arma hoy
+                self.pasos.renombrar("master", i18n.traducir(dict(PASOS_VISTA)["master"]))
             if self.trabajo_qml is not None:
                 self.trabajo_qml.raiz.setProperty("editado", funcion is not None)
+                self.trabajo_qml.raiz.setProperty("editarEn", [])
             self._eta_previo = sum(partes.values()) if partes else None
             if self.trabajo_qml is not None:
                 self.trabajo_qml.poner_inicio(self._t_trabajo)
@@ -10426,6 +10715,7 @@ def app():
                 self.sub.setVisible(bool(self.sub.text()))
                 if videos:
                     self.chip_videos.show()
+                    self._chips_editable()               # (25-dic) y, armado sin DaVinci, «Editar en…»
                 if llega and self.barra_qml is not None:
                     self.barra_qml.entrar(120)         # (24-dic) a 0 ANTES de enseñarla: salía un cuadro entera
                 self.dock.show()
@@ -10848,7 +11138,10 @@ def app():
                 self._avisar("Timelines armadas en DaVinci (sin render).")
             for a in (self.resultado.get("avisos") or [])[:3]:        # lo que el formato vertical no pudo armar
                 self._avisar(a, "warn")
-            if not self.resultado.get("editado") and videos and not self._isla_puesta():
+            self._editar_al_final()                  # (25-dic) armado sin DaVinci: «Editar en…», y sus archivos, haciéndose solos
+            if ok:
+                self._preparar_editor()
+            if not self.resultado.get("editado") and videos and not self._isla_puesta() and not editores.propio():
                 # (25-dic) mandaba pulsar «Editar en DaVinci», que ya no se ve: es «Plantillas», en la barra del Inicio (en Isla,
                 # cada video del final lleva su «Editar» a la vista)
                 self._avisar("¿Retocar un video? Pulsa «Plantillas».")

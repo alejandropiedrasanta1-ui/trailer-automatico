@@ -372,6 +372,8 @@ def _procesos(nombres):
 def _davinci_ahora():
     """{"abierto", "proyecto", "ventana", "cuadros_abiertos"} de DaVinci ahora mismo, sin su API."""
     import motor
+    if os.environ.get("TRAILER_EDITOR") == "propio":       # (25-dic) aquí se arma sin él: no se mira ni hace falta
+        return {"abierto": False, "proyecto": "", "ventana": None, "cuadros_abiertos": [], "hace_falta": False}
     vivos = _procesos(("resolve.exe",))
     try:
         abierto = ("resolve.exe" in vivos) if vivos is not None else bool(motor.resolve_abierto())
@@ -432,6 +434,9 @@ def davinci():
     if d.get("cuadros_abiertos"):
         d["ojo"] = "DaVinci tiene un cuadro abierto (%s): con eso no contesta; la persona debe cerrarlo." % \
             ", ".join(d["cuadros_abiertos"])
+    if d.get("hace_falta") is False:
+        d["ojo"] = "este equipo arma con el motor del programa, sin DaVinci: no hay que abrirlo"
+        return d
     d["no_se_sabe"] = "la línea y la página activas en DaVinci: desde aquí no se le pregunta por su API (trabaría " \
                       "el armado); «abrir_en_davinci» deja abierto el video que quieras"
     return d
@@ -881,6 +886,13 @@ def abrir_en_davinci(video):
     def hacer():
         if _ocupado(v):
             return _ocupado(v)
+        if os.environ.get("TRAILER_EDITOR") == "propio":       # (25-dic) armado sin DaVinci: el evento entero, a su editor
+            donde = v._editar_donde(ev)
+            if not donde:
+                return {"ok": False, "motivo": "aquí se arma sin DaVinci y no hay un editor (o un evento armado) para abrirlo"}
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: v._editar_en(donde[0][0], ev))      # (enseña un aviso: no se espera a que lo cierren)
+            return {"ok": True, "mensaje": "%s: los pasos salen en la ventana" % donde[0][1]}
         if editables and video not in editables:
             return {"ok": False, "motivo": "ese video no está entre los editables: %s" % editables}
         v._editar_en_davinci(video=video or None)
@@ -900,6 +912,8 @@ def renderizar_editado(videos=None):
             return _ocupado(v)
         if not ev:
             return {"ok": False, "motivo": "todavía no hay ningún evento armado"}
+        if os.environ.get("TRAILER_EDITOR") == "propio":
+            return {"ok": False, "motivo": "aquí se arma sin DaVinci: lo editado se exporta desde su editor"}
         fuera = [x for x in elegidos if editables and x not in editables]
         if fuera or not elegidos:
             return {"ok": False, "motivo": "videos que se pueden renderizar: %s" % editables}

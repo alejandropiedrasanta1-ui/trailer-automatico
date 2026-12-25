@@ -19,6 +19,7 @@ Item {
     property var _a: []
     property real _vuelta: 15000
     property string _es: ""
+    property bool _harta: false                  // a los 2 min de verla, quieta: no toda la noche
     readonly property int _cuantas: Math.max(_de.length, _a.length)
     function _pos(j) {
         if (!_de.length || !_a.length || j >= _cuantas) return 0
@@ -34,7 +35,7 @@ Item {
         var cada = Math.ceil(m.length / 120), rayas = m.filter(function (x, y) { return y % cada === 0 }), antes = []
         for (j = 0; j < _cuantas; j++) antes.push(_pos(j))
         recompone.stop(); vuelve.stop()
-        _es = es; n = 0; _marcas = m; _vuelta = Math.max(1000, c.length ? s * 1000 : (m.length + 1) * 2600)
+        _es = es; _harta = false; n = 0; _marcas = m; _vuelta = Math.max(1000, c.length ? s * 1000 : (m.length + 1) * 2600)
         _a = rayas; _de = antes.length ? antes : rayas
         if (vivo && !primera) { p = 0; vuelve.start(); recompone.start() } else { p = 1; f = 0; _de = rayas }
     }
@@ -50,14 +51,14 @@ Item {
     property real late: 0
     property real _ultimo: -1
     NumberAnimation { id: pega; target: regla; property: "late"; from: 1; to: 0; duration: 460; easing.type: Easing.OutCubic }
-    onVivoChanged: if (!vivo) { vuelve.stop(); recompone.stop(); p = 1; _de = _a; f = 0; n = 0; pega.stop(); late = 0 }
+    onVivoChanged: if (vivo) _harta = false; else { vuelve.stop(); recompone.stop(); p = 1; _de = _a; f = 0; n = 0; pega.stop(); late = 0 }
     NumberAnimation { id: recompone; target: regla; property: "p"; from: 0; to: 1; duration: 760; easing.type: Easing.OutQuint; onFinished: regla._de = regla._a }
     NumberAnimation { id: vuelve; target: regla; property: "f"; to: 0; duration: 620; easing.type: Easing.OutQuint }
     // por el reloj y no por los cuadros pintados (MEDIDO: con el equipo a tope, una animación de siempre iba un 15 % más lenta que el video)
-    FrameAnimation { id: avanza; running: regla.vivo && !vuelve.running && regla._marcas.length > 0
+    FrameAnimation { id: avanza; running: regla.vivo && !regla._harta && !vuelve.running && regla._marcas.length > 0
         property real salio: 0
         onRunningChanged: salio = Date.now()
-        onTriggered: regla.f = (Math.max(0, Date.now() - salio) % regla._vuelta) / regla._vuelta }
+        onTriggered: { var va = Math.max(0, Date.now() - salio); regla.f = (va % regla._vuelta) / regla._vuelta; if (va > 120000) regla._harta = true } }
 
     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Math.max(1, 2 * regla.k); radius: height / 2; color: "white"; opacity: 0.24 }
     Repeater { model: regla._cuantas

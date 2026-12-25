@@ -3,7 +3,7 @@
 de verdad): la cola de eventos, soltar de todo, cancelar, fallar, continuar, el final, un evento ya armado, minimizar y cambiar de estilo a
 mitad, los avisos que piden algo, el teclado y lo que dice el lector de pantalla. Cada cosa se comprueba («BIEN» / «MAL») y deja su foto uso_*.png.
   python PROGRAMA/herramientas/capturas_web/capturar.py isla_uso
-  CAP_PARTES=cola,final     solo esas (cola soltar cancelar final armado ventana avisos teclado lector)
+  CAP_PARTES=cola,final     solo esas (cola soltar cancelar final armado ventana avisos teclado lector apagado editores)
   TRAILER_ESTILO=clasico    lo mismo en la ventana de siempre, para comparar (las fotos; lo que solo es de Isla no se mira)
   TRAILER_IDIOMA=en         en inglés: además, que no quede nada en español        CAP_QML=<carpeta>  otros .qml de Isla (para probar un cambio)"""
 import json
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication
 
 ISLA = os.environ.get("TRAILER_ESTILO") != "clasico"
 INGLES = os.environ.get("TRAILER_IDIOMA") == "en"
-PARTES = ("cola", "soltar", "cancelar", "final", "armado", "ventana", "avisos", "teclado", "lector")
+PARTES = ("cola", "soltar", "cancelar", "final", "armado", "ventana", "avisos", "teclado", "lector", "apagado", "editores")
 
 
 def preparar(zona):
@@ -555,6 +555,240 @@ class Guion:
         si = yield from self.popup(2, "armado_otra_vez")
         self.di("armar otra vez pregunta antes", si)
         motor.abrir_video_editable, w._arrancar = w_editar, w_render
+
+    # ---- (25-dic, la persona: «debe funcionar con DaVinci Free y Studio y Premiere Pro, y sin ellos también»)
+    GRATIS = {"id": "davinci", "nombre": "DaVinci Resolve", "version": "21.2.0", "ruta": "no", "seguro": True}
+    PREMIERE = {"id": "premiere", "nombre": "Adobe Premiere", "version": "26.5.0", "ruta": "no", "seguro": True}
+    STUDIO = {"id": "davinci_studio", "nombre": "DaVinci Resolve Studio", "version": "21.2.2", "ruta": "no", "seguro": True}
+
+    def linea(self, evento):
+        """La línea neutra que deja el armado sin DaVinci (una de una toma: aquí se mira la ventana)."""
+        import rutas
+        c = os.path.join(rutas.DATOS, "lineas", rutas.limpiar_nombre(evento))
+        os.makedirs(c, exist_ok=True)
+        toma = os.path.join(self.boda, "C0001.MP4")
+        with open(os.path.join(c, "1min.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "nombre": evento + " - 1min", "fps": 25, "ancho": 1920, "alto": 1080, "dura": 100, "inicio": 0, "clips": [
+                {"tipo": "video", "ruta": toma, "pista": 1, "desde": 0, "hasta": 100, "entrada_s": 0.5}], "transiciones": [], "textos": [], "sonidos": []}, f)
+
+    def p_apagado(self):
+        """Con editores.LISTO apagado, el programa es el de siempre, tenga el cliente lo que tenga (hasta con líneas de un evento)."""
+        import editores
+        w, ev = self.w, "BODA 2026-12-21"
+        antes = editores.LISTO, editores.instalados, os.environ.get("TRAILER_EDITOR"), os.environ.pop("TRAILER_SIN_DAVINCI", None), editores._davinci
+        editores.LISTO, editores.instalados, editores._davinci = False, lambda: [dict(self.GRATIS), dict(self.PREMIERE)], lambda con_version=True: None
+        os.environ["TRAILER_EDITOR"] = ""
+        self.di("apagado y sin ningún DaVinci: como siempre", editores.modo() == "studio" and editores.poner_modo() == "studio")
+        self.di("y lo que dejó puesto otro programa abierto antes no manda", os.environ.get("TRAILER_EDITOR_SOLO") == "1")
+        os.environ["TRAILER_EDITOR"] = "propio"
+        self.di("tampoco para encenderlo", editores.poner_modo() == "studio" and editores.poner_modo(hijo=True) == "studio")
+        os.environ["TRAILER_EDITOR"] = "propio"
+        os.environ.pop("TRAILER_EDITOR_SOLO", None)
+        self.di("solo TRAILER_EDITOR=propio, puesto a mano, lo enciende", editores.modo() == "propio" and editores.poner_modo() == "propio")
+        os.environ["TRAILER_EDITOR"] = "studio"
+        self.linea(ev)
+        w._editores = None
+        w._mirar_editores()
+        yield 700
+        yield from self.sobre([self.boda])
+        yield from self.en_sala()
+        yield from self.empieza()
+        yield from self.avanza(3)
+        self.di("el último paso se llama como siempre", "Plantilla DaVinci" in [n for _c, n in w.pasos.pasos] or INGLES)
+        self.termina(ev)
+        yield 3600
+        self.foto("editor_apagado_final")
+        t = w.trabajo_qml.raiz.property("editarEn")
+        self.di("en el final, ningún botón nuevo", not (t.toVariant() if hasattr(t, "toVariant") else t))
+        w.trabajo_qml.raiz.volverClic.emit()
+        yield 1500
+        if ISLA:
+            self.di("en el Inicio, los de siempre: %s" % [h[0] for h in self.e()["hecho"]], [h[0] for h in self.e()["hecho"]] == ["videos", "editar", "renderizar"])
+        self.di("ni el botón del estilo de siempre", w.chip_editar.isHidden())
+        w._ir("Ajustes")
+        yield 1300
+        self.foto("editor_apagado_ajustes")
+        d = w._datos_ajustes()
+        claves = [x["clave"] for x in d["interruptores"] + d["rendimiento"]]
+        self.di("en Ajustes, los %d de siempre" % len(claves), "editor" not in claves and set(editores.SOLO_DAVINCI) <= set(claves) and len(claves) == (15 if os.name == "nt" else 14))
+        w._ir("Inicio")
+        editores.LISTO, editores.instalados, _e, sin, editores._davinci = antes
+        os.environ["TRAILER_EDITOR"] = antes[2] or "studio"
+        if sin is not None:
+            os.environ["TRAILER_SIN_DAVINCI"] = sin
+
+    def renderiza(self):
+        """El motor propio, haciendo un video (sus líneas del registro, y ahora.json y ahora.jpg de mentira): la página lo sigue."""
+        import rutas
+        w, c = self.w, os.path.join(rutas.DATOS, "editor_propio")
+        os.makedirs(c, exist_ok=True)
+        fotos = sorted(f for f in os.listdir(self.boda) if f.lower().endswith(".jpg"))
+        etq = list(w.versiones.filas)[0]
+        w._linea("== Renderizando ==")
+        vistos, partes = [], []
+        for n in range(6):
+            shutil.copy2(os.path.join(self.boda, fotos[-1 - n]), os.path.join(c, "ahora.jpg"))
+            os.utime(os.path.join(c, "ahora.jpg"))
+            with open(os.path.join(c, "ahora.json"), "w", encoding="utf-8") as f:
+                json.dump({"v": 1, "linea": "BODA 2026-12-19 - " + etq, "paso": "tomas", "pct": 11.0 + 13 * n, "hora": time.time()}, f)
+            w._linea("  %d s  %s Rendering %d%% | 15min Ready for background render 0%%" % (4 * n, etq, 10 + 13 * n))
+            yield 2300
+            d = next(d for k, d in w._esc_datos if k == "datos_armado").render
+            vistos.append(str(d.get("u") or ""))
+            partes.append(round(d.get("p") or 0, 2))
+            if n == 2:
+                yield 1500
+                self.foto("editor_sin_render")
+        self.di("el render enseña el cuadro que se está haciendo", len(set(vistos)) >= 5 and all("ahora.jpg?" in x for x in vistos[1:]))
+        self.di("y su avance de verdad: %s" % partes, partes == sorted(partes) and partes[-1] == 0.76)
+        if ISLA:
+            tr = [x for x in self.textos()]
+            print("      se lee:", tr[:8], flush=True)
+
+    def p_editores(self):
+        """Armado SIN DaVinci: sin ningún editor, con el gratis, con Premiere y con los dos; qué botones salen, los pasos, y Ajustes."""
+        import editores
+        import trabajo_aparte
+        w, motor, ev = self.w, self.motor, "BODA 2026-12-20"      # (otro que el de p_armado, que deja sus .drp: ese es de Studio)
+        abiertos, pedidos, espera = [], [], {"s": 1.6}
+        listo, editores.LISTO = editores.LISTO, True
+        reales = editores.instalados, editores.lanzar, trabajo_aparte.correr_y_esperar, editores._carpeta_guiones, editores._corre
+        guiones = os.path.join(self.salida, "guiones")
+        editores.lanzar = lambda e: abiertos.append(e["id"])
+        editores._carpeta_guiones = lambda: guiones       # (nunca en el DaVinci de esta computadora)
+        editores._corre = lambda n: False
+
+        def aparte(nombre, op, log, avance=None, seguir=None):
+            pedidos.append((nombre, op["editor"]))
+            if nombre == "editar_en":
+                time.sleep(espera["s"])
+                if espera.get("falla"):
+                    raise RuntimeError("Ese evento todavía no tiene videos armados.")
+                hechos = editores.preparar
+                editores.preparar = lambda *a, **k: {"videos": [{"davinci": "D:\\x\\1min.otio", "premiere": "D:\\x\\1min.xml", "linea": linea,
+                                                                "faltan": espera.get("faltan") or [], "avisos": ["Los textos van dibujados."]}], "carpeta": self.salida, "juntos": ""}
+                try:
+                    return True, editores.abrir(op["evento"], op["editor"], lanza=False)
+                finally:
+                    editores.preparar = hechos
+            return True, {}
+        trabajo_aparte.correr_y_esperar = aparte
+        self.linea(ev)
+        linea = editores.lineas_de(ev)[0][1]
+        editores.elegir("propio")
+        self.di("sin DaVinci, el motor propio", editores.propio() and motor._dvr().__name__ == "davinci_virtual")
+        for caso, lista, dice in (("sin", [], []), ("gratis", [self.GRATIS], ["Editar en DaVinci"]), ("premiere", [self.PREMIERE], ["Editar en Premiere"]),
+                                  ("dos", [self.GRATIS, self.PREMIERE], ["Editar en DaVinci", "Premiere"])):
+            editores.instalados = lambda l=lista: [dict(e) for e in l]
+            w._mirar_editores()
+            yield 500
+            yield from self.sobre([self.boda])
+            yield from self.en_sala()
+            yield from self.empieza()
+            self.di("%s: arma sin pedir nada" % caso, w.trabajo is not None)
+            yield from self.avanza(3)
+            if caso == "sin":
+                self.di("los pasos, sin nombrar a DaVinci", not any("DaVinci" in n for _c, n in w.pasos.pasos))
+                yield from self.renderiza()
+            pedidos.clear()
+            self.termina(ev)
+            yield 4200
+            self.foto("editor_%s_final" % caso)
+            t = w.trabajo_qml.raiz
+            hay = [list(x) for x in t.property("editarEn").toVariant()] if hasattr(t.property("editarEn"), "toVariant") else [list(x) for x in t.property("editarEn") or []]
+            self.di("%s, al terminar: %s" % (caso, [x[1] for x in hay]), [x[1] for x in hay] == [__import__("i18n").traducir(x) for x in dice])
+            self.di("%s: sus archivos se hacen solos" % caso, [p for p in pedidos if p[0] == "preparar_editor"] == [("preparar_editor", e["id"]) for e in lista])
+            if ISLA and caso == "sin":
+                self.di("sin editor, no se nombra a DaVinci", not any("DaVinci" in x for x in self.textos()))
+            if lista:
+                abiertos.clear()
+                espera.update(faltan=["D:\\a.mp4", "D:\\b.mp4"] if caso == "premiere" else [])
+                t.editarClic.emit(hay[0][0])
+                si = yield from self.popup(None, "editor_%s_prepara" % caso, asienta=900)
+                self.di("%s: dice que lo prepara" % caso, si and w.popup_qml.raiz.property("titulo") == __import__("i18n").traducir("Preparando para editar"))
+                yield 1500
+                self.foto("editor_%s_pasos" % caso)
+                self.di("%s: en el mismo cuadro, los pasos" % caso, self.aviso() is not None and w.popup_qml.raiz.property("titulo") ==
+                        __import__("i18n").traducir("Ahora, en %s" % ("Premiere" if caso == "premiere" else "DaVinci")))
+                self.di("%s: abre el programa" % caso, abiertos == [lista[0]["id"]])
+                copia = QApplication.clipboard().text()
+                self.di("%s: la ruta va copiada solo si hay que pegarla" % caso, (copia == "D:\\x\\1min.xml") if caso == "premiere" else copia != "D:\\x\\1min.otio")
+                if caso == "gratis":                     # con el teclado: Tab, el aro pasa a «No me sale», Intro
+                    for tecla in (Qt.Key_Tab, Qt.Key_Return):
+                        for tipo in (QEvent.KeyPress, QEvent.KeyRelease):
+                            QApplication.sendEvent(w.popup_qml.widget, QKeyEvent(tipo, tecla, Qt.NoModifier))
+                        yield 250
+                    yield 1700
+                    self.foto("editor_gratis_no_me_sale")
+                    self.di("«No me sale»: las teclas, con la ruta copiada", self.aviso() is not None and QApplication.clipboard().text() == "D:\\x\\1min.otio")
+                self.aviso().botones[0].click()
+                yield 700
+                self.di("%s: y se cierra" % caso, self.aviso() is None)
+                QApplication.clipboard().clear()
+            if caso == "dos":                            # en segundo plano: al acabar, los pasos salen solos; y un fallo se cuenta
+                n = len([p for p in pedidos if p[0] == "editar_en"])
+                espera["s"] = 3.4
+                t.editarClic.emit("premiere")            # (doble clic)
+                t.editarClic.emit("premiere")
+                yield from self.popup(0, asienta=300)
+                self.di("en segundo plano, el cuadro se va, y uno solo", self.aviso() is None)
+                t.editarClic.emit("premiere")            # (cerrado y pulsado otra vez: el mismo cuadro, sin empezar de nuevo)
+                si = yield from self.popup(0, asienta=300, espera=1200)
+                self.di("pulsado otra vez, vuelve el mismo cuadro", si and len([p for p in pedidos if p[0] == "editar_en"]) == n + 1)
+                yield from self.popup(0, espera=4000)
+                self.di("y los pasos salen solos al acabar", abiertos[-1] == "premiere" and self.aviso() is None)
+                espera["s"] = 0.6
+                t.editarClic.emit("premiere")
+                si = yield from self.popup(0, asienta=1800, espera=2500)
+                self.di("y después, «Editar» sigue sirviendo", si and len([p for p in pedidos if p[0] == "editar_en"]) == n + 2)
+                espera["s"] = 1.6
+                espera["falla"] = True
+                t.editarClic.emit("davinci")
+                yield 2600
+                self.foto("editor_falla")
+                self.di("un fallo se cuenta y no se queda preparando", self.aviso() is not None and "todavía no tiene" in str(w.popup_qml.raiz.property("texto")) or INGLES)
+                self.aviso().botones[0].click()
+                espera["falla"] = False
+                yield 600
+            t.volverClic.emit()
+            yield 1700
+            self.foto("editor_%s_inicio" % caso)
+            if ISLA:
+                self.di("%s, en el Inicio: %s" % (caso, [h[1] for h in self.e()["hecho"]]), [h[0] for h in self.e()["hecho"]] == ["videos"] + ["editar_en:" + e["id"] for e in lista])
+            else:
+                self.di("%s, en el Inicio: su botón" % caso, w.chip_editar.isHidden() == (not lista))
+            w._ir("Ajustes")
+            yield 1500
+            self.foto("editor_%s_ajustes" % caso)
+            fichas = {x["clave"]: x for x in w._datos_ajustes()["interruptores"]}
+            self.di("%s, en Ajustes: «%s»" % (caso, fichas.get("editor", {}).get("texto")), fichas["editor"]["texto"] == {"sin": "Sin editor", "premiere": "Premiere"}.get(caso, "DaVinci gratis")
+                    and fichas["editor"]["fijo"] and not set(fichas) & set(editores.SOLO_DAVINCI))
+            w._ir("Inicio")
+            yield from self.limpio()
+            self.linea(ev)
+        # ---- con DaVinci Studio: todo como siempre, y en Ajustes se puede armar sin él
+        hay_studio, editores.hay_studio, editores.instalados = editores.hay_studio, lambda: True, lambda: [dict(self.STUDIO), dict(self.PREMIERE)]
+        editores.elegir("studio")
+        w._mirar_editores()
+        yield 600
+        w._ir("Ajustes")
+        yield 1500
+        self.foto("editor_studio_ajustes")
+        ficha = lambda: next(x for x in w._datos_ajustes()["interruptores"] if x["clave"] == "editor")      # noqa: E731
+        self.di("con Studio: «%s», encendido" % ficha()["texto"], ficha()["texto"] == "DaVinci Studio" and ficha()["si"] and not ficha()["fijo"])
+        self.di("con Studio están los de siempre", {"nitidez", "cache", "super", "rescate"} <= {x["clave"] for x in w._datos_ajustes()["interruptores"]})
+        self.di("con Studio, un evento armado en DaVinci: nada nuevo", w._editar_donde("BODA DE STUDIO") == [])
+        self.di("y uno armado antes sin DaVinci, a su Studio", [x[0] for x in w._editar_donde(ev)] == ["davinci_studio", "premiere"])
+        w._acciones_ajustes()["interruptor"]({"clave": "editor", "si": False})
+        yield 1800
+        self.foto("editor_studio_sin")
+        self.di("apagado: «%s», y se arma sin él" % ficha()["texto"], ficha()["texto"] == "Sin DaVinci" and editores.propio())
+        w._acciones_ajustes()["interruptor"]({"clave": "editor", "si": True})
+        yield 1500
+        self.di("encendido otra vez: DaVinci", ficha()["texto"] == "DaVinci Studio" and not editores.propio() and getattr(motor._dvr, "__name__", "") == "_dvr")
+        w._ir("Inicio")
+        editores.hay_studio, editores.LISTO = hay_studio, listo
+        editores.instalados, editores.lanzar, trabajo_aparte.correr_y_esperar, editores._carpeta_guiones, editores._corre = reales
 
     def p_ventana(self):
         """Minimizar y volver, maximizar y cambiar de estilo, a mitad del trabajo."""

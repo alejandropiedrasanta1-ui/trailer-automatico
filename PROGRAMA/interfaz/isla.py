@@ -279,10 +279,12 @@ class Isla(QObject):
         self._ultimo = {}                        # propiedad -> lo último que se le puso
         self._fotos, self._fotos_de, self._pidiendo = [], None, None
         self._salidas_t, self._salidas = 0.0, ([], 0)
+        self._nueve = set()                      # con más de nueve plantillas, las que están a la vista
         self._hecho_t, self._hecho, self._cola = 0.0, [], []
         self._boton_aviso = None
         self._aviso_de = ("info", None, False)   # (cómo era, su botón, si se queda) el que está a la vista
         self._en_final = False
+        self._haciendo = []                      # las acciones que aún no terminan (un aviso, la ventana de elegir carpeta)
         self.teclado = Teclado(self)
         self.t = QTimer(self, interval=SONDEO_MS)
         self.t.timeout.connect(self.sincronizar)
@@ -434,7 +436,9 @@ class Isla(QObject):
             registro.info("Isla: no se leyó lo que sale: %s" % ex)
             return self._salidas
         if len(filas) > 9:                       # (muchas plantillas propias: a la vista, las elegidas y las más cortas)
-            filas = sorted(sorted(filas, key=lambda f: not f["si"])[:9], key=lambda f: f["s"])
+            # (y las que ya se veían: al apagar una larga desaparecía bajo el ratón, y ahí ya no se podía volver a poner)
+            filas = sorted(sorted(filas, key=lambda f: (not f["si"], f["clave"] not in self._nueve))[:9], key=lambda f: f["s"])
+            self._nueve = {f["clave"] for f in filas}
         self._salidas = ([{k: f[k] for k in ("clave", "txt", "si")} for f in filas], vert)
         return self._salidas
 
@@ -451,6 +455,11 @@ class Isla(QObject):
             hay = bool(est.get("timelines") and motor.evento_terminado())
         except Exception as ex:
             registro.info("Isla: no se leyó lo ya hecho: %s" % ex)
+            return self._hecho
+        import editores
+        if editores.propio():                    # armado sin DaVinci: verlo y llevarlo a su DaVinci gratis o a su Premiere
+            self._hecho = ([["videos", self._tr("Videos"), "play"]] if hay or not v.chip_videos.isHidden() else []) + (
+                [["editar_en:" + d, self._tr(t), "corte"] for d, t in v._editar_donde()] if hay else [])
             return self._hecho
         self._hecho = [[a, self._tr(t), i] for a, t, i, si in (("videos", "Videos", "play", hay or not v.chip_videos.isHidden()),
                                                                ("editar", "Editar", "corte", hay), ("renderizar", "Renderizar", "video", hay)) if si]
@@ -492,7 +501,7 @@ class Isla(QObject):
                 "cola": list(self._cola), "faltan": faltan, "analiza": self._analisis() if carpetas else -1.0,
                 "carpetas": [{"nombre": os.path.basename(c.rstrip("\\/")) or c, "ruta": c} for c in carpetas],
                 "nombre": (v.e_nombre.text().strip() if hasattr(v, "e_nombre") else str(v.est.get("nombre_xv") or "")),
-                "foto": suma["foto"], "video": suma["video"], "dron": suma["dron"], "contando": bool(carpetas and v.sala.contando()),
+                "foto": suma["foto"], "video": suma["video"], "dron": suma["dron"], "contando": bool(carpetas and (v.sala.contando() or getattr(v, "_contando_play", False))),
                 "salidas": salidas, "verticales": verticales, "prepara": not salidas and bool(getattr(v, "_pl_prepara", "")), "hecho": hecho, "errores": bool(v.b_registro.marcado()),
                 "fotos": self._fotos if (carpetas or en_trabajo) else [], "logo": self._logo()}
 
@@ -612,7 +621,11 @@ class Isla(QObject):
         QTimer.singleShot(0, lambda: self._haz(accion, valor))      # después del clic: lo que abre un aviso no corre dentro de QML
 
     def _haz(self, accion, valor):
-        v = self.v
+        v, q = self.v, getattr(self.v, "popup_qml", None)
+        # (doble clic: lo del primero sigue abierto; sin esto salían dos avisos iguales y contestar los dos lanzaba dos trabajos)
+        if accion in self._haciendo or getattr(v, "popup_abierto", None) is not None or q is not None and q.abierto():
+            return
+        self._haciendo.append(accion)
         try:
             if accion == "a:buscar" and getattr(v, "actualizacion", None) and not v.b_actualizar.isHidden():
                 v._instalar_ahora()                  # («1.9.150 ↓»: ya está bajada; con el aviso quitado, aquí se instala)
@@ -620,6 +633,8 @@ class Isla(QObject):
                 f = {"h": v._acciones_trailers, "v": v._acciones_plantillas, "a": v._acciones_ajustes}[accion[0]]().get(accion[2:])
                 if f is not None:
                     f(valor)
+            elif accion.startswith("editar_en:"):
+                v._editar_en(accion.split(":", 1)[1])
             elif accion == "salida":
                 clave, nombre = str(valor)[:2], str(valor)[2:]
                 if clave == "d:":
@@ -649,6 +664,7 @@ class Isla(QObject):
             registro.info("Isla: «%s» falló: %s: %s" % (accion, type(ex).__name__, ex))
             raise
         finally:
+            self._haciendo.remove(accion)
             if self.puesta():
                 self._salidas_t = self._hecho_t = 0.0      # (lo que cambió, ya)
                 self.sincronizar(forzar=False)

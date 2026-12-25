@@ -31,7 +31,7 @@ Item {
     readonly property real p: r.e ? Math.max(0, Math.min(1, r.p || 0)) : 0
     readonly property real t: Math.min(dur - 0.05, p * dur)
     readonly property int toma: _toma(t)
-    readonly property string cuadro: toma >= 0 ? fotoDe(l, fotos, toma) : ""
+    readonly property string cuadro: r.u ? String(r.u) : toma >= 0 ? fotoDe(l, fotos, toma) : ""      // (r.u: sin DaVinci, el cuadro que se está haciendo)
     // todavía no se sabe cuál sale primero (DaVinci elige): no se dice que es el primero de la lista
     readonly property bool sabe: !!r.e || videos.length < 2 || !(datos.con && datos.con.m2828 === true)
     readonly property bool empezo: p > 0

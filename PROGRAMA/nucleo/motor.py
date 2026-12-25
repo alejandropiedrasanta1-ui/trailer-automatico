@@ -641,6 +641,12 @@ _CANDADO_PEND = threading.Lock()
 _CONTINUA = {"activo": False}
 
 
+def _con_que():
+    """«propio» si aquí se arma sin DaVinci. (25-dic) Un armado a medias solo sigue con lo mismo con que empezó: lo ya armado
+    está en los proyectos de DaVinci o en los del motor propio, no en los dos. Si se cambia en Ajustes, espera a que se vuelva."""
+    return "propio" if os.environ.get("TRAILER_EDITOR", "").strip().lower() == "propio" else ""
+
+
 def leer_pendiente():
     """Lo anotado del armado que quedó a medias, o None."""
     try:
@@ -648,7 +654,7 @@ def leer_pendiente():
             d = json.load(f)
     except Exception:
         return None
-    return d if isinstance(d, dict) and isinstance(d.get("op"), dict) else None
+    return d if isinstance(d, dict) and isinstance(d.get("op"), dict) and (d.get("editor") or "") == _con_que() else None
 
 
 def _anotar(**cambios):
@@ -658,6 +664,8 @@ def _anotar(**cambios):
             return
         d.update(cambios)
         d["cuando"] = time.strftime("%Y-%m-%d %H:%M")
+        if "op" in cambios and _con_que():
+            d["editor"] = _con_que()
         try:
             am._guardar_json(PENDIENTE, d)
         except Exception:
@@ -2645,16 +2653,19 @@ def chequeo():
     res.append(("Dron", True, "%d tomas" % c["dron"] if c["dron"] else "sin tomas de dron (opcional)"))
     ff = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
     res.append(("ffmpeg", ff, "listo" if ff else "falta ffmpeg"))
-    dv = os.path.exists(rutas.SCRIPT_LIB) or bool(rutas.buscar_davinci())   # (1.9.27) tambien en otra carpeta
-    res.append(("DaVinci Resolve", dv, "instalado" if dv else "no encuentro DaVinci Resolve Studio"))
+    propio = os.environ.get("TRAILER_EDITOR") == "propio"      # (25-dic) sin DaVinci Studio: arma el motor del programa
+    dv = propio or os.path.exists(rutas.SCRIPT_LIB) or bool(rutas.buscar_davinci())   # (1.9.27) tambien en otra carpeta
+    res.append(("Editor" if propio else "DaVinci Resolve", dv, "el del programa (sin DaVinci)" if propio else
+                "instalado" if dv else "no encuentro DaVinci Resolve Studio"))
     pl = os.path.exists(rutas.PLANTILLAS_DRP)
     res.append(("Plantillas", pl, "listas" if pl else "falta %s" % os.path.basename(rutas.PLANTILLAS_DRP)))
-    try:
-        os.makedirs(rutas.DIR_LUT_MCP, exist_ok=True)
-        lut = os.access(rutas.DIR_LUT_MCP, os.W_OK)
-    except Exception:
-        lut = False
-    res.append(("Color y ruido", lut, "carpeta de LUT lista" if lut else "sin permiso en la carpeta de LUT"))
+    if not propio:                                # (sin DaVinci, sus carpetas no se tocan)
+        try:
+            os.makedirs(rutas.DIR_LUT_MCP, exist_ok=True)
+            lut = os.access(rutas.DIR_LUT_MCP, os.W_OK)
+        except Exception:
+            lut = False
+        res.append(("Color y ruido", lut, "carpeta de LUT lista" if lut else "sin permiso en la carpeta de LUT"))
     try:                                     # (1.9.45, MEDIDO: importar numpy aqui, al abrir, tenia el candado de
         import importlib.util                # Python casi 1 s y la ventana se trababa) solo se mira que este
         lib = importlib.util.find_spec("numpy") is not None
@@ -3215,6 +3226,19 @@ def cerrar_escondido_aparte(log=print, avance=None, desde=0.0, esperar=True):
     candado de Python y, desde un hilo de la ventana, la trababan (VISTO: 3 s al abrir el programa). desde=0: el que
     haya escondido (uno que quedó de antes)."""
     return cerrar_davinci_escondido(desde or rutas.davinci_sin_ventana_desde(), log, esperar)
+
+
+# (25-dic) armado sin DaVinci: dejar el evento listo para editarlo en el DaVinci o el Premiere de este equipo (editores.py), en el
+# proceso aparte: dibuja los textos (~25 s por video la primera vez) y la API de DaVinci Studio no suelta el candado de Python
+def preparar_editor(log=print, avance=None, evento="", editor=""):
+    import editores
+    r = editores.preparar(evento, editor, log=log)
+    return {"videos": len(r["videos"]), "carpeta": r["carpeta"]}
+
+
+def editar_en(log=print, avance=None, evento="", editor=""):
+    import editores
+    return editores.abrir(evento, editor, log=log, lanza=False)
 
 
 def _esperar_adelantado(log):
@@ -7030,3 +7054,10 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             log("  %s %s%s" % ("OK   " if v[1] else "FALLO", v[2] if len(v) > 2 and v[2] else v[0],
                                (" (%s)" % motivo) if motivo else ""))     # (18-dic) por qué, si se sabe
         return salida
+
+
+# (25-dic, la persona: «debe funcionar con DaVinci Free y Studio y Premiere Pro, y sin ellos también») Sin DaVinci Studio, todo
+# lo de arriba corre igual contra uno de mentira y el video lo hace entrega/motor_propio (editores.poner_modo lo decide)
+if os.environ.get("TRAILER_EDITOR", "").strip().lower() == "propio":
+    import davinci_virtual
+    davinci_virtual.instalar(sys.modules[__name__])

@@ -100,6 +100,7 @@ Item {
         cerrando = false
         _dormido = false
         abierto = true
+        sobre = -1
         resultado = JSON.parse(JSON.stringify(datos || {}))
         velo.opacity = 0; tarjeta.opacity = 0; baja.y = _quieto ? 0 : px(24)
         heroe.opacity = 1
@@ -121,6 +122,7 @@ Item {
             entraIsla.restart()
         } else entra.restart()
         foco.forceActiveFocus()
+        if (escribe && (esNombre || modoL === "clave")) escribe.forceActiveFocus()
     }
     function cerrar(i) {
         if (cerrando) return
@@ -244,9 +246,20 @@ Item {
         anchors.fill: parent
         focus: true
         Keys.onEscapePressed: raiz.cerrar(raiz.esc)
-        Keys.onReturnPressed: raiz.cerrar(raiz.primario)
-        Keys.onEnterPressed: raiz.cerrar(raiz.primario)
+        Keys.onReturnPressed: raiz.pulsar(raiz.sobre < 0 ? raiz.primario : raiz.sobre)
+        Keys.onEnterPressed: raiz.pulsar(raiz.sobre < 0 ? raiz.primario : raiz.sobre)
+        Keys.onSpacePressed: if (raiz.sobre >= 0) raiz.pulsar(raiz.sobre)
+        Keys.onTabPressed: raiz.pasa(1)
+        Keys.onBacktabPressed: raiz.pasa(-1)
+        Keys.onRightPressed: raiz.pasa(1)
+        Keys.onLeftPressed: raiz.pasa(-1)
+        Keys.onDownPressed: raiz.pasa(1)
+        Keys.onUpPressed: raiz.pasa(-1)
     }
+    // con el teclado: Tab y las flechas pasan por los botones; Intro o Espacio, el que lleva el aro (sin aro, el principal)
+    property int sobre: -1
+    property Item escribe: null          // el campo de la forma (nombre, clave): al abrir se escribe ya, sin clic
+    function pasa(n) { var c = botonesVistos.length; if (c) sobre = ((sobre < 0 ? primario : sobre) + n + c) % c }
 
     // ------------------------------------------------------------------ la tarjeta
     Item {
@@ -263,7 +276,7 @@ Item {
             Scale { origin.x: tarjeta.width / 2; origin.y: tarjeta.height / 2; xScale: tarjeta.encaje; yScale: tarjeta.encaje }
         ]
         width: raiz.forma === "portadas" ? Math.min(raiz.width - px(48), px(1560))
-             : raiz.forma === "preparando" ? Math.min(raiz.width - px(48), px(1000))
+             : raiz.forma === "preparando" || raiz.forma === "editor" ? Math.min(raiz.width - px(48), px(1000))
              : nPl > 0 ? Math.min(raiz.width - px(48), px(140) + Math.max(px(1040), Math.min(nPl, 5) * px(316) - px(16)))
              : raiz.isla ? Math.min(raiz.width - px(48), Math.max(px(raiz.forma === "" ? 900 : 1000), (raiz.partidos ? raiz.botonAncho : raiz.filaAncho) + px(230)))
              : Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1180), filaBotones.implicitWidth + px(140))))
@@ -343,7 +356,7 @@ Item {
             // el emblema: circulo con aro dorado y una luz que lo recorre
             // (25-dic) en Isla, un círculo gris liso y su dibujo; elegir algo no lleva la «i» ni la «?»: lo que se elige ya está ahí
             Item {
-                visible: !raiz.esLic && !raiz.esNombre && raiz.forma !== "preparando" && !(raiz.isla && raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
+                visible: !raiz.esLic && !raiz.esNombre && raiz.forma !== "preparando" && raiz.forma !== "editor" && !(raiz.isla && raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: px(raiz.isla ? 136 : 150); height: width
                 Rectangle {
@@ -443,6 +456,7 @@ Item {
                                : raiz.forma === "videos" ? formaVideos
                                : raiz.forma === "portadas" ? formaPortadas
                                : raiz.forma === "preparando" ? formaPreparando
+                               : raiz.forma === "editor" ? formaEditor
                                : raiz.forma === "licencia" ? formaLicencia : null
             }
 
@@ -456,7 +470,7 @@ Item {
                     Pastilla {
                         width: Math.min(contenido.width, raiz.botonAncho)
                         texto: raiz.esLic ? qsTr(modelData) : modelData
-                        principal: index === raiz.primario
+                        principal: index === raiz.primario; conAro: index === raiz.sobre
                         onClic: raiz.pulsar(index)
                     }
                 }
@@ -470,7 +484,7 @@ Item {
                     model: raiz.partidos ? [] : raiz.botonesVistos
                     Pastilla {
                         texto: raiz.esLic ? qsTr(modelData) : modelData
-                        principal: index === raiz.primario
+                        principal: index === raiz.primario; conAro: index === raiz.sobre
                         onClic: raiz.pulsar(index)
                     }
                 }
@@ -650,7 +664,10 @@ Item {
         property bool principal: false
         property bool marcada: false          // para las pastillas de elegir (formato, duraciones, videos)
         property bool chica: false
+        property bool conAro: false
         signal clic()
+        Accessible.role: Accessible.Button; Accessible.name: texto; Accessible.onPressAction: clic()
+        Rectangle { visible: p.conAro; anchors { fill: parent; margins: -px(9) } radius: height / 2; color: "transparent"; antialiasing: true; border { width: Math.max(2, px(4)); color: raiz.oro } }
         implicitWidth: Math.max(chica ? px(200) : px(250), t.implicitWidth + px(54) * 2)
         implicitHeight: chica ? px(80) : px(92)
         width: implicitWidth; height: implicitHeight
@@ -834,6 +851,14 @@ Item {
                 }
             }
         }
+    }
+
+    // (25-dic) el evento, a su DaVinci o a su Premiere: datos = { fase, pasos, menu, fotos } (EditorPasos.qml). Python los cambia con el aviso
+    // abierto (PopupQML.cambiar): de «preparando» a los pasos, en la misma tarjeta
+    Component {
+        id: formaEditor
+        EditorPasos { width: parent ? parent.width : 0; d: raiz.datos || ({}); isla: raiz.isla; e: raiz.escala; familia: raiz.familia; oro: raiz.oro; calma: raiz._quieto
+            vivo: raiz.abierto && (!raiz._dormido || fase === "prepara") }
     }
 
     // Tráiler: (1.8.5, la persona: «horizontal o vertical o ambos») las dos filas a la vista, cada una con sus
@@ -1033,6 +1058,7 @@ Item {
                     anchors.fill: parent; anchors.leftMargin: px(30); anchors.rightMargin: px(96)
                     verticalAlignment: TextInput.AlignVCenter; horizontalAlignment: TextInput.AlignHCenter
                     text: raiz.datos.clave || ""; maximumLength: 40; clip: true
+                    Component.onCompleted: raiz.escribe = campoL
                     color: "white"; selectionColor: raiz.oro; selectedTextColor: raiz.tinta; selectByMouse: true
                     font.family: raiz.familia; font.pixelSize: px(38); font.letterSpacing: px(1.5); font.capitalization: Font.AllUppercase
                     inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText
@@ -1164,7 +1190,7 @@ Item {
                     Keys.onReturnPressed: raiz.cerrar(raiz.primario)
                     Keys.onEscapePressed: raiz.cerrar(raiz.esc)
                     KeyNavigation.tab: campoF
-                    Component.onCompleted: forceActiveFocus()
+                    Component.onCompleted: raiz.escribe = campo
                     Text { visible: !campo.text; anchors.verticalCenter: parent.verticalCenter
                         text: fn.yo.ejemplo; color: Qt.rgba(1, 1, 1, 0.34)
                         font.family: raiz.familia; font.pixelSize: px(36) }

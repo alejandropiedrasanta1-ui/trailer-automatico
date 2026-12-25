@@ -503,7 +503,14 @@ class Guion:
         w._ir("Inicio")
         fallo = w._ultimo_fallo
         if fallo is None:
-            self.ok("armado en DaVinci: %s" % (w.resultado or {}).get("evento"))
+            propio = os.environ.get("TRAILER_EDITOR") == "propio"
+            self.ok("armado %s: %s" % ("sin DaVinci, con el motor del programa" if propio else "en DaVinci",
+                                       (w.resultado or {}).get("evento")))
+            if propio:                              # (25-dic) sin DaVinci el video lo hace el programa: que esté
+                for v in (w.resultado or {}).get("videos") or [("ninguno", False, "")]:
+                    ruta = str(v[2]) if len(v) > 2 and v[2] else ""
+                    mb = os.path.getsize(ruta) / 1e6 if os.path.isfile(ruta) else 0.0
+                    (self.ok if v[1] and mb > 0.5 else self.falla)("video: %s (%.1f MB) %s" % (v[0], mb, ruta))
             incompleta = [x for x in w.registro.toPlainText().splitlines() if "se pidieron" in x]
             if incompleta:                          # p. ej. las fotos de la intro no entraron (secuencia de imagenes)
                 self.falla("la linea quedo incompleta: %s" % incompleta[0][:200])

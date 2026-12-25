@@ -25,7 +25,7 @@ Item {
     Behavior on vida { enabled: (de.conMano || vuelve.running) && !de._calma; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
     readonly property int dura: ({ "ruido": 1700, "nitidez": 1500, "igualar": 1700, "vert": 1300, "datos": 1700, "rescate": 1100,
         "flujo": 2400, "super": 1900, "proxies": 1400, "cache": 1600, "api": 1900, "celular": 1500, "quieto": 1900, "ingles": 900,
-        "liberar": 1600, "4k": 1200 })[clave] || 1200
+        "liberar": 1600, "4k": 1200, "editor": 1800 })[clave] || 1200
 
     Component.onCompleted: t = si ? 1 : 0
     onSiChanged: { if (!conMano) { va.stop(); vuelve.stop(); t = si ? 1 : 0; return }
@@ -71,7 +71,7 @@ Item {
 
     readonly property var _cual: ({ "ruido": cRuido, "nitidez": cNitidez, "igualar": cIgualar, "vert": cVert, "datos": cDatos,
         "rescate": cRescate, "flujo": cFlujo, "super": cSuper, "proxies": cProxies, "cache": cCache, "api": cApi,
-        "celular": cCelular, "quieto": cQuieto, "ingles": cIngles, "liberar": cLiberar, "4k": c4k })
+        "celular": cCelular, "quieto": cQuieto, "ingles": cIngles, "liberar": cLiberar, "4k": c4k, "editor": cEditor })
     // (aparte: la página se arma al abrir el programa y las quince escenas de golpe paraban la ventana)
     Loader { anchors.centerIn: parent; width: 240; height: 150; scale: Math.min(de.width / 240, de.height / 150)
         asynchronous: true; sourceComponent: de._cual[de.clave] || null }
@@ -246,6 +246,22 @@ Item {
             Rectangle { x: 20 + 200 * parent.cabeza; y: 113; width: 200 * (parent.hecho - parent.cabeza); height: 12; radius: 6; color: de.oro; antialiasing: true; visible: width > 1 }
             Rectangle { x: 20; y: 113; width: 200 * parent.cabeza + 3; height: 12; radius: 6; color: Qt.alpha(de.claro, 0.55); antialiasing: true }
             Rectangle { x: 18 + 200 * parent.cabeza; y: 103; width: 5; height: 32; radius: 2.5; color: de.claro; antialiasing: true }
+        }
+    }
+    // (25-dic) el editor: las tomas caen una a una en su línea y la aguja la recorre; debajo, su sonido
+    Component { id: cEditor
+        Item {
+            readonly property var an: [0.2, 0.15, 0.24, 0.17, 0.24]
+            function desde(n) { var x = 0; for (var j = 0; j < n; j++) x += an[j]; return x }
+            Repeater { model: 5
+                FotoDemo { readonly property real k: de.mix(0.62, 1, de.llega(0.06 + 0.1 * index, 0.3 + 0.1 * index)); x: 16 + 208 * parent.desde(index); y: 50 - 30 * (1 - de.seg(0.06 + 0.1 * index, 0.26 + 0.1 * index)); width: 208 * parent.an[index] - 3; height: 46; radio: 6
+                    foto: ["boda_03", "boda_07", "boda_14", "boda_03", "boda_07"][index]; sy: [0.35, 0.6, 0.7, 0.35, 0.6][index]; gris: de.apagado; luz: de.penumbra * k } }
+            Rectangle { x: 16; y: 102; width: 205; height: 22; radius: 6; color: Qt.rgba(1, 1, 1, 0.08); antialiasing: true }
+            Repeater { model: 26
+                Rectangle { x: 23 + 7.6 * index; width: 3; height: 4 + 12 * Math.abs(Math.sin(index * 1.7) * Math.cos(index * 0.4)); y: 113 - height / 2; radius: 1.5; antialiasing: true; color: Qt.alpha(de.claro, 0.3 + 0.55 * de.seg(0.5 + 0.015 * index, 0.56 + 0.015 * index)) } }
+            Repeater { model: [[0.04, 0.26], [0.6, 0.22]]
+                Rectangle { x: 16 + 208 * modelData[0]; y: 26; width: 208 * modelData[1] * de.sale(0.5 + 0.12 * index, 0.76 + 0.12 * index); height: 16; radius: 5; color: de.oro; antialiasing: true; visible: width > 2 } }
+            Rectangle { x: 14 + 208 * de.va_y_viene(0.3, 1) * 0.98; y: 18; width: 4; height: 112; radius: 2; color: de.claro; antialiasing: true }
         }
     }
     // otro programa le manda una orden y este le contesta

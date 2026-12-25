@@ -843,6 +843,17 @@ class _BotonPrueba:
         self.popup.raiz.cerrar(self.i)
 
 
+class _TabAdentro(_QObject):
+    """Tab y Mayús+Tab, para lo de dentro del aviso: Qt se los daba a los botones de la ventana (tapados) y ni Intro ni Esc volvían a servir."""
+
+    def eventFilter(self, o, e):
+        if e.type() == _QEvent.KeyPress and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
+            from PySide6.QtCore import QCoreApplication
+            QCoreApplication.sendEvent(o.quickWindow(), e)
+            return True
+        return False
+
+
 class PopupQML:
     """El popup de la ventana en QML. preguntar(...) -> (boton, resultado de la forma). Una sola a la vez: si ya hay
     uno abierto, abierto() es True y piezas.preguntar usa el de widgets."""
@@ -853,6 +864,8 @@ class PopupQML:
         # (suelta: con un aviso abierto, lo que se arrastre encima se queda en él: no cambia el evento por detrás)
         self.widget = _pieza_qml("Popup.qml", ventana, {"fondo": self.fondo.prov}, suelta=True)
         self.widget.setFocusPolicy(Qt.StrongFocus)
+        self._tab = _TabAdentro(self.widget)
+        self.widget.installEventFilter(self._tab)
         self.widget.hide()
         self.raiz = self.widget.rootObject()
         self.raiz.respuesta.connect(self._respuesta)
@@ -863,6 +876,17 @@ class PopupQML:
 
     def abierto(self):
         return self._bucle is not None
+
+    def cambiar(self, **p):
+        """(25-dic) Cambia el aviso ABIERTO sin cerrarlo (titulo, datos, botones, esc…): «Preparando para editar» pasa a los
+        pasos en la misma tarjeta. False si ya no está."""
+        if self._bucle is None or self.raiz.property("cerrando"):
+            return False
+        for k, v in p.items():
+            self.raiz.setProperty(k, v)
+        if "botones" in p:
+            self.botones = [_BotonPrueba(self, i) for i in range(len(p["botones"]))]
+        return True
 
     def _tapar(self, n):
         if self._bucle is not None and n == self._n and not self.raiz.property("cerrando"):
@@ -916,6 +940,7 @@ class PopupQML:
         r.setProperty("tipo", tipo or "info")
         r.setProperty("primario", int(primario))
         r.setProperty("esc", int(escape))
+        r.setProperty("forma", "")                  # (la forma, de nuevo: reabierta tal cual enseñaba lo escrito y cancelado, y guardaba lo de antes)
         r.setProperty("datos", datos or {})
         r.setProperty("forma", forma or "")
         self.botones = [_BotonPrueba(self, i) for i in range(len(botones))]

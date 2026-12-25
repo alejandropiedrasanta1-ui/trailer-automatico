@@ -57,6 +57,16 @@ class Guion:
             ("preparada", lambda: self.forma("preparando", "Preparando tu plantilla", ("Seguir en segundo plano",), fin=True, actual=5)),
             ("preparando_v", lambda: self.forma("preparando", "Preparando tu plantilla", ("Seguir en segundo plano",), vertical=True, actual=1, detalle="")),
             ("preparando_mal", lambda: self.forma("preparando", "Preparando tu plantilla", ("Entendido",), error="No se pudo leer el video.", actual=1)),
+            # (25-dic) el evento, a su DaVinci o a su Premiere (EditorPasos.qml)
+            ("editor_prepara", lambda: self.editor("Preparando para editar", ("Seguir en segundo plano",), fase="prepara")),
+            ("editor_listo", lambda: self.editor("Listo en DaVinci", ("Entendido",), fase="listo")),
+            ("editor_gratis", lambda: self.editor("Ahora, en DaVinci", ("Listo", "No me sale"), pasos=[
+                {"e": "reabre", "t": "Cierra y abre DaVinci"}, {"e": "proyecto", "t": "Abre un proyecto"}, {"e": "menu", "t": "Traer mi evento"}])),
+            ("editor_otro", lambda: self.editor("Ahora, en DaVinci", ("Listo",), pasos=[
+                {"e": "teclas", "t": "Importar línea", "teclas": ["Ctrl", "Mayús", "I"]}, {"e": "pega", "t": "Pega y abre", "teclas": ["Ctrl", "V"]}])),
+            ("editor_premiere", lambda: self.editor("Ahora, en Premiere", ("Listo",), texto="Faltan 3 tomas: conecta su disco.", mas="•  Los textos van dibujados", pasos=[
+                {"e": "proyecto", "t": "Abre un proyecto"}, {"e": "teclas", "t": "Importar", "teclas": ["Ctrl", "I"]},
+                {"e": "pega", "t": "Pega y abre", "teclas": ["Ctrl", "V"]}, {"e": "secuencia", "t": "Doble clic"}])),
             ("lic_ofrecer", lambda: self.licencia("ofrecer")), ("lic_vuela", lambda: self.licencia("ofrecer")), ("lic_prueba", lambda: self.licencia("prueba", n=2, parte=0.55)),
             ("lic_terminada", lambda: self.licencia("terminada", n=0, parte=0.0)), ("lic_reloj", lambda: self.licencia("reloj")),
             ("lic_clave", lambda: self.licencia("clave", "Esta licencia ya está activada en el máximo de computadoras.",
@@ -131,6 +141,14 @@ class Guion:
                            "detalle": "12 de 31 planos", "fin": False, "error": "", "cuadros": fotos[:5], "vertical": False, "nombre": "BODA EN LA PLAYA"},
         }[forma]
         self.w._popup_qml_al_momento().preguntar(titulo, "", botones, tipo, 0, None, forma, dict(datos, **mas))
+
+    def editor(self, titulo, botones, texto="", **d):
+        from PySide6.QtCore import QUrl
+        rec = os.path.join(__import__("rutas").RECURSOS, "inicio_fotos")
+        fotos = [QUrl.fromLocalFile(os.path.join(rec, f)).toString() for f in sorted(os.listdir(rec)) if f.startswith("boda_")][:9] if os.path.isdir(rec) else []
+        if os.environ.get("CAP_PASO"):                        # empezar por ese paso (1, 2…)
+            d["pasos"] = d.get("pasos", [])[int(os.environ["CAP_PASO"]) - 1:]
+        self.w.popup_qml.preguntar(titulo, texto, botones, "info", 0, 0, "editor", dict({"fase": "pasos", "menu": ["Espacio de trabajo", "Scripts"], "fotos": fotos}, **d))
 
     def licencia(self, modo, motivo="", **d):
         """Solo se dibuja: ni la licencia ni la prueba del equipo se tocan (guion_licencia hace el recorrido entero)."""

@@ -10,6 +10,8 @@ y comprueba que se ordene, se organice y empiece a armar. Todo en local (sin int
      Mac:     /Applications/TrailerAutomatico.app/Contents/MacOS/TrailerAutomatico
   --salida <carpeta>     donde dejar resultado.txt y las capturas (por defecto, una carpeta temporal)
   --con-davinci          deja que conecte con DaVinci Resolve y arme de verdad (crea «BODA 2026-10-17 - 1min»)
+  --sin-editor           (25-dic) como el equipo de quien no tiene DaVinci: arma y HACE EL VIDEO de 1 min con el motor del
+                         programa (TRAILER_EDITOR=propio). El video queda en la carpeta de la prueba
   --dos-eventos          antes deja OTRO evento ya terminado: lo soltado empieza uno nuevo sin preguntar y el anterior
                          queda en ANTERIORES (1.5.7: si no estuviera terminado, se uniria al mismo evento)
 Sin --con-davinci la prueba hace como si DaVinci no estuviera: llega hasta el plan de las plantillas y el aviso claro.
@@ -46,6 +48,9 @@ def main(args):
     if "--con-davinci" in args:
         env["TRAILER_PRUEBA_ESPERA"] = "armado"
         estado["versiones"] = ["1min"]                  # con DaVinci de verdad: solo la de 1 min
+    if "--sin-editor" in args:
+        env.update(TRAILER_EDITOR="propio", TRAILER_PRUEBA_ESPERA="armado")
+        estado.update(versiones=["1min"], renderizar=True)
     os.makedirs(os.path.join(zona, "datos", "analisis"), exist_ok=True)
     with open(os.path.join(zona, "datos", "analisis", "estado_programa.json"), "w", encoding="utf-8") as f:
         json.dump(estado, f)

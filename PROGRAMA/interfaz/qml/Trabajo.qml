@@ -123,6 +123,8 @@ Item {
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
     signal volverClic()
     signal abrirCarpeta()
+    property var editarEn: []         // (25-dic) armado sin DaVinci: [[id, «Editar en Premiere»]…], a dónde se puede llevar (vacío con DaVinci Studio)
+    signal editarClic(string cual)
     property string recienListo: ""   // el último video que acaba de quedar listo
     property int vecesListo: 0
     function anunciarListo(etq) { recienListo = etq; vecesListo++ }
@@ -2590,6 +2592,7 @@ Item {
                                 }
                             }
                             BotonFinal { texto: "Abrir carpeta"; lleno: true; onClic: raiz.abrirCarpeta() }
+                            Repeater { model: raiz.editarEn; BotonFinal { required property var modelData; texto: modelData[1]; onClic: raiz.editarClic(modelData[0]) } }
                             BotonFinal { texto: "Volver al inicio"; onClic: salida.restart() }
                         }
                         // el final: destello, la luz barre el cuadro y saltan chispas

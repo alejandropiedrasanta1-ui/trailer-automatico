@@ -13,6 +13,10 @@ IslaPagina {
     readonly property real an: 236 * k
     function cx(c) { return i.ex(186 + c * 248) }
     function cy(f) { return i.ey(192 + f * 176) }
+    // los interruptores, en tres filas sin huecos: cinco en cada una, y la última casilla se estira hasta el borde (en Mac son catorce). Con
+    // dieciséis o con doce, las filas se reparten: 5, 5 y 6; 4, 4 y 4
+    function enFila(f) { var n = casillas.count, b = Math.floor(n / 3); return n >= 13 && n <= 15 ? 5 : Math.max(1, b + (f >= 3 - n % 3 ? 1 : 0)) }
+    function sitio(j) { var f = 0, fin = j === casillas.count - 1; while (f < 2 && j >= enFila(f)) { j -= enFila(f); f++ } var c = 1240 / enFila(f); return [f, j, j * c, (fin ? 1240 - j * c : c) - 12] }      // fila, columna, dónde empieza y su ancho
     // el nombre corto y el dibujo de cada uno (los de fábrica son largos)
     readonly property var nombres: ({ igualar: [qsTr("Igualar luz"), "sol"], ruido: [qsTr("Quitar ruido"), "ruido"], nitidez: [qsTr("Nitidez"), "enfoque"], vert: [qsTr("Videos verticales"), "pie"], datos: [qsTr("Estrellas"), "marcada"],
         rescate: [qsTr("Rescatar movidas"), "estable"], flujo: ["Optical Flow", "cuadros"], "super": ["Super Scale x2", "pantalla4k"], proxies: ["Proxies", "proxies"], cache: [qsTr("Caché de render"), "cache"], api: ["API · MCP", "api"],
@@ -75,7 +79,7 @@ IslaPagina {
         Barra { f: vista; property real vista: a.vF; Behavior on vista { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } opacity: a.vQue === "baja" ? 1 : 0; visible: opacity > 0.01; Behavior on opacity { NumberAnimation { duration: 240 } } } }
 
     // ---- la licencia: los días de prueba que quedan (tres tramos) o en cuántas computadoras está
-    readonly property string licencia: { var s = d.licencia || "", m; if ((m = /^Prueba gratis\s*·\s*(.+)$/.exec(s))) return m[1].replace(/^terminada$/, qsTr("Activar")); if (/sin licencia/i.test(s)) return qsTr("Activar"); if (/^\d+ (d[ií]as?|h|min)$/.test(s)) return s; if (/activa\s+en\s+\d+/i.test(s)) return qsTr("Activa"); return qsTr("Licencia") }
+    readonly property string licencia: { var s = d.licencia || "", m; if ((m = /^Prueba gratis\s*·\s*(.+)$/.exec(s))) return m[1] === "terminada" ? qsTr("Activar") : qsTr(m[1]); if (/sin licencia/i.test(s)) return qsTr("Activar"); if (/^\d+ (d[ií]as?|h|min)$/.test(s)) return qsTr(s); if (/activa\s+en\s+\d+/i.test(s)) return qsTr("Activa"); return qsTr("Licencia") }
     readonly property var tramos: { var s = d.licencia || "", m; if ((m = /activa\s+en\s+(\d+)\s+de\s+(\d+)/i.exec(s))) return [Math.min(6, Number(m[2])), Number(m[1])]
         if ((m = /^Prueba gratis\s*·\s*(\d+)\s*(\S+)/.exec(s)) || (m = /^(\d+)\s*(d[ií]as?|h|min)/.exec(s))) return [3, /^d/i.test(m[2]) ? Number(m[1]) : Math.max(0.12, /^h/i.test(m[2]) ? Number(m[1]) / 24 : 0.05)]
         return /^Prueba gratis/.test(s) ? [3, 0] : [0, 0] }
@@ -127,13 +131,15 @@ IslaPagina {
             id: it; required property string modelData; required property int index
             readonly property var dato: a.estados[modelData] || ({})
             readonly property bool si: !!dato.si
-            readonly property var con: a.nombres[modelData] || [dato.texto || "", "ajustes"]
-            readonly property int fila: Math.floor(index / 5)
-            readonly property int columna: index % 5
+            readonly property var con: a.nombres[modelData] || [qsTr(dato.texto || ""), modelData === "editor" ? "corte" : "ajustes"]      // (el editor: el nombre del suyo)
+            readonly property bool fijo: !!dato.fijo          // solo dice cuál hay: sin interruptor
+            readonly property var donde: a.sitio(index)
+            readonly property int fila: donde[0]
+            readonly property int columna: donde[1]
             readonly property bool ultima: index === casillas.count - 1
             readonly property real grande: demo.item && !demo.item.conFoto ? demo.item.abre : 0      // el icono, creciendo
             readonly property real foto: demo.item && demo.item.conFoto ? demo.item.abre : 0
-            pg: a; n: 2 + fila + columna; x: a.cx(columna); y: a.cy(fila); width: ultima ? (5 - columna) * 248 * a.k - 12 * a.k : a.an; height: 164 * a.k
+            pg: a; n: 2 + fila + columna; x: a.cx(0) + donde[2] * a.k; y: a.cy(fila); width: donde[3] * a.k; height: 164 * a.k
             function entra() { dib.haz(a.cuando(n), !si) }                          // (el apagado enseña lo que haría y vuelve)
             property bool _lista: false
             Component.onCompleted: _lista = true
@@ -144,7 +150,7 @@ IslaPagina {
             IslaIcono { id: dib; nombre: it.con[1]; guarda: true; gesto: it.si; siempre: it.modelData === "quieto"; ritmo: it.grande > 0 ? 1.4 : 1; cada: demo.active ? 0 : 33
                 x: (26 + (it.width / a.k / 2 - 39 - 26) * it.grande) * a.k; y: (24 + (60 - 24) * it.grande) * a.k; tam: (30 + 48 * it.grande) * a.k; grosor: 1.7 - 0.4 * it.grande
                 color: it.si ? "white" : "#7A7A82"; Behavior on color { ColorAnimation { duration: 240 } } }
-            IslaInterruptor { id: llave; anchors { right: parent.right; rightMargin: 22 * a.k } y: 21 * a.k; k: a.k; si: it.si; aprieta: mi.pressed }
+            IslaInterruptor { id: llave; visible: !it.fijo; anchors { right: parent.right; rightMargin: 22 * a.k } y: 21 * a.k; k: a.k; si: it.si; aprieta: mi.pressed }
             Text { x: 26 * a.k; y: 114 * a.k; width: parent.width - 44 * a.k; elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 11; text: it.con[0]; color: it.si ? "white" : "#9A9AA1"; opacity: 1 - it.grande
                 font { family: i.familia; pixelSize: Math.max(1, 22 * a.k); weight: Font.Medium; letterSpacing: -0.2 * a.k } Behavior on color { ColorAnimation { duration: 240 } } }
             MouseArea { id: mi; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: it.toca() }
@@ -154,7 +160,7 @@ IslaPagina {
                 IslaIcono { id: carp; anchors.centerIn: parent; nombre: "carpeta"; tam: 24 * a.k; color: "#9A9AA1" }
                 MouseArea { id: mc; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { carp.haz(0); i.pide("a:abrir_proxies", 0) } }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Abrir carpeta"); Accessible.onPressAction: i.pide("a:abrir_proxies", 0) }
-            Accessible.role: Accessible.CheckBox; Accessible.name: it.con[0]; Accessible.checked: it.si; Accessible.onPressAction: it.toca()
+            Accessible.role: it.fijo ? Accessible.Button : Accessible.CheckBox; Accessible.name: it.fijo && it.dato.nota ? it.dato.nota : it.con[0]; Accessible.checked: it.si; Accessible.onPressAction: it.toca()
         }
     }
 }
