@@ -517,6 +517,39 @@
    ]
   },
   {
+   "id": "voz_reuse",
+   "espera": "25-dic: en prueba (mejora 3057, apagada); 40 MB que irán en el instalador cuando se encienda",
+   "que": "RE-USE (los votos y la prédica, con menos eco)",
+   "requiere": "motor",
+   "licencia": "OpenMDW-1.1 (NVIDIA; con su licencia)",
+   "origen": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE (revision 31f82f2efad1095034492f236e8dac9239ba713b)",
+   "solo": [
+    "win-cuda"
+   ],
+   "archivos": [
+    {
+     "nombre": "model.safetensors",
+     "tam": 38592940,
+     "sha256": "06badaf4029b297f97f7fe48d62990b48d5482608210df577354e0d4e0ed70e1",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE/resolve/31f82f2efad1095034492f236e8dac9239ba713b/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "LICENSE",
+     "tam": 3211,
+     "sha256": "a3d882953f026d3e2fdd57842d9c522c8320d4c0388af2278bcf4d438d255a2c",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE/resolve/31f82f2efad1095034492f236e8dac9239ba713b/LICENSE"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "nemotron3_diarization",
    "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
    "que": "Nemotron 3 Diarization (quién habla y cuándo)",

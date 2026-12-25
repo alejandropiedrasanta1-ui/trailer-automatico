@@ -961,7 +961,6 @@ def escuchar_antes(items, log=print, avance=None, a_la_vista=False):
             except Exception:
                 pass
         voz_local.apagar()
-    voz_local.repaso(log)
     log("Voces: %d de %d tomas escuchadas en %.0f s%s." % (hechas, len(cola), time.time() - t0, (
         ": al armar ya no hay que esperarlas" if hechas == len(cola) else "; las que faltan, al armar")))
     return hechas
@@ -1063,7 +1062,6 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                 _parar_previas()                   # lo que quedara de fondo
                 import voz_local
                 voz_local.apagar()                 # suelta la GPU antes de que DaVinci arme
-                voz_local.repaso(log)
             except Exception:
                 pass
             try:

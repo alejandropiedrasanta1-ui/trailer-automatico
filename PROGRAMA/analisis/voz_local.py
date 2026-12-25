@@ -81,8 +81,7 @@ def _cohere():
         py, m = ia_propia.python_torch(), ia_propia.modelo("cohere_transcribe_2")
         if not py or not m or not ia_propia.conoce(py, "cohere_asr_v2") or not __import__("oido").python_earshot():
             return None
-        limpia = __import__("voz_limpia").modelo() if mejoras.activa(3055) else None     # leer otra vez lo dudoso, ya limpio
-        return [py, rutas.codigo("motor_oye.py"), "--cohere", m] + (["--isolator", limpia] if limpia else [])
+        return [py, rutas.codigo("motor_oye.py"), "--cohere", m]
     except Exception:
         return None
 
@@ -221,13 +220,9 @@ def transcripcion(ruta, fps, log=None, limite_s=None, habla=None, oido=None):
 def sacar_audio(ruta, destino):
     """(23-dic, mejora 2838) El sonido de la toma en «destino» (mono, 16 kHz, float32: lo mismo que sacan motor_whisper y
     hablantes cada uno por su cuenta). True si salió; sin pista, vacío o con fallo, False y lo mira Whisper como siempre."""
-    # (3055) los segundos, los de la imagen: en el celular el sonido empieza hasta 0,17 s tarde, y la voz limpia que se lee
-    # después ya los cuenta así (voz_archivo.leer)
-    af = ["-af", "aresample=async=1:first_pts=0"] if __import__("mejoras").activa(3055) else []
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-threads", "1", "-i", ruta, "-vn"] + af +
-                           ["-ac", "1", "-ar", "16000", "-f", "f32le", destino],
-                           capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-threads", "1", "-i", ruta, "-vn", "-ac", "1", "-ar", "16000",
+                            "-f", "f32le", destino], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
         return r.returncode == 0 and os.path.getsize(destino) > 0
     except (OSError, subprocess.SubprocessError):
         return False
@@ -271,17 +266,6 @@ def sin_cantar(segs, oido):
     return out
 
 
-REPASO = [0, 0, 0.0]      # (mejora 3055) trozos leídos otra vez, los que se entendieron mejor, y sus segundos
-
-
-def repaso(log):
-    """Dice cuánto se leyó otra vez desde la última vez que se preguntó."""
-    n, m, s = REPASO
-    REPASO[:] = [0, 0, 0.0]
-    if n:
-        log("Voz: %d trozos con eco o dudosos, leídos otra vez con la voz limpia (%d se entienden mejor) en %d s." % (n, m, s))
-
-
 def crudo(ruta, log=None, limite_s=None, habla=None, audio=None, voces=True, oido=None):
     """(4-dic) Lo que oyó Whisper, en segundos ({"segmentos", "voces"}) o None: sin los cuadros del clip, para poder
     escuchar ANTES de que DaVinci cargue el material (escenas_ia.adelantar_voces). habla (mejora 2577): los tramos
@@ -310,8 +294,6 @@ def crudo(ruta, log=None, limite_s=None, habla=None, audio=None, voces=True, oid
         return None
     if j.get("motor") == "cohere":
         j["segmentos"] = sin_cantar(j["segmentos"], oido)
-    for k, v in enumerate((j.get("repaso") or [])[:3]):         # (3055) lo leído otra vez con la voz limpia: para contarlo
-        REPASO[k] += v
     # (1.9.28) quien habla en cada frase (hablantes.py, huella de voz WavLM): pasajes_de se queda con UNA voz
     out = {"segmentos": j["segmentos"], "voces": quien_habla(ruta, j["segmentos"], log, audio) if voces else None}
     if j.get("idioma"):                     # (mejora 2451) el idioma en que se transcribió («es», «en»…)

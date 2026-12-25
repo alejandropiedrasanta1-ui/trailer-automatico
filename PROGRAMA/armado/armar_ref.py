@@ -7755,13 +7755,20 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print):
             if not g["_pistas_musica"](tl):
                 tl.SetTrackName("audio", PISTA_A, "MUSICA PLANTILLA")
             import mezcla
-            if not mezcla.voces_davinci(tl, log):         # sin medida de DaVinci: por lo que mide la toma en crudo
-                t_voz = g["pista_voz"](tl)
-                for x in tl.GetItemListInTrack("audio", t_voz) or []:
-                    v = next((v for a, _b, v in tramos if a == x.GetStart()), None)
-                    med = mezcla.medir_lufs(v["item"]["ruta"], v["ini"], v["fin"] - v["ini"]) if v else None
-                    if med is not None:
-                        x.SetProperty("AudioVolume", round(max(0.0, min(mezcla.GANANCIA[1], mezcla.VOZ_DAVINCI - med)), 1))
+            medidas = mezcla.voces_davinci(tl, log)       # las que aísla DaVinci, medidas por él (None o 0: ninguna)
+            t_voz = g["pista_voz"](tl)
+            for x in tl.GetItemListInTrack("audio", t_voz) or []:
+                v = next((v for a, _b, v in tramos if a == x.GetStart()), None)
+                if v is None or medidas and not v.get("limpia"):
+                    continue
+                # (25-dic, mejora 3051) la que ya limpió la IA se mide en SU wav: DaVinci no la mide (no la aísla él: con
+                # otra voz al lado se quedaba como la grabó la cámara) y en la toma cruda contaban también la canción y la gente
+                ruta, ini = v["item"]["ruta"], v["ini"]
+                if v.get("limpia"):
+                    ruta, ini = x.GetMediaPoolItem().GetClipProperty("File Path"), x.GetLeftOffset() / float(fps)
+                med = mezcla.medir_lufs(ruta, ini, v["fin"] - v["ini"])
+                if med is not None:
+                    x.SetProperty("AudioVolume", round(max(0.0, min(mezcla.GANANCIA[1], mezcla.VOZ_DAVINCI - med)), 1))
         except Exception as ex:
             log("  plantilla: la voz queda como se grabó (%s)" % ex)
     try:
@@ -7992,7 +7999,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             clips_foto = {k_f: por_ruta.get(os.path.normcase(derecha(f["ruta"]))) for k_f, f in fotos_en.items()}
         except Exception as ex:
             log("  plantilla: no se pudieron traer las fotos (%s)" % ex)
-    n_fotos = 0
+    n_fotos, fotos_cabe = 0, []                    # (2959) fotos_cabe: los clips de las fotos, para darles su movimiento al final
     intro_c = None                                # (9-dic) la intro de composición elegida en «Ver más» (horizontal)
     try:
         intro_c = _recoger_clip(clips_ya, "intro", fps, log,
@@ -8095,6 +8102,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             # una foto en la línea dura lo que dice DaVinci aunque se pida más: se pone seguida hasta llenar el hueco
             largo_ff = int(round(float(hueco["fin"]) * fps)) - pos_f
             hecho, primera = 0, None
+            cabe_f = _mejora_n(2959) and ancho > alto       # su movimiento lo pone foto_cabe, sin cortar cabezas
+            trozos_f = []
             while 2 <= largo_ff - hecho:
                 r_f = mp.AppendToTimeline([{"mediaPoolItem": clips_foto[k], "startFrame": 0, "endFrame": largo_ff - hecho,
                                             "mediaType": 1, "trackIndex": PISTA_V, "recordFrame": st + pos_f + hecho}]) or []
@@ -8109,13 +8118,17 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     pass
                 try:                                 # (5-dic, MEDIDO en BODA 1 y 4: «congelado 2,2 s» = la foto
                     #                                  quieta) zoom lento, como las fotos dentro de los tráilers
-                    r_f[0].SetProperty("DynamicZoomEnabled", True)
-                    r_f[0].SetProperty("DynamicZoomEase", resolve.DYNAMIC_ZOOM_EASE_IN_AND_OUT)
+                    if not cabe_f:
+                        r_f[0].SetProperty("DynamicZoomEnabled", True)
+                        r_f[0].SetProperty("DynamicZoomEase", resolve.DYNAMIC_ZOOM_EASE_IN_AND_OUT)
                 except Exception:
                     pass
                 primera = primera or r_f[0]
+                trozos_f.append((r_f[0], hecho))
                 hecho += r_f[0].GetDuration()
             if primera is not None and hecho >= largo_ff - 1:
+                if cabe_f:
+                    fotos_cabe += [(x_, fotos_en[k], x_.GetDuration(), n_fotos, d_, hecho) for x_, d_ in trozos_f]
                 puestos.append((primera, hueco))
                 n_fotos += 1
                 pos_f += largo_ff
@@ -8315,6 +8328,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     except Exception:
                         pass
                     primero = primero or r[0]
+                    if _mejora_n(2959) and ancho > alto:
+                        fotos_cabe.append((r[0], final["item"], r[0].GetDuration(), n_fotos, hecho, max(final_f, hecho + r[0].GetDuration())))
                     hecho += r[0].GetDuration()
                     puestos.append((r[0], {"entra": "fundido" if r[0] is primero else "corte"}))
             else:
@@ -8333,6 +8348,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             _poner_musica(mp, tl, root, info, falta_musica, st, fps, log)
         except Exception as ex:
             log("Aviso: plantilla «%s»: la música no se pudo completar (%s)." % (info.get("nombre", ""), ex))
+    if fotos_cabe:                                # (25-dic, mejora 2959) sin dejar a nadie sin cabeza: foto_cabe
+        try:
+            import foto_cabe
+            foto_cabe.medir([f_[1] for f_ in fotos_cabe], log)
+            try:                                  # la de pie entra entera, con los lados llenos (si DaVinci trae ese efecto)
+                lados = g["_efecto_relleno"]()
+            except Exception:
+                lados = None
+            r_fc = foto_cabe.poner(fotos_cabe, fps, resolve, mp, tl, lados, log)
+            log("  plantilla: %d foto%s con su movimiento sin cortar cabezas%s." % (
+                r_fc["movidas"], "" if r_fc["movidas"] == 1 else "s", "; %d quietas" % r_fc["quietas"] if r_fc["quietas"] else ""))
+        except Exception as ex:
+            log("Aviso: las fotos de la plantilla quedan sin movimiento (%s)" % ex)
     # 3b) estabilizador propio (ANTES del primer render del clip: DaVinci reusa lo ya renderizado)
     n_est = 0
     # (5-dic, MEDIDO: DaVinci se CAÍA al hacer suyo el comp del estabilizador —export/import—: en el armado real de las

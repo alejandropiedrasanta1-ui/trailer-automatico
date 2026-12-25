@@ -12,9 +12,10 @@ mamba-ssm para ir rápido, que no hay en Windows); da lo mismo que la suya (prob
 
     python motor_isolator.py <tarea.json>
     tarea: {"modelo": <denoiser.safetensors>, "ffmpeg": <ruta>, "resto_db": -18, "libre_gb": 3, "voces": "todas",
+            "sin_eco": <pesos de motor_sineco, o None>,
             "tramos": [{"ruta", "ini", "fin", "sale": <wav>, "resto_db", "deja": [[a, b]], "deja_db"}]}
 resto_db: cuánto se baja lo que rodea a la voz; en los segundos «deja» de la toma (aplausos, risas) solo deja_db.
-Una línea JSON por tramo: {"sale", "voz_db", "resto_db"} o {"sale", "error"}; {"error"} si no puede empezar; {"fin": 1}.
+Una línea JSON por tramo: {"sale", "voz_db", "resto_db", "eco"} o {"sale", "error"}; {"error"} si no puede empezar; {"fin": 1}.
 """
 import json
 import math
@@ -28,7 +29,7 @@ import torch.nn.functional as F
 from torch import nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from voz_archivo import decir, guardar, leer, limpio  # noqa: E402
+from voz_archivo import decir, guardar, leer, limpio, retumba  # noqa: E402
 
 SR, N_FFT, SALTO, ANCHO, CABEZAS = 48000, 2048, 480, 512, 8
 ESTADO, CONV, TOPE_RESIDUO = 16, 4, 0.5
@@ -265,6 +266,22 @@ def separar(m, a, disp):
     return (out / peso.clamp(min=1e-6)).cpu().numpy()
 
 
+def _menos_eco(ruta, v, disp, red):
+    """(mejora 3057) La misma voz con menos eco, si retumba (None si no, o si algo falla: se queda la separada)."""
+    if not ruta or not disp.startswith("cuda") or not retumba(v):
+        return None
+    try:
+        torch.cuda.empty_cache()
+        if not red:
+            import motor_sineco
+            red.extend((motor_sineco, motor_sineco.cargar(ruta, disp)))
+        return red[0].quitar(red[1], v, disp)
+    except Exception:
+        return None
+    finally:
+        torch.cuda.empty_cache()
+
+
 def main(tarea):
     libre = torch.cuda.mem_get_info()[0] / 2.0 ** 30 if torch.cuda.is_available() else 0.0
     disp = tarea.get("disp") or ("cuda" if torch.cuda.is_available() and libre >= float(tarea.get("libre_gb") or 0) else "")
@@ -275,15 +292,16 @@ def main(tarea):
         return
     m = cargar(tarea["modelo"], disp)
     m.quien = VOCES.get(tarea.get("voces"), VOCES["todas"])
-    db = lambda z: round(20 * float(np.log10(np.sqrt((z ** 2).mean()) + 1e-9)), 1)
+    db, red = lambda z: round(20 * float(np.log10(np.sqrt((z ** 2).mean()) + 1e-9)), 1), []
     for t in tarea["tramos"]:
         try:
             x = leer(tarea["ffmpeg"], t["ruta"], t["ini"], t["fin"], SR)
             if x.shape[1] < SR // 2:
                 raise RuntimeError("sin audio")
             v = separar(m, x.mean(0), disp)
-            guardar(tarea["ffmpeg"], t["sale"], limpio(t, x, v, tarea["resto_db"], SR), SR)
-            decir(sale=t["sale"], voz_db=db(v), resto_db=db(x - v))
+            seca = _menos_eco(tarea.get("sin_eco"), v, disp, red)
+            guardar(tarea["ffmpeg"], t["sale"], limpio(t, x, v, tarea["resto_db"], SR, seca), SR)
+            decir(sale=t["sale"], voz_db=db(v), resto_db=db(x - v), eco=int(seca is not None))
         except Exception as ex:
             decir(sale=t["sale"], error=("%s: %s" % (ex.__class__.__name__, ex))[:200])
 

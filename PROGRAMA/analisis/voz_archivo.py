@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-voz_archivo.py - (25-dic) Leer el sonido de un tramo de una toma y guardar la voz limpia: lo mismo para las tres IA que limpian
-(motor_isolator y motor_roformer, con el Python del motor de IA; voz_ligera, dentro del programa). Solo numpy y ffmpeg.
+voz_archivo.py - (25-dic) Leer el sonido de un tramo de una toma y guardar la voz limpia: lo mismo para las IA que limpian
+(motor_isolator, motor_roformer y motor_sineco, con el Python del motor de IA). Solo numpy y ffmpeg.
 """
 import json
 import os
@@ -35,6 +35,41 @@ def leer(ffmpeg, ruta, ini, fin, sr=48000):
     if nivel.min() < nivel.max() * 0.05:                                # un canal muerto: el vivo a los dos lados
         x[int(nivel.argmin())] = x[int(nivel.argmax())]
     return x
+
+
+def a_16k(x):
+    """De 48 a 16 kHz, sin scipy ni torchaudio: por su espectro, con un respiro en las puntas."""
+    n, aire = len(x) // 3, 4800
+    y = np.pad(x[:n * 3], (aire, aire + (-(n * 3 + 2 * aire)) % 6))
+    f = np.fft.rfft(y)[:len(y) // 6 + 1]
+    f[-160:] *= np.linspace(1.0, 0.0, 160)
+    return (np.fft.irfft(f, len(y) // 3) / 3.0)[aire // 3:aire // 3 + n].astype(np.float32)
+
+
+def cola(x):
+    """Cuánto retumba quien habla (x: mono a 16 kHz): (dB que cae en 0,16 s tras lo fuerte, qué parte de su vaivén late sílaba a
+    sílaba -3 a 8 veces por segundo-, cuánto vaivén tiene). En una nave cae despacio y casi no late."""
+    n = 320
+    e = 10 * np.log10((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(1) + 1e-10)
+    alto = np.flatnonzero(e[:-8] > np.percentile(e, 80))
+    cae = float(np.median(e[alto] - e[alto + 8])) if len(alto) else 9.0
+    w = np.lib.stride_tricks.sliding_window_view(x, 1024)[::256] * np.hanning(1024)
+    v = np.sqrt((np.abs(np.fft.rfft(w, axis=1))[:, 16:256] ** 2).sum(1))
+    v = v / (v.mean() + 1e-9)
+    q, f = np.abs(np.fft.rfft(v - v.mean())) ** 2, np.fft.rfftfreq(len(v), 256.0 / 16000)
+    return cae, float(q[(f >= 3) & (f <= 8)].sum() / (q[(f > 0.3) & (f <= 20)].sum() + 1e-9)), float(v.std())
+
+
+NAVE_S, NAVE_CAE_DB, NAVE_LATE = 8.0, 4.0, 0.17
+
+
+def retumba(a):
+    """¿Quien habla está en una nave que retumba? (a: la voz ya separada, mono a 48 kHz, el tramo entero) MEDIDO en 29 trozos de la
+    boda 62: los 11 de la iglesia caen de 2,0 a 3,4 dB y laten del 10 al 15 %; de los demás, el que cae así late un 19 o más."""
+    if len(a) < NAVE_S * 48000:
+        return False
+    cae, late, _vaiven = cola(a_16k(a))
+    return cae < NAVE_CAE_DB and late < NAVE_LATE
 
 
 def guardar(ffmpeg, ruta, x, sr=48000):
@@ -73,10 +108,13 @@ def habla_db(v, sr=48000):
     return 10 * float(np.log10(e[e >= np.percentile(e, 95) * 0.01].mean() + 1e-12)) if len(e) else -120.0
 
 
-def limpio(t, x, voz, resto_db, sr=48000):
-    """Lo que se guarda: la voz (al centro), el lugar por debajo, con sus dos lados, y todo más fuerte si se grabó bajito."""
+def limpio(t, x, voz, resto_db, sr=48000, suena=None):
+    """Lo que se guarda: la voz (al centro), el lugar por debajo, con sus dos lados, y todo más fuerte si se grabó bajito.
+    suena (mejora 3057): cómo se oye esa voz, si ya no es como se separó (con menos eco)."""
     v = voz[None] if voz.ndim == 1 else voz
-    otro, dice = x - v, habla_db(v, sr)
+    otro = x - v
+    v = v if suena is None else suena[None]
+    dice = habla_db(v, sr)
     if dice < -70.0:                                         # ahí nadie habla
         return v + otro * lugar(t, x.shape[1], resto_db, sr)
     baja, deja = float(t.get("resto_db", resto_db)), []
