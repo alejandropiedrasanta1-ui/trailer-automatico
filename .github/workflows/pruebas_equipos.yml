@@ -10,6 +10,8 @@
 #   solo = actualizar: nada mas eso.   solo = windows | mac: lo publicado, solo ahi (instalar, abrir, cerrar y desinstalar).
 #   macs = ["macos-14"]: en que Mac (de fabrica, 15 y 26); vale para mac, actualizar y estilos.
 #   compilacion = <numero de una ejecucion de «Instaladores Mac»>: con solo = mac, prueba ESE .dmg, sin publicarlo.
+#   manifiesto = <version.json firmado, en base64>: con solo = actualizar y compilacion, un cliente de antes se actualiza a ESE .dmg, que
+#   se sirve desde el propio equipo (sus direcciones son http://127.0.0.1:8899/...): se prueba la actualizacion ANTES de publicarla. Solo Mac.
 # Actions > "Pruebas en varios equipos" > Run workflow. Resultados, registros y capturas en "Artifacts".
 name: Pruebas en varios equipos
 on:
@@ -28,7 +30,11 @@ on:
         type: string
         default: '["macos-15", "macos-26"]'
       compilacion:
-        description: "Con solo = mac: la ejecucion de «Instaladores Mac» que se prueba, sin publicar (vacio = lo publicado)"
+        description: "La ejecucion de «Instaladores Mac» que se prueba, sin publicar (vacio = lo publicado)"
+        type: string
+        default: ""
+      manifiesto:
+        description: "Con solo = actualizar y compilacion: el version.json firmado, en base64"
         type: string
         default: ""
 permissions:
@@ -93,7 +99,7 @@ jobs:
           path: prueba/
           retention-days: 5
   actualizar-windows:
-    if: ${{ inputs.solo == '' || inputs.solo == 'actualizar' }}
+    if: ${{ (inputs.solo == '' || inputs.solo == 'actualizar') && inputs.manifiesto == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -132,6 +138,22 @@ jobs:
           N="Actualizar_Trailer_automatico_Mac_AppleSilicon_$DESDE.dmg"
           curl -fsSL "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$DESDE/$N" -o "3 INSTALADORES/Mac/$N"
           ls -la "3 INSTALADORES/Mac"
+      - name: Servir la nueva desde aqui, sin publicarla
+        if: ${{ inputs.manifiesto != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPILACION: ${{ inputs.compilacion }}
+          MANIFIESTO: ${{ inputs.manifiesto }}
+        run: |
+          S="$RUNNER_TEMP/servidor"; mkdir -p "$S"
+          gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*-publico' --dir "$RUNNER_TEMP/bajado"
+          find "$RUNNER_TEMP/bajado" -type f -exec mv {} "$S/" \;
+          (cd "$S" && ls -la && shasum -a 256 -c *.sha256)
+          printf '%s' "$MANIFIESTO" | base64 --decode > "$S/version.json"
+          nohup python3 -m http.server 8899 --bind 127.0.0.1 --directory "$S" > "$RUNNER_TEMP/servidor.log" 2>&1 &
+          sleep 2
+          curl -fsS http://127.0.0.1:8899/version.json | python3 -c 'import json, sys; e = json.load(sys.stdin)["estable"]; print("se sirve la", e["version"], e["archivos"]["mac_arm64"])'
+          echo "PUBLICADA_JSON=http://127.0.0.1:8899/version.json" >> "$GITHUB_ENV"
       - name: Instalarla y actualizar a la ultima
         env:
           PROBAR_ACTUALIZACION: '1'

@@ -63,7 +63,37 @@ PY
 }
 VER_TXT() { cat "$(find "$1" -name version.txt 2>/dev/null | head -1)" 2>/dev/null | tr -d ' \r\n'; }
 montar() { hdiutil attach "$1" -noverify ${2:-} | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//'; }
-PUBLICADA_JSON="https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json"
+# (25-dic) la app instalada, con un guion dentro (guion_actualizar.py) que contesta «Actualizar» a su aviso; lo demas lo hace el programa: baja la
+# nueva, se cierra, el servicio la instala y lo vuelve a abrir. $1 = de quien es el boton
+con_el_boton() {
+    local Q="$1" DE P T INI C
+    C="$SAL/$(echo "$1" | tr -c 'a-zA-Z0-9.\n' '_')"
+    DE="$(VER_TXT "$APP")"
+    cp "$(dirname "$0")/guion_actualizar.py" "$APP/Contents/Frameworks/medir_fluidez.py"
+    codesign --force --deep --sign - "$APP" >/dev/null 2>&1
+    INI=$(date +%s)
+    TRAILER_MEDIR_FLUIDEZ="$C" "$BIN" > "$C.txt" 2>&1 &
+    P=$!
+    for i in $(seq 1 150); do
+        [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && ! kill -0 $P 2>/dev/null && pgrep -f "$BIN" >/dev/null && break
+        sleep 2
+    done
+    T=$(( $(date +%s) - INI ))
+    cp "$DATOS/actualizacion/fondo.log" "$C.fondo.log" 2>/dev/null
+    grep -q "Actualizar" "$C/avisos.txt" 2>/dev/null && ok "$Q: el programa avisa de la $PUBLICADA y se pulsa «Actualizar»" \
+        || falla "$Q: el programa no aviso de la version nueva: $(tail -1 "$C/avisos.txt" 2>/dev/null | cut -c1-140)"
+    kill -0 $P 2>/dev/null && falla "$Q: el programa sigue abierto, no se cerro para actualizarse" || ok "$Q: el programa se cierra solo"
+    [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && ok "$Q: actualizada de la $DE a la $PUBLICADA (en $T s desde que se abre, sin contrasena)" \
+        || falla "$Q: no se actualizo (sigue en $(VER_TXT "$APP")): $(tail -1 "$C.fondo.log" 2>/dev/null | cut -c1-140)"
+    codesign -v --deep "$APP" 2>/dev/null && ok "$Q: la firma de la app verifica" || falla "$Q: la firma de la app no verifica"
+    sleep 15; foto "4_$(basename "$C")"
+    pgrep -f "$BIN" >/dev/null && ok "$Q: el programa se volvio a abrir solo" || falla "$Q: el programa no se volvio a abrir"
+    grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && grep -q "no se borra" "$CAN" 2>/dev/null && ok "$Q: siguen su evento y su cancion" || falla "$Q: se perdio algo de la persona"
+    pkill -f "$BIN" 2>/dev/null; sleep 4
+}
+# (25-dic) con otra direccion (pruebas_equipos.yml, «manifiesto») el cliente se actualiza a una compilacion sin publicar, servida desde aqui
+DE_SIEMPRE="https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json"
+PUBLICADA_JSON="${PUBLICADA_JSON:-$DE_SIEMPRE}"
 
 DMG="$(ls "$BASE/3 INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
 [ -f "$DMG" ] || { falla "no hay .dmg en 3 INSTALADORES/Mac"; exit 1; }
@@ -305,6 +335,14 @@ d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 d["nombre_xv"] = "Ana y Jose (cliente)"
 json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$EST"
     echo "no se toca" > "$DATOS/trabajo/de la persona.txt"
+    if [ "$PUBLICADA_JSON" != "$DE_SIEMPRE" ]; then
+        python3 -c 'import json, os, sys
+p, url = sys.argv[1:3]
+d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+d["url_actualizaciones"] = url
+json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$DATOS/config.json" "$PUBLICADA_JSON"
+        nota "la $PUBLICADA se sirve desde este equipo: no esta publicada"
+    fi
     # su cancion, dentro de la app vieja (asi venia en el instalador completo): al abrirla, el programa la guarda aparte
     AUD="$(dirname "$(find "$APP" -name version.txt 2>/dev/null | head -1)")/recursos/audio"
     CAN="/Users/Shared/TrailerAutomatico/audio/cancion del cliente.mp3"
@@ -346,25 +384,14 @@ p = [int(x) for x in sys.argv[1].split(".")]
 print("%d.%d.%d" % ((p[0], p[1], p[2] - 1) if p[2] else (p[0], p[1] - 1, 999)))' "$PUBLICADA")"
     printf '%s' "$BAJA" > "$(find "$APP" -name version.txt 2>/dev/null | head -1)"
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $BAJA" "$APP/Contents/Info.plist"
-    cp "$(dirname "$0")/guion_actualizar.py" "$APP/Contents/Frameworks/medir_fluidez.py"
-    codesign --force --deep --sign - "$APP" >/dev/null 2>&1
     [ "$(VER_TXT "$APP")" = "$BAJA" ] && ok "la $PUBLICADA, con el numero rebajado a la $BAJA" || falla "no pude rebajarle el numero"
-    INI=$(date +%s)
-    TRAILER_MEDIR_FLUIDEZ="$SAL/boton" "$BIN" > "$SAL/boton_salida.txt" 2>&1 &
-    P=$!
-    for i in $(seq 1 150); do [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && ! kill -0 $P 2>/dev/null && pgrep -f "$BIN" >/dev/null && break; sleep 2; done
-    T=$(( $(date +%s) - INI ))
-    cp "$DATOS/actualizacion/fondo.log" "$SAL/fondo_boton.log" 2>/dev/null
-    grep -q "Actualizar" "$SAL/boton/avisos.txt" 2>/dev/null && ok "con el boton: el programa avisa de la $PUBLICADA y se pulsa «Actualizar»" \
-        || falla "con el boton: el programa no aviso de la version nueva: $(tail -1 "$SAL/boton/avisos.txt" 2>/dev/null | cut -c1-140)"
-    kill -0 $P 2>/dev/null && falla "con el boton: el programa sigue abierto, no se cerro para actualizarse" || ok "con el boton: el programa se cierra solo"
-    [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && ok "con el boton: actualizada de la $BAJA a la $PUBLICADA (en $T s desde que se abre, sin contrasena)" \
-        || falla "con el boton no se actualizo (sigue en $(VER_TXT "$APP")): $(tail -1 "$SAL/fondo_boton.log" 2>/dev/null | cut -c1-140)"
-    codesign -v --deep "$APP" 2>/dev/null && ok "con el boton: la firma de la app verifica" || falla "con el boton: la firma de la app no verifica"
-    sleep 15; foto 4_con_el_boton
-    pgrep -f "$BIN" >/dev/null && ok "con el boton: el programa se volvio a abrir solo" || falla "con el boton: el programa no se volvio a abrir"
-    grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && grep -q "no se borra" "$CAN" 2>/dev/null && ok "con el boton: siguen su evento y su cancion" || falla "con el boton: se perdio algo de la persona"
-    pkill -f "$BIN" 2>/dev/null; sleep 4
+    con_el_boton "el boton de la $PUBLICADA"
+
+    # ---- 5b2. y el de la version que tiene el cliente, si ya sirve (hasta la 1.9.145 se cerraba y no instalaba nada)
+    if [ "$(printf '%s\n1.9.146\n' "$V0" | sort -V | head -1)" = 1.9.146 ]; then
+        "$BIN" --tarea instalar_dmg "$DMG" > "$SAL/volver_a_la_vieja.txt" 2>&1
+        [ "$(VER_TXT "$APP")" = "$V0" ] && con_el_boton "el boton de la $V0" || falla "no volvi a la $V0: $(tail -1 "$SAL/volver_a_la_vieja.txt" | cut -c1-160)"
+    else nota "el boton de la $V0 no instala (se arreglo en la 1.9.146): ese cliente se actualiza solo, con el programa cerrado"; fi
 fi
 
 # ---- 5c. los dos estilos de la ventana con el programa instalado: abrirlo tal cual y, sobre una copia con el guion dentro, con el raton
