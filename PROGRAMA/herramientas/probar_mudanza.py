@@ -10,6 +10,7 @@ Cada prueba sale de una manera REAL de perder archivos que encontró la revisió
 sin preguntar). Regla que valen todas: la mudanza no borra nada; lo de antes solo se va con liberar(), y nada de lo que hubiera en
 cualquiera de los dos sitios deja de estar en la casa.
 """
+import atexit
 import hashlib
 import json
 import os
@@ -23,6 +24,9 @@ import time
 AQUI = os.path.dirname(os.path.abspath(__file__))
 NUCLEO = os.path.join(os.path.dirname(AQUI), "nucleo")
 sys.path.insert(0, NUCLEO)
+if "TRAILER_PAPELERA" not in os.environ:                     # nunca la Papelera de verdad de la persona (papelera.enviar)
+    os.environ["TRAILER_PAPELERA"] = os.path.join(tempfile.gettempdir(), "papelera_de_pruebas_%d" % os.getpid())
+    atexit.register(shutil.rmtree, os.environ["TRAILER_PAPELERA"], True)
 HIJO = r'''
 import os, sys, json, time
 sys.path.insert(0, %(nucleo)r)
@@ -549,6 +553,9 @@ def p22_renombrado_y_borrado(aqui, lejos):
         ver(sorted(os.listdir(tarj)) == ["VIDEO HORIZONTAL 001 A-ROLL.MP4"], "la toma renombrada, una sola vez", os.listdir(tarj))
         ver(os.path.isfile(os.path.join(casa, "EVENTOS TERMINADOS", "EVENTO TERMINADO - BODA ANA", "VIDEO TERMINADO", "TRAILER FINAL.mp4")) == (traer == "1"),
             "lo borrado, lo que ella dijo: %s" % ("vuelve" if traer == "1" else "se quita"))
+        if traer != "1":
+            ver(donde_esta(hashlib.md5(b"".join(open(os.path.join(d, f), "rb").read() for d, _d, fs in os.walk(os.environ["TRAILER_PAPELERA"]) for f in fs if f == "TRAILER FINAL.mp4")).hexdigest(),
+                           os.environ["TRAILER_PAPELERA"]), "   y no se borra: está en la Papelera")
 
 
 def p23_cortada_y_a_otra_carpeta(aqui, lejos):
@@ -1011,7 +1018,8 @@ def p32_huerfanos(aqui, lejos):
     antes = huella(d)
     c, fin, err = u.correr(e, "abrir")
     pend, queda = json.loads(fin.split(" ", 2)[2]), huella(os.path.join(d, ".mudanza"))
-    ver(sorted(os.path.basename(x) for x in queda) == ["EL VALS.mp4", "XV.mp4", "config.json", "de_quien.json", "llevo.txt"], "en la primera solo queda lo que no está igual aquí", sorted(queda))
+    ver(sorted(os.path.basename(x) for x in queda) == ["EL VALS.mp4", "XV.mp4", "de_quien.json", "llevo.txt"], "en la primera solo queda lo que no está igual aquí", sorted(queda))
+    ver([x for x in huella(os.path.join(e, "Datos", "respaldos")) if x.endswith("Datos\\config.json")], "   y los ajustes de entonces, que no se preguntan, en respaldos", sorted(huella(os.path.join(e, "Datos", "respaldos"))))
     ver(len(antes) > 80 and [x for x in pend[1] if x.startswith(d)] and os.path.isfile(os.path.join(d, "mis cosas", "nota.txt")), "se pregunta por ello, y lo de la persona ni se mira", pend)
     os.environ["PRUEBA_TRAER"] = "1"
     c, fin, err = u.correr(e, "liberar")
@@ -1024,7 +1032,8 @@ def p32_huerfanos(aqui, lejos):
 
 
 def p33_no_se_toca(aqui, lejos):
-    """En la carpeta cancelada puede haber lo ÚNICO que hay (algo del mismo disco a medio mover), o su disco no está conectado: no se toca."""
+    """En la carpeta cancelada puede haber lo ÚNICO que hay (algo del mismo disco a medio mover): sigue allí hasta que conteste, y entonces pasa a la casa. Con su
+    disco sin conectar, no se toca nada."""
     for i, resto in enumerate(("cerca", "cerca.json")):
         u, d, e = Usuario(aqui, "u%d" % i), os.path.join(lejos, "D%d" % i), os.path.join(lejos, "E%d" % i)
         u.correr(d, antes=COPIADO_Y_CORTADO)
@@ -1032,8 +1041,16 @@ def p33_no_se_toca(aqui, lejos):
             poner(os.path.join(d, ".mudanza", "cerca.json"), "[]")
         else:
             poner(os.path.join(d, ".mudanza", "cerca", "0", "boda.mp4"), b"lo unico")
-        antes = huella(os.path.join(d, ".mudanza"))
-        ver(u.correr(e)[0] == 0 and u.correr(e, "abrir")[0] == 0 and huella(os.path.join(d, ".mudanza")) == antes, "con «%s» dentro, ni un byte" % resto)
+        ver(u.correr(e)[0] == 0, "con «%s» dentro, en otra carpeta" % resto)
+        c, fin, err = u.correr(e, "abrir")
+        if i:
+            ver(c == 0 and not os.path.exists(d), "   vacío: se recoge como cualquiera", os.path.exists(d) and sorted(huella(d)))
+        else:
+            suyo = os.path.join(d, ".mudanza", "cerca", "0")
+            ver(c == 0 and list(huella(suyo)) == ["boda.mp4"] and suyo in json.loads(fin.split(" ", 2)[2])[1], "   lo único sigue allí, y se pregunta por ello", (fin, err))
+            c, fin, err = u.correr(e, "liberar")
+            hay = [x for x in huella(os.path.join(e, "Lo de antes")) if x.endswith("0\\boda.mp4")]
+            ver(c == 0 and "[]]" in fin and hay and not os.path.exists(d), "   y pasa a «Lo de antes»", (fin, err, hay))
         todo_en(u, e)
     u, d, e = Usuario(aqui, "sin disco"), os.path.join(lejos, "D"), os.path.join(lejos, "E")
     u.correr(d, antes=COPIADO_Y_CORTADO)
@@ -1263,6 +1280,8 @@ def _todo_llego(u, antes, casa, que):
         (fs, ds), (hay, hay_ds) = antes[de], inventario(os.path.join(casa, a))
         for r, x in fs.items():
             y = hay.get(r)
+            if a == "Datos" and r == "llego.txt":         # (un apunte nuestro: cuánto llegó a esa casa)
+                continue
             if r.endswith(".json") and a == "Datos":      # (sus rutas se corrigen: mismo archivo, misma fecha)
                 x, y = x[2:], y and y[2:]
             if x != y:
@@ -1384,6 +1403,7 @@ PRUEBAS = [v for k, v in sorted(((k, v) for k, v in globals().items() if k.start
 
 
 def una(i, aqui, lejos):
+    os.environ["TRAILER_PAPELERA"] = os.path.join(lejos, "papelera")
     f = PRUEBAS[i]
     print("%s. %s" % (f.__name__[1:].split("_")[0], f.__doc__.strip()), flush=True)
     t = time.time()

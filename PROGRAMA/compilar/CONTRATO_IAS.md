@@ -10,20 +10,35 @@ Instalar Trailer automatico X.Y.Z.dat   (solo Windows)
 IA\                                      las piezas: las MISMAS para Windows y Mac
    resumen.txt                           lo que la ventana lee ANTES de copiar nada (abajo)
    indice.json                           índice firmado (Ed25519, las claves de las actualizaciones)
-   LICENCIAS IA.txt
+   AVISOS_IA.txt                         de quién es cada IA, su licencia y de dónde sale (va también dentro del programa)
    <ia>.<n>de<m>.<6 letras>.ia           piezas de menos de 1,9 GB; la ventana NUNCA las abre ni mira sus nombres
 ```
-En el repositorio quedan en `3 INSTALADORES/IA` (y los instaladores en `3 INSTALADORES/Windows` y `/Mac`).
+Las hace `compilar/ia/empaquetar.py` en `D:/TRAILER PAQUETE IA/IA` (los instaladores, en `3 INSTALADORES/Windows` y `/Mac`).
 
 `resumen.txt`, UTF-8 sin BOM, una `clave=valor` por línea (las que no conozcas, sáltalas):
 ```
 formato=1
-ias=31                cuántas IA trae
-windows=27600000000   bytes que ocupan puestas en Windows, con sus motores
-mac=25100000000       lo mismo en Mac
+ias=23                cuántas IA trae
+windows=36319229472   bytes que ocupan puestas en el Windows más completo, con sus motores
+mac=36319229472       lo mismo en Mac
+windows_w0=…  windows_w6=…  windows_w10=…  windows_w12=…     lo que ocupan las de CADA equipo (en Mac: mac_m8, mac_m16, mac_m24)
+ias_w0=…  ias_w6=…  ias_w10=…  ias_w12=…                     y cuántas son (ias_m8, ias_m16, ias_m24)
 piezas_windows=24     cuántas piezas usa cada uno
 piezas_mac=22
 ```
+
+**Cada equipo pone solo las que puede mover** (25-dic). El nivel lo decide `paquete_ia.nivel()`; la ventana calcula el mismo para saber el sitio ANTES de copiar
+(`Instalador.NivelDe`), y tienen que dar siempre lo mismo: con `windows=` a secas, a un equipo modesto se le decía «no cabe» sin ser verdad. Lo compara
+`probar_instalador.py --solo Y` con veinte equipos inventados: quien toque un tope, que lo toque en los dos.
+
+| Windows | memoria de la NVIDIA (la mayor) | memoria del equipo |
+|---|---|---|
+| `w0` | menos de 5,7 GB, o sin NVIDIA | cualquiera |
+| `w6` | de 5,7 a 10 GB | cualquiera; y también con más tarjeta si tiene menos de 24 GB |
+| `w10` | de 10 a 12 GB | 24 GB o más (o no se sabe) |
+| `w12` | 12 GB o más | 24 GB o más (o no se sabe) |
+
+Los GB son de 2³⁰ bytes, redondeados a un decimal. Un `resumen.txt` sin los niveles es de antes: vale `windows=` / `mac=`. `TRAILER_IA_NIVEL` lo fuerza en los dos.
 
 ## 2. Dónde se buscan las piezas (lo hace el programa, en este orden)
 1. La carpeta que le pasa la ventana y su `IA` · 2. junto al instalador y su `IA`, y `IA` una carpeta más arriba ·
@@ -68,7 +83,7 @@ TrailerAutomatico --tarea poner_ias  <estado.txt> [carpeta]     las pone; repeti
 |---|---|---|---|
 | 0 | — | | todo puesto |
 | 3 | `sin_sitio` | bytes que faltan · disco | «Faltan 12 GB en C:» → liberar y «Reintentar», o elegir otro disco. No se ha copiado nada |
-| 4 | `faltan_piezas` | bytes que faltan · cuántas piezas | sin internet y sin las piezas: «Buscar la carpeta IA» (se repite con esa carpeta) o «Más tarde» |
+| 4 | `faltan_piezas` | bytes que faltan · cuántas piezas | falta una pieza, o está dañada, y no hay internet: las demás IA quedan PUESTAS. «Buscar la carpeta IA» (se repite con esa carpeta) o «Más tarde» |
 | 5 | `cancelado` | bytes ya puestos · total | lo puso la ventana; repetir la tarea sigue desde ahí |
 | 1 | `disco` / `otro` | 0 · detalle | «Reintentar» |
 | 2 | — | | tarea desconocida (programa viejo): saltarse el paso |
@@ -76,20 +91,32 @@ TrailerAutomatico --tarea poner_ias  <estado.txt> [carpeta]     las pone; repeti
 **Un ERROR aquí nunca deshace la instalación**: el programa ya funciona; el paso queda en «aviso» y se ofrece reintentar.
 
 ## 4. Qué enseña la ventana (poco texto)
-- **Antes de empezar**: si hay `IA/resumen.txt`, sitio necesario = programa + `windows` (o `mac`) + 3 GB; si no cabe se dice ahí,
+- **Antes de empezar**: si hay `IA/resumen.txt`, sitio necesario = programa + el `windows_<nivel>` (o `mac_<nivel>`) de ese equipo + 3 GB; si no cabe se dice ahí,
   con lo que falta, sin copiar nada. Si ya hay IA puestas (`<Datos>/ia/paquete.json`), este cálculo sobra: lo afina `cuanto_ias`.
-  Sin la carpeta `IA`: «Las IA se bajan ahora, durante la instalación».
+  **Sin la carpeta `IA` al lado (1.9.148, Windows): el instalador ni las nombra, ni las ofrece, ni las baja** (son 43 GB): ese paso no existe (`Instalador.ConIAs`).
 - **Mientras**: una barra por `BYTES`, el nombre de la IA que va y su «para qué», «12 de 31» y lo que falta. Si `FUENTE` es
   internet, la velocidad. Nada más.
 - **Botón**: «Dejarlo para después» (= `.parar`). Volver a abrir el instalador sigue donde iba.
-- **Al final**: «31 IA listas». Desde ahí el programa no vuelve a bajar ninguna.
+- **Al final**: «23 IA listas» (las de ese equipo). Desde ahí el programa no vuelve a bajar ninguna. Si falta alguna: «Instalado. Faltan 3,4 GB de IA: ¿dónde está su
+  carpeta?», con «Buscar carpeta» y «Más tarde».
 
 ## 5. Dónde quedan
 `<Datos>/ia/…` (con casa elegida, `<casa>/Datos/ia`; Windows sin casa, `%LOCALAPPDATA%/TrailerAutomatico/ia`; Mac,
 `~/Library/Application Support/TrailerAutomatico/ia`). Se escriben directo ahí: no hace falta el doble de disco. La ventana no
 toca esa carpeta; al desinstalar se va con los datos, si la persona elige borrarlos.
 
+Si más tarde falta alguna (se dejó para después, cambió de tarjeta, una versión nueva trae otra), el programa la pone solo al abrirse, de las
+mismas piezas (`ia_propia.plan` y `bajar`): de un disco con la carpeta IA o, si `paquete_ia.PUBLICADAS`, de internet.
+
 ## 6. Probar la ventana sin las piezas de verdad
 `TRAILER_IA_SIMULA=<segundos>` en el entorno: `poner_ias` escribe todas sus líneas durante esos segundos sin copiar nada (con
 `TRAILER_IA_SIMULA_FALLO=sin_sitio|faltan_piezas|cancelado|disco|otro` termina en ese fallo). Funciona desde el código:
 `python PROGRAMA/interfaz/trailer_xv.py --tarea poner_ias estado.txt`.
+
+## 7. Probar la ventana CON las piezas de verdad (25-dic)
+(Las IA sin ventana: `herramientas/probar_paquete_ia.py` las pone con cortes, daños y sin sitio; `herramientas/probar_ias_puestas.py` le pregunta
+algo a cada una en un equipo limpio de mentira.)
+
+`python PROGRAMA/herramientas/probar_instalador.py --ias "D:/TRAILER PAQUETE IA/IA" --en D:/carpeta [--nivel w0] [--fotos <carpeta>]`: el recorrido entero en una carpeta
+de prueba (lo que pide, los nombres, «Más tarde» y seguir, actualizar, una pieza dañada, sin la carpeta y sin sitio), con una foto de cada pantalla. No toca nada de la
+persona (`TRAILER_IA_SOLO_AQUI=1`, sin internet). Escribe lo que pesen: 5,6 GB con `w0`, 36 con `w12`.

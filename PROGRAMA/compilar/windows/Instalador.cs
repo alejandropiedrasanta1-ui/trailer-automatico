@@ -216,6 +216,8 @@ static class Instalador
     public static bool Callado { get { return PRUEBA && Vista && Captura != null || Sola; } }
     /// <summary>Otra de las pruebas: la ventana de verdad, sin verse, pulsa ella sola lo que pulsaría la persona y se cierra al terminar.</summary>
     public static bool Sola { get { return PRUEBA && Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_SOLA") == "1"; } }
+    /// <summary>TRAILER_INSTALADOR_FOTOS=<carpeta>, con Sola: no pulsa ni se cierra sola; se le pide con mensajes (0x8001 pulsar · 0x8002 foto, <carpeta>\<n>.png · 0x8003 «Más tarde»).</summary>
+    public static string Fotos { get { return Sola ? Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_FOTOS") : null; } }
     public static string Resultado = null;                       // por qué no se pudo, o null
 
     [STAThread]
@@ -435,9 +437,67 @@ static class Instalador
     public static void DondeEstaba() { Destino = Antes; Casa = CasaAntes; }
 
     // ------------------------------------------------------------------ las IA (compilar/CONTRATO_IAS.md)
-    public static bool ConIAs { get { return !PRUEBA || Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_IAS") == "1"; } }
+    /// <summary>¿Trae las IA? Solo si su carpeta está al lado: si no, ni se nombran, ni se ofrecen, ni se bajan (son 43 GB).</summary>
+    public static bool ConIAs { get { return (!PRUEBA || Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_IAS") == "1") && ResumenIAs() != null; } }
 
-    /// <summary>{cuántas IA, bytes} de IA\resumen.txt, si las piezas están junto a este instalador; null = se traen de internet.</summary>
+    /// <summary>(25-dic) No todas van en todos: las que este equipo puede mover. Tiene que dar SIEMPRE lo mismo que paquete_ia.nivel(), que es quien las pone (si no,
+    /// a un equipo modesto se le decía «no cabe» sin ser verdad): lo compara probar_instalador.py, sección Y.</summary>
+    public static string NivelDe(double video, double ram)
+    {
+        if (video < 6 - 0.3) return "w0";                        // sin NVIDIA, o de menos de 6 GB (una de 6 dice un poco menos)
+        if (video < 10 || (ram > 0 && ram < 24)) return "w6";
+        return video >= 12 ? "w12" : "w10";
+    }
+
+    static string NivelIAs()
+    {
+        string n = Environment.GetEnvironmentVariable("TRAILER_IA_NIVEL");
+        return string.IsNullOrEmpty(n) ? NivelDe(VideoNvidia(), Ram()) : n;
+    }
+
+    /// <summary>La memoria de la mayor tarjeta NVIDIA, en GB con un decimal; 0 = no hay. Como equipo._gpus y rendimiento.vram_gb: el mismo registro de Windows.</summary>
+    const double GIB = 1073741824.0;                             // (así miden la memoria Python y Windows; GB, los discos)
+    static double VideoNvidia()
+    {
+        double mayor = 0;
+        string fingida = Environment.GetEnvironmentVariable("TRAILER_VRAM_GB");
+        if (!string.IsNullOrEmpty(fingida) && double.TryParse(fingida, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out mayor)) return mayor;
+        mayor = 0;
+        try
+        {
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+                foreach (string n in k.GetSubKeyNames())
+                    try
+                    {
+                        uint cual;
+                        if (!uint.TryParse(n, out cual)) continue;
+                        using (RegistryKey t = k.OpenSubKey(n))
+                        {
+                            if ((t.GetValue("DriverDesc") as string ?? "").IndexOf("nvidia", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            object m = t.GetValue("HardwareInformation.qwMemorySize");
+                            byte[] y = m == null ? t.GetValue("HardwareInformation.MemorySize") as byte[] : null;
+                            if (m == null && y == null) m = t.GetValue("HardwareInformation.MemorySize");
+                            double b = m is long ? (long)m : m is int ? (uint)(int)m : y != null && y.Length >= 4 ? BitConverter.ToUInt32(y, 0) : 0;
+                            mayor = Math.Max(mayor, Math.Round(b / GIB, 1));
+                        }
+                    }
+                    catch { }                                    // (hay claves de ahí que no se dejan leer)
+        }
+        catch { }
+        return mayor;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct EstadoMemoria { public uint largo, carga; public ulong total, libre, pagina, paginaLibre, virtual_, virtualLibre, extra; }
+    [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref EstadoMemoria m);
+
+    static double Ram()
+    {
+        EstadoMemoria m = new EstadoMemoria();
+        m.largo = (uint)Marshal.SizeOf(typeof(EstadoMemoria));
+        return GlobalMemoryStatusEx(ref m) ? Math.Round(m.total / GIB, 1) : 0;
+    }
+
+    /// <summary>{cuántas IA, bytes} de IA\resumen.txt para este equipo, si las piezas están junto a este instalador; null = se traen de internet.</summary>
     static long[] resumenIAs = null;
     static bool resumenVisto = false;
     public static long[] ResumenIAs()
@@ -451,17 +511,36 @@ static class Instalador
             {
                 string f = d == null ? null : Path.Combine(d, "resumen.txt");
                 if (f == null || !File.Exists(f)) continue;
-                long n = 0, b = 0;
+                Dictionary<string, long> dice = new Dictionary<string, long>();
                 foreach (string l in File.ReadAllLines(f, Encoding.UTF8))
                 {
-                    if (l.StartsWith("ias=")) long.TryParse(l.Substring(4).Trim(), out n);
-                    if (l.StartsWith("windows=")) long.TryParse(l.Substring(8).Trim(), out b);
+                    int i = l.IndexOf('=');
+                    long cuanto;
+                    if (i > 0 && long.TryParse(l.Substring(i + 1).Trim(), out cuanto)) dice[l.Substring(0, i).Trim()] = cuanto;
                 }
+                long n, b;
+                string nivel = NivelIAs();
+                if (!dice.TryGetValue("windows_" + nivel, out b)) dice.TryGetValue("windows", out b);      // (un paquete de antes de los niveles)
+                if (!dice.TryGetValue("ias_" + nivel, out n)) dice.TryGetValue("ias", out n);
                 if (b > 0) return resumenIAs = new long[] { n, b };
             }
         }
         catch { }
         return null;
+    }
+
+    /// <summary>« Faltan 8 IA: siguen donde iban.», si se dejaron para después; vacío si están todas, si no se empezó, o si no se sabe (no hay carpeta IA al lado).</summary>
+    static string IAsPendientes(string casa)
+    {
+        try
+        {
+            long[] r = ConIAs ? ResumenIAs() : null;
+            string puestas = Path.Combine(casa, "Datos", "ia", "paquete.json");
+            if (r == null || !File.Exists(puestas)) return "";
+            long faltan = r[0] - System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(puestas), "\"huella\"").Count;      // (una por IA: paquete_ia._apuntar)
+            return faltan <= 0 ? "" : faltan == 1 ? " Falta una IA: sigue donde iba." : " Faltan " + faltan + " IA: siguen donde iban.";
+        }
+        catch { return ""; }
     }
 
     /// <summary>Lo que ocuparán las IA que falten (0 si ya están, o si no se sabe porque se traen de internet).</summary>
@@ -652,7 +731,7 @@ static class Instalador
         bool yaEsCasa = casa != null && File.Exists(Path.Combine(casa, MARCA_CASA));       // (25-dic) el disco está, con otra letra: su trabajo es este
         if (SinDisco != null && !yaEsCasa) return "Tu trabajo está en " + SinDisco + ", que no está conectado. Conéctalo y vuelve a abrirme.";
         if (casa == null) return DatosAntes < 0 ? "Midiendo lo que ya tienes…" : "Se actualiza donde está. Con CAMBIAR, todo junto en otra carpeta o disco.";
-        if (MismaRuta(casa, CasaAntes)) return "Se actualiza aquí mismo.";
+        if (MismaRuta(casa, CasaAntes)) return "Se actualiza aquí mismo." + IAsPendientes(casa);
         if (AMedias != null && MismaRuta(casa, AMedias)) return YaLlego(casa) > 0 ? "Sigo donde iba: ya hay " + Gigas(YaLlego(casa)) + " GB aquí." : "Sigo donde iba.";
         if (DatosAntes < 0 && Antes != null) return "Midiendo lo que ya tienes…";
         if (DatosAntes <= 0 && yaEsCasa) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
@@ -885,14 +964,90 @@ static class Instalador
         return false;
     }
 
-    // (2-dic) La version nueva (carpeta «desde», ya entera) encima de la instalada, archivo por archivo, cuando la carpeta
-    // no se puede cambiar entera (DaVinci tiene abiertos sonidos del programa). Primero se mira TODO: un archivo ocupado
-    // que no cambio (mismo tamaño) se deja; si uno ocupado cambio, no se copia nada y devuelve el motivo. null = hecho.
+    const string APARTADOS = "_apartados.txt";                   // en la carpeta del programa: los «x.viejo» que seguían en uso (mudanza.limpiar_apartados)
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string ruta, uint acceso, uint comparte, IntPtr nada, uint como, uint marcas, IntPtr plantilla);
+
+    /// <summary>¿Se deja renombrar, aunque esté en uso? Un .exe o una .dll cargados, sí; lo que otro programa abrió sin permitirlo (un sonido en DaVinci), no.</summary>
+    static bool SePuedeApartar(string f)
+    {
+        for (int k = 0; k < 5; k++)                              // (el antivirus lo tiene un instante)
+        {
+            using (Microsoft.Win32.SafeHandles.SafeFileHandle h = CreateFileW(f, 0x10000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (!h.IsInvalid) return true;
+            Thread.Sleep(200);
+        }
+        return false;
+    }
+
+    static void Renombrar(string a, string b)
+    {
+        for (int k = 0; ; k++)
+            try { File.Move(a, b); return; }
+            catch (Exception) { if (k >= 5) throw; Thread.Sleep(200); }
+    }
+
+    static readonly byte[] unTrozo = new byte[1 << 20], otroTrozo = new byte[1 << 20];
+
+    /// <summary>¿Son iguales por dentro? null: pesan lo mismo y uno no se deja leer.</summary>
+    static bool? MismoContenido(string a, string b)
+    {
+        try
+        {
+            if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+            using (FileStream f = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (FileStream g = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                for (int n; (n = f.Read(unTrozo, 0, unTrozo.Length)) > 0; )
+                {
+                    int m = 0;
+                    for (int k; m < n && (k = g.Read(otroTrozo, m, n - m)) > 0; ) m += k;
+                    if (m != n) return false;
+                    for (int i = 0; i < n; i++) if (unTrozo[i] != otroTrozo[i]) return false;
+                }
+            return true;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Los «x.viejo» de otra actualización que ya nadie usa se van. Si se cortó justo entre apartar uno y poner el nuevo, el de antes vuelve a su sitio. Devuelve cuántos siguen en uso.</summary>
+    static int LimpiarApartados(string programa)
+    {
+        string lista = Path.Combine(programa, APARTADOS);
+        List<string> quedan = new List<string>();
+        try
+        {
+            if (!File.Exists(lista)) return 0;
+            foreach (string l in File.ReadAllLines(lista, Encoding.UTF8))
+            {
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(l.Trim(), @"^(.+)\.viejo\d*$");
+                string f = m.Success ? Path.Combine(programa, m.Value) : "";
+                if (f == "" || !Dentro(f, programa) || !File.Exists(f)) continue;
+                string suyo = Path.Combine(programa, m.Groups[1].Value);
+                try
+                {
+                    if (!File.Exists(suyo)) { Renombrar(f, suyo); continue; }
+                    File.SetAttributes(f, FileAttributes.Normal);
+                    File.Delete(f);
+                }
+                catch { quedan.Add(l.Trim()); }
+            }
+            if (quedan.Count > 0) File.WriteAllLines(lista, quedan.ToArray(), new UTF8Encoding(false)); else File.Delete(lista);
+        }
+        catch { }
+        return quedan.Count;
+    }
+
+    // (2-dic) La version nueva (carpeta «desde», ya entera) encima de la instalada, archivo por archivo, cuando la carpeta no se puede cambiar entera (DaVinci
+    // tiene abiertos sonidos del programa; un proceso que Windows no suelta, sus .dll). (25-dic, VISTO al instalar de verdad: «sin cambios» lo decía el tamaño, y
+    // de 34 archivos ocupados dejó 2 que sí habían cambiado, el .exe uno de ellos.) Lo que es igual POR DENTRO se deja; lo que cambió se aparta como «x.viejo» —en
+    // uso no se deja pisar, pero sí renombrar— y el nuevo ocupa su sitio. Primero se mira TODO: si uno no se deja apartar, no se toca nada y devuelve el motivo.
+    // Si algo falla a mitad, todo vuelve a como estaba. null = hecho.
     static string CopiarEncima(string desde, string hacia, IVista v)
     {
-        List<string[]> pares = new List<string[]>();
-        List<string> mal = new List<string>();
-        int dejados = 0;
+        string lista = Path.Combine(hacia, APARTADOS);
+        List<string[]> cambian = new List<string[]>();           // {el nuevo, su sitio, a dónde se aparta el de antes o null}
+        List<string> mal = new List<string>(), apunte = new List<string>();
+        int iguales = 0, sinLeer = 0, puestos = 0;
         foreach (string x in Directory.GetFiles(desde, "*", SearchOption.AllDirectories))
         {
             string rel = x.Substring(desde.Length).TrimStart('\\', '/');
@@ -900,42 +1055,96 @@ static class Instalador
             string primero = corte < 0 ? rel : rel.Substring(0, corte);
             if (primero.EndsWith(".x"))                // lo que la vuelta atras aparto con «.x»
                 rel = primero.Substring(0, primero.Length - 2) + rel.Substring(primero.Length);
-            string d = Path.Combine(hacia, rel);
+            string d = Path.Combine(hacia, rel), aparte = null;
             if (File.Exists(d))
             {
-                bool ocupado = false;
-                try { using (FileStream s = File.Open(d, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
-                catch { ocupado = true; }
-                if (ocupado)
+                bool? igual = MismoContenido(x, d);
+                if (igual == null) sinLeer++;                    // (quien lo abrió no deja ni leerlo: lo que es programa sí se deja siempre)
+                if (igual != false) { iguales++; continue; }
+                if (!SePuedeApartar(d))
                 {
-                    if (new FileInfo(d).Length == new FileInfo(x).Length) { dejados++; continue; }
-                    if (mal.Count < 3) mal.Add(rel);
-                    else if (mal.Count == 3) mal.Add("…");
+                    if (mal.Count == 3) { mal.Add("…"); break; }
+                    mal.Add(rel);
                     continue;
                 }
+                aparte = ".viejo";
+                for (int k = 2; File.Exists(d + aparte); k++) aparte = ".viejo" + k;
+                apunte.Add(rel + aparte);
+                aparte = d + aparte;
             }
-            pares.Add(new string[] { x, d });
+            cambian.Add(new string[] { x, d, aparte });
         }
         if (mal.Count > 0)
             return "archivos ocupados que cambiaron: " + string.Join(", ", mal.ToArray());
-        foreach (string[] p in pares)
+        try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(p[1]));
-            File.Copy(p[0], p[1], true);
+            if (LimpiarApartados(hacia) > 0) apunte.AddRange(File.ReadAllLines(lista, Encoding.UTF8));      // (los de otra actualización, aún en uso)
+            if (apunte.Count > 0) File.WriteAllLines(lista, apunte.ToArray(), new UTF8Encoding(false));     // (antes de empezar: si se corta, se sabe)
+            foreach (string[] p in cambian)
+            {
+                if (p[2] != null) Renombrar(p[1], p[2]); else Directory.CreateDirectory(Path.GetDirectoryName(p[1]));
+                puestos++;
+                Renombrar(p[0], p[1]);
+            }
         }
-        L(v, string.Format("Copiados encima {0} archivos; {1} abiertos en DaVinci, sin cambios, se dejaron.", pares.Count, dejados));
+        catch (Exception ex)
+        {
+            for (int k = puestos - 1; k >= 0; k--)
+            {
+                try { if (File.Exists(cambian[k][1])) Renombrar(cambian[k][1], cambian[k][0]); } catch { }
+                try { if (cambian[k][2] != null) Renombrar(cambian[k][2], cambian[k][1]); } catch { }
+            }
+            LimpiarApartados(hacia);
+            return "un archivo no se dejó cambiar: " + ex.Message;
+        }
+        int enUso = LimpiarApartados(hacia);                     // los que ya nadie usa, ahora; los demás, al abrir el programa o en la próxima
+        L(v, string.Format("Cambiados {0} archivos; {1} iguales se dejaron{2}; {3} de la versión anterior siguen en uso: se quitan al abrir el programa.",
+                           cambian.Count, iguales, sinLeer > 0 ? " (" + sinLeer + " sin poder leerlos: pesan lo mismo)" : "", enUso));
         return null;
     }
 
     static void Borrar(string carpeta)
     {
         try { if (Directory.Exists(carpeta)) Directory.Delete(carpeta, true); } catch { }
+        try { if (Directory.Exists(carpeta)) Vaciar(carpeta); } catch { }      // (paraba en el primer archivo en uso, y dejaba 1-2 GB)
     }
 
-    /// <summary>(30-nov) Mueve de «desde» a «hacia» cada archivo que la version nueva NO trae (misma ruta relativa).</summary>
-    static int DevolverRecursos(string desde, string hacia)
+    /// <summary>Quita de una carpeta del instalador todo lo que se deje. Un enlace ni se sigue ni se quita: lo que hay al otro lado no es de aquí.</summary>
+    static void Vaciar(string carpeta)
+    {
+        foreach (string f in Directory.GetFiles(carpeta))
+            try { File.SetAttributes(f, FileAttributes.Normal); File.Delete(f); } catch { }
+        foreach (string d in Directory.GetDirectories(carpeta))
+            if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) == 0) Vaciar(d);
+        try { Directory.Delete(carpeta, false); } catch { }
+    }
+
+    /// <summary>Las «_anterior», «_anterior2»… que quedaron en la carpeta del programa, la última primero.</summary>
+    static string[] Quedaron(string nombre)
+    {
+        string[] hay = Directory.GetDirectories(Destino, nombre + "*");
+        Array.Sort(hay, delegate(string a, string b) { return a.Length != b.Length ? b.Length - a.Length : string.CompareOrdinal(b, a); });
+        return hay;
+    }
+
+    /// <summary>La carpeta de trabajo de esta vez, siempre sin estrenar: si de otra quedó «_anterior» (algo la tiene en uso y no se deja borrar), «_anterior2».
+    /// (25-dic, DEMOSTRADO: con la misma, el cambio fallaba, la vuelta atrás ponía la versión de antes encima de la nueva, y decía «Terminado bien».)</summary>
+    static string SinEstrenar(string nombre)
+    {
+        string[] hay = Quedaron(nombre);
+        int n = 1;
+        if (hay.Length > 0 && !int.TryParse(Path.GetFileName(hay[0]).Substring(nombre.Length), out n)) n = 1;
+        string d = Path.Combine(Destino, nombre + (hay.Length == 0 ? "" : (++n).ToString()));      // (siempre el número siguiente: el más alto es la última)
+        while (Directory.Exists(d) || File.Exists(d)) d = Path.Combine(Destino, nombre + (++n));
+        return d;
+    }
+
+    /// <summary>(30-nov) Mueve de «desde» a «hacia» cada archivo que la version nueva NO trae (misma ruta relativa). faltan: los que algo tiene en uso y tampoco se
+    /// dejan copiar; entonces «desde» no se puede borrar: ahí va la música de la persona.</summary>
+    static int DevolverRecursos(string desde, string hacia, ref int faltan)
     {
         int n = 0;
+        if (!Directory.Exists(desde)) return 0;
         foreach (string f in Directory.GetFiles(desde, "*", SearchOption.AllDirectories))
         {
             string rel = f.Substring(desde.Length).TrimStart('\\', '/');
@@ -944,10 +1153,15 @@ static class Instalador
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(d));
-                File.Move(f, d);
+                try { if (faltan > 3) File.Move(f, d); else Renombrar(f, d); }      // (con muchos en uso, sin insistir en cada uno)
+                catch (Exception)
+                {
+                    File.Copy(f, d + ".~trailer", true);                             // (abierto se deja copiar; con otro nombre hasta que esté entero)
+                    File.Move(d + ".~trailer", d);
+                }
                 n++;
             }
-            catch (Exception) { }
+            catch (Exception) { faltan++; }
         }
         return n;
     }
@@ -1007,20 +1221,27 @@ static class Instalador
             // carpeta aparte (_nueva) y solo al final se cambia por la anterior, que mientras tanto sigue intacta; si el
             // cambio falla, vuelve la anterior. Los recursos que la nueva no trae (musica, SFX, fuentes y plantillas con
             // dueño: la actualizacion publica no los lleva) pasan de la anterior a la nueva despues del cambio.
-            string nueva = Path.Combine(Destino, "_nueva");
-            string vieja = Path.Combine(Destino, "_anterior");
             Directory.CreateDirectory(Destino);
-            if (Directory.Exists(vieja) && !Directory.Exists(interno) && Directory.Exists(Path.Combine(vieja, "_internal")))
-            {
-                // una instalacion anterior se corto en pleno cambio: la version de antes vuelve a su sitio
-                foreach (string x in Directory.GetFileSystemEntries(vieja))
+            foreach (string q in Quedaron("_anterior"))
+                if (!Directory.Exists(interno) && Directory.Exists(Path.Combine(q, "_internal")))
+                    // una instalacion anterior se corto en pleno cambio: la version de antes vuelve a su sitio
+                    foreach (string x in Directory.GetFileSystemEntries(q))
+                    {
+                        string a = Path.Combine(Destino, Path.GetFileName(x));
+                        if (!File.Exists(a) && !Directory.Exists(a)) try { Mover(x, a); } catch { }
+                    }
+            // (25-dic, DEMOSTRADO: si se cortó con la nueva ya puesta y su música aún en la anterior, aquí se borraba. Y con la 1.9.147, tras aquella mezcla, lo que
+            // quedara de la versión instalada, su música incluida, estaba en «_nueva\_internal.x»; a la tercera, en una «_internal.x» suelta)
+            foreach (string cual in new string[] { "_anterior", "_nueva", "_internal.x" })
+                foreach (string q in Quedaron(cual))
                 {
-                    string a = Path.Combine(Destino, Path.GetFileName(x));
-                    if (!File.Exists(a) && !Directory.Exists(a)) try { Mover(x, a); } catch { }
+                    int siguen = 0;
+                    DevolverRecursos(Path.Combine(cual == "_internal.x" ? q : Path.Combine(q, cual == "_nueva" ? "_internal.x" : "_internal"), "recursos"), Path.Combine(interno, "recursos"), ref siguen);
+                    if (siguen == 0) Borrar(q);
                 }
-            }
-            Borrar(nueva);
-            Borrar(vieja);
+            foreach (string f in Directory.GetFiles(Destino, "*.x")) try { File.Delete(f); } catch { }      // (el .exe de entonces, igual)
+            LimpiarApartados(Destino);
+            string nueva = SinEstrenar("_nueva"), vieja = SinEstrenar("_anterior");
             P(v, 0, EstadoPaso.Hecho, -1);
 
             paso = 1;
@@ -1080,8 +1301,8 @@ static class Instalador
                 }
                 // (2-dic, VISTO: con DaVinci abierto en el proyecto de un evento, sus sonidos del programa
                 // —_internal\recursos\audio, 22 archivos— quedan abiertos y la carpeta no se puede mover: la instalación
-                // fallaba siempre) se copia ENCIMA, archivo por archivo. Antes se comprueba todo: lo que DaVinci tiene
-                // abierto y no cambió se deja; si algo ocupado SÍ cambió, no se toca nada (sigue la anterior entera).
+                // fallaba siempre) se pone ENCIMA, archivo por archivo. Antes se comprueba todo: lo que no cambió se deja; lo que
+                // cambió y está en uso se aparta; si algo no se deja apartar, no se toca nada (sigue la anterior entera).
                 string falla = CopiarEncima(nueva, Destino, v);
                 if (falla != null)
                 {
@@ -1094,20 +1315,19 @@ static class Instalador
             }
             if (encima)
             {
-                L(v, "Versión nueva copiada encima de la anterior (DaVinci tenía abiertos archivos del programa).");
+                L(v, "Versión nueva puesta encima de la anterior (había archivos del programa en uso).");
                 Borrar(nueva);
                 try { if (Directory.GetFileSystemEntries(vieja).Length == 0) Directory.Delete(vieja); } catch { }
             }
             else
                 L(v, "Versión anterior cambiada por la nueva.");
             string previos = Path.Combine(Destino, "_recursos_previos");      // (de un instalador anterior cortado)
-            int devueltos = 0;
-            if (Directory.Exists(previos)) devueltos += DevolverRecursos(previos, Path.Combine(interno, "recursos"));
-            string recursosViejos = Path.Combine(vieja, "_internal", "recursos");
-            if (Directory.Exists(recursosViejos)) devueltos += DevolverRecursos(recursosViejos, Path.Combine(interno, "recursos"));
+            int devueltos = 0, faltaron = 0;
+            devueltos += DevolverRecursos(previos, Path.Combine(interno, "recursos"), ref faltaron);
+            devueltos += DevolverRecursos(Path.Combine(vieja, "_internal", "recursos"), Path.Combine(interno, "recursos"), ref faltaron);
             if (devueltos > 0) L(v, "Música, efectos, fuentes y plantillas que ya tenías: " + devueltos + " archivos conservados.");
-            Borrar(previos);
-            Borrar(vieja);
+            if (faltaron > 0) L(v, faltaron + " archivos tuyos no se dejaron mover: siguen en " + vieja + " y vuelven al abrir el programa.");
+            else { Borrar(previos); Borrar(vieja); }
             Borrar(nueva);
             P(v, 1, EstadoPaso.Hecho, -1);
             copiado = true;
@@ -1476,8 +1696,8 @@ static class Instalador
             P(v, 1, EstadoPaso.Hecho, -1);
             P(v, 2, EstadoPaso.EnCurso, -1);
             try { Directory.Delete(Path.Combine(Destino, "_internal"), true); } catch { }
-            Borrar(Path.Combine(Destino, "_nueva"));            // (1.9.44) restos de una instalacion cortada
-            Borrar(Path.Combine(Destino, "_anterior"));
+            foreach (string q in Quedaron("_nueva")) Borrar(q);            // (1.9.44) restos de una instalacion cortada
+            foreach (string q in Quedaron("_anterior")) Borrar(q);
             try { File.Delete(Path.Combine(Destino, EXE)); } catch { }
             // la carpeta (y este mismo Desinstalar.exe) se borran al cerrar
             ProcessStartInfo si = new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"" + Destino + "\"");
@@ -1641,6 +1861,18 @@ class Ventana : Form, IVista
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x8001 && Instalador.Sola) { Pulsar(); return; }      // (la prueba pulsa el botón grande: a una ventana que no se ve, Windows no le da los clics)
+        if (m.Msg == 0x8002 && Instalador.Fotos != null)
+        {
+            string f = Path.Combine(Instalador.Fotos, (int)m.WParam + ".png");
+            try
+            {
+                using (Bitmap bm = new Bitmap(Width, Height)) { DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); bm.Save(f); }
+                File.WriteAllLines(f + ".txt", new string[] { boton.Text, boton.Enabled ? "sí" : "no", banner.TextoFinal ?? banner.Linea1 ?? "", lnkLuego.Visible ? "Más tarde" : "" });
+            }
+            catch { }
+            return;
+        }
+        if (m.Msg == 0x8003 && Instalador.Fotos != null) { if (lnkLuego.Visible) Close(); return; }
         if (quieta && m.Msg == 0x46)                             // WM_WINDOWPOSCHANGING
         {
             DondeVa d = (DondeVa)Marshal.PtrToStructure(m.LParam, typeof(DondeVa));
@@ -1762,6 +1994,7 @@ class Ventana : Form, IVista
         bCambiar.Text = "CAMBIAR…";
         bCambiar.BackColor = Pelicula.FondoCaja;
         bCambiar.SetBounds(E(AnchoBase - 40 - 136 - 6), E(421 + 6), E(136), E(32));
+        using (GraphicsPath p = Dibujo.Redondeado(new RectangleF(0, 0, bCambiar.Width, bCambiar.Height), bCambiar.Height / 2f)) bCambiar.Region = new Region(p);      // (sus esquinas tapaban el borde de la caja)
         bCambiar.Visible = false;
         bCambiar.Click += delegate
         {
@@ -1970,7 +2203,7 @@ class Ventana : Form, IVista
         boton.Enabled = boton.Lleno = problema == null;
         if (problema != null && problema.StartsWith("No cabe")) BuscarOtroDisco(Instalador.Casa);
         banner.Invalidate();
-        if (Instalador.Sola && Instalador.DatosAntes >= 0 && boton.Enabled && !trabajando && Instalador.Resultado == null)
+        if (Instalador.Sola && Instalador.Fotos == null && Instalador.DatosAntes >= 0 && boton.Enabled && !trabajando && Instalador.Resultado == null)
             BeginInvoke((MethodInvoker)delegate { if (eligiendo) Pulsar(); });
         if (!primera || Instalador.DatosAntes >= 0) return;
         Thread mide = new Thread(delegate ()                      // cuánto ocupa lo que ya tiene: puede tardar unos segundos
@@ -1997,7 +2230,7 @@ class Ventana : Form, IVista
                     otroDisco = otro;
                     boton.Text = "USAR " + Instalador.DiscoDe(otro);
                     boton.Enabled = boton.Lleno = true;
-                    if (Instalador.Sola) Pulsar();
+                    if (Instalador.Sola && Instalador.Fotos == null) Pulsar();
                 });
             }
             catch (InvalidOperationException) { }                // (ya se cerró la ventana)
@@ -2030,16 +2263,16 @@ class Ventana : Form, IVista
 
     // (1.9.29) /vista: el mismo recorrido de pasos con pausas, sin tocar nada del equipo
     static readonly string[][] IAS_DE_MENTIRA = {
-        new string[] { "Gemma 4", "ve y describe cada toma" }, new string[] { "Caras", "reconoce a cada persona" }, new string[] { "Whisper", "oye lo que se dice" },
-        new string[] { "Recorte", "separa a la persona del fondo" }, new string[] { "Movimiento", "sigue cada movimiento" }, new string[] { "Ritmo", "encuentra el pulso de la música" },
-        new string[] { "Limpieza", "quita el ruido de la imagen" }, new string[] { "Títulos", "escribe los textos" } };
+        new string[] { "Gemma 4 12B", "mira y describe cada toma" }, new string[] { "SigLIP 2", "busca los momentos" }, new string[] { "CLIP", "puntúa lo bonito de cada cuadro" },
+        new string[] { "Whisper large-v3", "da la segunda opinión de lo dicho" }, new string[] { "SAM 2.1", "sigue a la festejada" }, new string[] { "AST", "oye aplausos, risas y vítores" },
+        new string[] { "Voice Isolator 1.5", "limpia la voz de música y gente" }, new string[] { "Depth Anything 3", "da profundidad a las fotos" } };
 
     string Simular()
     {
         Log("Vista del instalador: no se instala nada.");
         if ((Instalador.Escena ?? "").StartsWith("falta=")) { Instalador.FalloIA = (Instalador.Escena.Substring(6) + ",,").Split(','); return null; }      // /escena=falta=bajar,27600000000
         string[] esc = (Instalador.Escena ?? "").Split('@');
-        int empieza = esc[0] == "mudanza" ? 2 : esc[0] == "ias" ? 3 : 0;
+        int cual = esc[0] == "mudanza" ? 1 : esc[0] == "ias" ? 2 : 0, empieza = cual == 0 ? 0 : Math.Max(0, pasos.FindIndex(delegate (Paso p) { return p.Escena == cual; }));
         double desde = 0;
         if (esc.Length == 2) double.TryParse(esc[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out desde);
         for (int i = 0; i < pasos.Count; i++)
@@ -2079,7 +2312,7 @@ class Ventana : Form, IVista
         error = res != null;
         Instalador.Anotar(error ? "NO SE PUDO: " + res : "Terminado bien.");
         Instalador.Resultado = res;
-        if (Instalador.Sola)
+        if (Instalador.Sola && Instalador.Fotos == null)
         {
             bool pide = res == null && Instalador.FalloIA != null && Instalador.FalloIA[0] == "bajar" && Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_BAJAR") == "1";
             BeginInvoke((MethodInvoker)delegate { if (pide) Pulsar(); else Close(); });      // («TRAER DE INTERNET», si la prueba lo pide)
@@ -2126,7 +2359,8 @@ class Ventana : Form, IVista
             double b;
             double.TryParse(f[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out b);
             banner.TextoFinal = f[0] == "bajar" ? "Instalado. Las IA pesan " + Instalador.EnGigas(b) + " GB" : f[0] == "sin_sitio" ? "Instalado. A las IA les faltan " + Instalador.EnGigas(b) + " GB libres en " + f[2].TrimEnd('\\')
-                              : f[0] == "faltan_piezas" ? "Instalado. Faltan las IA: ¿dónde está su carpeta?" : "Instalado. Las IA se quedaron a medias";
+                              : f[0] == "faltan_piezas" ? "Instalado. " + (b >= 1e8 ? "Faltan " + Instalador.EnGigas(b) + " GB de IA" : b > 0 ? "Falta una IA" : "Faltan las IA") + ": ¿dónde está su carpeta?"
+                              : "Instalado. Las IA se quedaron a medias";
             boton.Text = f[0] == "bajar" ? "TRAER DE INTERNET" : f[0] == "faltan_piezas" ? "BUSCAR CARPETA" : "REINTENTAR";
             lnkLuego.Visible = true;
         }
@@ -2136,13 +2370,14 @@ class Ventana : Form, IVista
             lblInfo.Text = avisos ? "Se instaló, pero algo quedó con aviso: mira «Ver detalles»."
                                   : "Ya está en el Escritorio y en el menú Inicio. Abre el programa, sube tu material y pulsa el botón del centro.";
             boton.Text = "ABRIR";
-            banner.TextoFinal = avisos ? "¡Listo, con avisos! Mira «Ver detalles»" : "¡Listo! Ya está en el Escritorio y en el menú Inicio";
+            bool luego = Instalador.FalloIA != null && Instalador.FalloIA[0] == "cancelado";      // («MÁS TARDE»)
+            banner.TextoFinal = avisos ? "¡Listo, con avisos! Mira «Ver detalles»" : luego ? "¡Listo! Para seguir con las IA, vuelve a abrirme" : "¡Listo! Ya está en el Escritorio y en el menú Inicio";
             if (Instalador.NoAbrir) boton.Text = "CERRAR";
             else
             {   // la persona: "cuando se termine de instalar se abre automaticamente y se cierra el instalador"
                 lblInfo.Text = (avisos ? "Se instaló con avisos (el programa te los muestra). " : "") +
                                "Abriendo " + Instalador.NOMBRE + "...";
-                banner.TextoFinal = "¡Listo! Abriendo " + Instalador.NOMBRE + "…";
+                if (!luego) banner.TextoFinal = "¡Listo! Abriendo " + Instalador.NOMBRE + "…";
                 AbrirPrograma(avisos);
             }
         }
@@ -2632,13 +2867,13 @@ class Pelicula : Control
     static readonly string[][] OFICIOS = {
         new string[] { "voz", "Limpia la voz", "limpia la voz", "limpia el audio", "ruido de la voz", "mejora la voz", "separa la voz", "voces", "quita el eco" },
         new string[] { "cara", "Reconoce caras", "cara ", "caras ", "rostro", "reconoce a", "ojos ", "sonris", "gesto" },
-        new string[] { "oye", "Oye", "oye ", "oído", "oido", "voz ", "habla", "dice ", "dicen ", "escucha", "audio ", "sonido", "vítor", "aplauso" },
+        new string[] { "oye", "Oye", "oye ", "oído", "oido", "voz ", "habla", "dice ", "dicen ", "dicho", "escucha", "audio ", "sonido", "vítor", "aplauso" },
         new string[] { "ritmo", "Siente el ritmo", "músic", "music", "ritmo", "pulso", "canci", "beat" },
         new string[] { "escribe", "Escribe", "escrib", "texto", "título", "letra", "traduc", "guion", "redacta" },
         new string[] { "recorta", "Recorta", "recort", "separa", "fondo ", "silueta", "máscara", "profundidad" },
         new string[] { "mueve", "Sigue el movimiento", "movimiento", "mueve", "estabil", "sigue ", "cámara lenta", "fluid" },
         new string[] { "limpia", "Limpia", "ruido", "limpi", "nitid", "nítid", "restaur", "resoluci", "borros", "agranda" },
-        new string[] { "motor", "Se prepara", "motor", "librer", "acelera", "tarjeta" },
+        new string[] { "motor", "Se prepara", "motor", "librer", "acelera", "tarjeta", "hace andar" },
         new string[] { "ve", "Ve" } };
 
     public static string[] Oficio(string nombre, string para)
@@ -2655,7 +2890,7 @@ class Pelicula : Control
     {
         string[] o = Oficio(nombre, para);
         para = para.Trim();
-        string corta = para.Length > 0 && para.Length <= 22 ? char.ToUpper(para[0]) + para.Substring(1) : o[1];      // si ya viene en dos palabras, esas
+        string corta = para.Length > 0 && para.Length <= 40 ? char.ToUpper(para[0]) + para.Substring(1) : o[1];      // la frase del índice, entera: «Ve» a secas parecía roto
         if (va != vaIA) { tIA = Ahora(); palabraAntes = palabra; haceAntes = haceIA; }
         vaIA = va; deIA = de; palabra = corta; haceIA = o[0];
         Invalidate(Rectangle.Ceiling(ZonaAvance()));
@@ -2839,6 +3074,17 @@ class Pelicula : Control
     }
 
     // ---- las IA: una foto, lo que hace con ella, su icono y una palabra; y un punto por IA
+    /// <summary>La letra de esa frase: la de siempre o, si no cabe hasta los puntos, un poco más chica.</summary>
+    static Font QueQuepa(Graphics g, string frase, float ancho)
+    {
+        const float GRANDE = 21f, CHICA = 13f;
+        using (Font f = Tema.F("Segoe UI Semibold", GRANDE))
+        {
+            float mide = g.MeasureString(frase == "" ? " " : frase, f, 9999, StringFormat.GenericTypographic).Width * 1.04f;
+            return Tema.F("Segoe UI Semibold", mide <= ancho ? GRANDE : Math.Max(CHICA, GRANDE * ancho / mide));
+        }
+    }
+
     void PintarIAs(Graphics g, RectangleF z, double t)
     {
         if (Cuadros.Length == 0) return;
@@ -2852,22 +3098,22 @@ class Pelicula : Control
         // el icono se dibuja, y la palabra
         float lado = E(32), x = r.Right + E(30), y = z.Y + z.Height / 2;
         double sale = Frena(u / 0.25), llega = Frena((u - 0.12) / 0.5);
-        using (Font f = Tema.F("Segoe UI Semibold", 21f))
+        int n = deIA, filas = n > 24 ? 4 : n > 10 ? 3 : n > 5 ? 2 : 1, cols = Math.Max(1, (n + filas - 1) / filas);
+        float paso = E(13), x0 = z.Right - E(34) - (cols - 1) * paso, y0 = z.Y + z.Height / 2 - (filas - 1) * paso / 2;      // la rejilla: un punto por IA
+        float cabe = x0 - E(26) - (x + lado + E(14));
+        using (Font f = QueQuepa(g, palabra, cabe), fa = QueQuepa(g, palabraAntes, cabe))
         using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
         {
             sf.LineAlignment = StringAlignment.Center;
             if (sale < 1 && palabraAntes != "")
             {
                 Icono(g, haceAntes, x, y - lado / 2 - (float)(sale * E(14)), lado, 1, 1 - sale);
-                using (SolidBrush b = new SolidBrush(Con(255 * (1 - sale), Color.White))) g.DrawString(palabraAntes, f, b, new RectangleF(x + lado + E(14), y - E(30) - (float)(sale * E(14)), z.Width, E(60)), sf);
+                using (SolidBrush b = new SolidBrush(Con(255 * (1 - sale), Color.White))) g.DrawString(palabraAntes, fa, b, new RectangleF(x + lado + E(14), y - E(30) - (float)(sale * E(14)), z.Width, E(60)), sf);
             }
             Icono(g, haceIA, x, y - lado / 2, lado, Suave((u - 0.12) / 0.7), entra);
             using (SolidBrush b = new SolidBrush(Con(255 * llega * entra, Color.White)))
                 g.DrawString(palabra, f, b, new RectangleF(x + lado + E(14), y - E(30) + (float)((1 - llega) * E(14)), z.Width, E(60)), sf);
         }
-        // la rejilla: un punto por IA
-        int n = deIA, filas = n > 24 ? 4 : n > 10 ? 3 : n > 5 ? 2 : 1, cols = Math.Max(1, (n + filas - 1) / filas);
-        float paso = E(13), x0 = z.Right - E(34) - (cols - 1) * paso, y0 = z.Y + z.Height / 2 - (filas - 1) * paso / 2;
         for (int k = 0; k < n; k++)
         {
             bool hecho = k < vaIA - 1, esta = k == vaIA - 1;

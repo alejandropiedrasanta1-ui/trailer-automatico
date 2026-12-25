@@ -8,6 +8,8 @@ pueda cerrar a mitad y seguir, y las IA (de mentira). Regla que valen todas: lo 
 la persona diga «Liberar»).
 
   python PROGRAMA/herramientas/probar_instalador.py [--otro-disco E:/algo] [--solo J,K]
+  python PROGRAMA/herramientas/probar_instalador.py --ias "D:/TRAILER PAQUETE IA/IA" --en D:/carpeta [--nivel w0] [--fotos <carpeta>]
+      el recorrido entero con las piezas de VERDAD al lado (escribe lo que pesen: de 5,6 a 36 GB) y una foto de cada pantalla
 """
 import ctypes
 import json
@@ -57,6 +59,8 @@ if os.environ.get("PRUEBA_LLENO"):
 if os.environ.get("PRUEBA_DESPACIO"):
     real = mudanza._copiar
     mudanza._copiar = lambda *a: (time.sleep(float(os.environ["PRUEBA_DESPACIO"])), real(*a))[1]
+if sys.argv[2] in ("cuanto_ias", "poner_ias") and os.environ.get("PRUEBA_IAS") == "de verdad":      # (--ias: paquete_ia.py y las piezas de verdad)
+    sys.exit(tareas.correr(sys.argv[2], sys.argv[3], (sys.argv[4:] or [None])[0]))
 if sys.argv[2] in ("cuanto_ias", "poner_ias"):              # las IA, de mentira: solo dicen sus líneas (compilar/CONTRATO_IAS.md)
     casa = os.path.dirname(os.path.dirname(os.environ["PRUEBA_YO"]))
     modo, estado = os.environ.get("PRUEBA_IAS") or "no sabe", sys.argv[3]
@@ -109,6 +113,21 @@ class Q {
   }
 }
 '''
+NIVEL = r'''
+using System; using System.Globalization; using System.Reflection;
+class N {
+  static void Main(string[] a) {                             // instalador, y pares tarjeta-memoria: el nivel de cada uno; luego, lo que mide aquí y lo que dice de las IA
+    BindingFlags b = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+    CultureInfo c = CultureInfo.InvariantCulture;
+    Type t = Assembly.LoadFrom(a[0]).GetType("Instalador");
+    for (int i = 1; i + 1 < a.Length; i += 2) Console.WriteLine(t.GetMethod("NivelDe", b).Invoke(null, new object[] { double.Parse(a[i], c), double.Parse(a[i + 1], c) }));
+    Console.WriteLine(((double)t.GetMethod("VideoNvidia", b).Invoke(null, null)).ToString("0.0", c));
+    Console.WriteLine(((double)t.GetMethod("Ram", b).Invoke(null, null)).ToString("0.0", c));
+    long[] r = (long[])t.GetMethod("ResumenIAs", b).Invoke(null, null);
+    Console.WriteLine(r == null ? "sin IA" : r[0] + " " + r[1]);
+  }
+}
+'''
 VIEJO = r'''
 using System; using System.Drawing; using System.Windows.Forms;
 class V : Form {                                             // el programa de antes, abierto por la persona: una ventana (fuera de la vista) o, con «--mcp», ninguna
@@ -117,6 +136,18 @@ class V : Form {                                             // el programa de a
     if (a.Length > 0) { System.Threading.Thread.Sleep(60000); return; }
     V v = new V(); v.StartPosition = FormStartPosition.Manual; v.Location = new Point(-9000, -9000); v.FormBorderStyle = FormBorderStyle.FixedToolWindow; v.Text = "viejo";
     Timer t = new Timer(); t.Interval = 60000; t.Tick += delegate { v.Close(); }; t.Start(); Application.Run(v);
+  }
+}
+'''
+MOTOR = 'public static class M { public static string V = "version %s"; }'
+AYUDA = r'''
+using System; using System.IO; using System.Runtime.InteropServices; using System.Threading;
+class A {                                                    // un .exe del programa con su .dll cargada, y que sigue vivo (la conexión con Claude, un proceso que Windows no suelta)
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string f);
+  static void Main(string[] a) {
+    IntPtr h = LoadLibraryW(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "motor.dll"));
+    File.WriteAllText(a[0], (h == IntPtr.Zero ? "no" : "si") + " version %s");
+    Thread.Sleep(240000);
   }
 }
 '''
@@ -154,8 +185,15 @@ def compilar(zona):
         f.write(SUPLENTE)
     prog = os.path.join(zona, "TrailerAutomatico.exe")
     subprocess.run([CSC, "/nologo", "/target:winexe", "/out:" + prog, sup], check=True, capture_output=True)
+    for v in ("uno", "dos"):                                 # dos versiones que pesan lo mismo y por dentro no son iguales
+        for fuente, tipo, nombre in ((MOTOR, "library", "motor_%s.dll" % v), (AYUDA, "winexe", "ayuda_%s.exe" % v)):
+            with open(os.path.join(zona, "v.cs"), "w", encoding="utf-8-sig") as f:
+                f.write(fuente.replace("%s", v))
+            subprocess.run([CSC, "/nologo", "/target:" + tipo, "/out:" + os.path.join(zona, nombre), os.path.join(zona, "v.cs")], check=True, capture_output=True)
     with zipfile.ZipFile(os.path.splitext(exe)[0] + ".dat", "w", zipfile.ZIP_DEFLATED) as z:
         z.write(prog, "TrailerAutomatico.exe")
+        z.write(os.path.join(zona, "motor_dos.dll"), "_internal/motor.dll")
+        z.write(os.path.join(zona, "ayuda_dos.exe"), "_internal/ayuda.exe")
         z.writestr("_internal/version.txt", "9.9.9")
         z.writestr("_internal/recursos/comun.txt", "de la nueva")
         for i in range(30):
@@ -492,7 +530,21 @@ def nuevas(u, base, lejos, toca):
         v.correr(nueva, "abrir")
         ver(not os.path.exists(apunte), "y al abrirlo se va")
 
-    if toca("M", "LAS IA: DESPUÉS DE LO DE ANTES, Y SI FALLAN NO SE DESHACE NADA"):
+    def con_las_ia(si=True):
+        """La carpeta IA junto al instalador (solo su resumen, y que no pese): sin ella, el instalador ni las nombra."""
+        shutil.rmtree(os.path.join(base, "IA"), ignore_errors=True)
+        if si:
+            pm.poner(os.path.join(base, "IA", "resumen.txt"), "formato=1\nias=3\nwindows=1000\n")
+
+    if toca("M", "LAS IA: DESPUÉS DE LO DE ANTES, Y SI FALLAN NO SE DESHACE NADA; SIN SU CARPETA AL LADO, NI SE NOMBRAN"):
+        con_las_ia(False)
+        for i, ventana in enumerate((True, False)):
+            v = Equipo(base, "Sol %d" % i, piezas)
+            nueva = os.path.join(lejos, "Sol%d" % i, "TrailerAutomatico")
+            c = v.abrir(["/casa=" + os.path.dirname(nueva)], v.viejo, ventana, TRAILER_INSTALADOR_IAS="1", PRUEBA_IAS="bajar", TRAILER_INSTALADOR_BAJAR="1").wait(timeout=1500)
+            log = leer(nueva, "Datos", "registro", "instalador.log")
+            ver(c == 0 and programa_en(nueva) and not v.apuntes() and " IA" not in log, "sin la carpeta IA%s: instalado, y de las IA ni una palabra" % ("" if ventana else ", en silencio"), (c, v.apuntes(), log[-300:]))
+        con_las_ia()
         for i, (que, modo, ventana, mas, pide) in enumerate((
                 ("el programa aún no sabe ponerlas: se salta", None, True, {}, ["cuanto_ias"]), ("las piezas van con el instalador", "piezas", True, {}, ["cuanto_ias", "poner_ias"]),
                 ("hay que bajarlas y nadie ha dicho que sí", "bajar", True, {}, ["cuanto_ias"]), ("«Traer de internet»", "bajar", True, {"TRAILER_INSTALADOR_BAJAR": "1"}, ["cuanto_ias", "poner_ias"]),
@@ -510,6 +562,7 @@ def nuevas(u, base, lejos, toca):
         ver(sale == list(dichas.values()), "cada una con su icono", list(zip(dichas, sale)))
         log = leer(lejos, "M1", "TrailerAutomatico", "Datos", "registro", "instalador.log")
         ver("IA 3 de 3: IA número 3 (ve y describe cada toma ñ)" in log and "3 IA listas" in log, "cada una queda apuntada", log[-500:])
+        con_las_ia(False)
 
     if toca("N", "NO CABEN NI ANTES DE EMPEZAR; Y CON UN ARMADO EN MARCHA NO SE INSTALA"):
         v = Equipo(base, "Raúl", piezas)
@@ -587,6 +640,7 @@ def nuevas(u, base, lejos, toca):
         return programa_en(casa) and os.path.isfile(os.path.join(casa, "Programa", "Desinstalar.exe"))
 
     if toca("Q", "SE VA LA LUZ PONIENDO LAS IA: EL PROGRAMA YA ESTÁ INSTALADO, Y NADA DE LO QUE SE HAGA DESPUÉS SE PIERDE"):
+        con_las_ia()
         v = Equipo(base, "Luz", piezas)
         nueva = os.path.join(lejos, "Q", "TrailerAutomatico")
         p = v.abrir(["/casa=" + os.path.dirname(nueva)], v.viejo, True, TRAILER_INSTALADOR_IAS="1", PRUEBA_IAS="piezas", PRUEBA_IA_PASO="4")
@@ -605,8 +659,10 @@ def nuevas(u, base, lejos, toca):
         hay = [os.path.isfile(os.path.join(nueva, x)) and "de hoy" in leer(nueva, x) for x in (os.path.join("Datos", "config.json"), os.path.join("Datos", "analisis", "estado_programa.json"), ev)]
         ver(c == 0 and instalado(nueva) and all(hay), "instalado otra vez en la misma carpeta, manda lo de hoy", (c, hay, registro(nueva)[-400:]))
         ver([x.split("|")[0] for x in v.apuntes()] == ["cuanto_ias", "poner_ias"] and "3 IA listas" in registro(nueva), "y las IA se terminan de poner")
+        con_las_ia(False)
 
     if toca("R", "«MÁS TARDE» Y LA X, MIENTRAS AÚN SE MIRA QUÉ IA FALTAN: SE LES HACE CASO"):
+        con_las_ia()
         for i, (que, hacer) in enumerate((("«MÁS TARDE»", lambda pid: pulsar(pid, "MÁS TARDE")), ("la X", cerrar_ventana))):
             v = Equipo(base, "Paz %d" % i, piezas)
             nueva = os.path.join(lejos, "R%d" % i, "TrailerAutomatico")
@@ -617,6 +673,8 @@ def nuevas(u, base, lejos, toca):
             hay = [x.split("|")[0] for x in v.apuntes()]
             ver(c == 0 and hay == ["cuanto_ias"], "   no se pone ninguna, ni sola después", (c, hay, registro(nueva)[-300:]))
             ver(instalado(nueva) and not pm.todo_en(v, nueva, callado=True), "   y el programa queda instalado")
+
+        con_las_ia(False)
 
     if toca("S", "D: -> E: -> D: -> E: SIN «LIBERAR»: CADA VEZ ESTÁ TODO, Y LO ÚLTIMO"):
         for i, con_usb in enumerate((False, True)):
@@ -642,6 +700,220 @@ def nuevas(u, base, lejos, toca):
                 antes = os.path.join(casa, "Programa")
             ver(not mal, "cuatro paradas, %s" % ("con su copia de la memoria USB" if con_usb else "y la primera memoria USB, en la tercera"), mal)
 
+
+    if toca("V", "UN .exe Y UNA .dll EN USO QUE CAMBIARON (Y PESAN LO MISMO): SE PONEN LOS NUEVOS SIN CERRAR A NADIE"):
+        import mudanza
+        v = Equipo(base, "Hugo", piezas)
+        nueva = os.path.join(lejos, "V", "TrailerAutomatico")
+        programa = os.path.join(nueva, "Programa")
+        dentro = os.path.join(programa, "_internal")
+        cuales = ("motor.dll", "ayuda.exe", os.path.join("lib", "3.bin"), os.path.join("recursos", "comun.txt"))
+
+        def ahora():
+            return {x: open(os.path.join(dentro, x), "rb").read() for x in cuales}
+
+        def viejos():
+            return sorted(os.path.join(os.path.relpath(d, dentro), f) for d, _ds, fs in os.walk(dentro) for f in fs if ".viejo" in f)
+
+        def de_antes():
+            """Como si la instalada fuera la anterior: lo mismo de grande, distinto por dentro."""
+            shutil.copyfile(os.path.join(base, "motor_uno.dll"), os.path.join(dentro, "motor.dll"))
+            shutil.copyfile(os.path.join(base, "ayuda_uno.exe"), os.path.join(dentro, "ayuda.exe"))
+            with open(os.path.join(dentro, "lib", "3.bin"), "wb") as f:
+                f.write(b"v" * 40000)
+        ver(v.instalar(["/casa=" + os.path.dirname(nueva)], v.viejo) == 0, "instalado")
+        buenos = ahora()
+        de_antes()
+        antes, listo = ahora(), os.path.join(base, "cargada.txt")
+        ver(all(len(antes[x]) == len(buenos[x]) for x in cuales) and [x for x in cuales if antes[x] != buenos[x]] == list(cuales[:3]), "la anterior pesa igual, y tres archivos no son iguales")
+        vivo = subprocess.Popen([os.path.join(dentro, "ayuda.exe"), listo])
+        with open(os.path.join(dentro, "recursos", "comun.txt"), "rb"):      # y un sonido abierto en DaVinci, que no cambió
+            espera(lambda: os.path.isfile(listo) and leer(listo))
+            c = v.instalar(["/casa=" + os.path.dirname(nueva)], programa)
+            ver(c == 0 and vivo.poll() is None and leer(listo) == "si version uno" and ahora() == buenos, "los nuevos en su sitio, y el que estaba abierto sigue vivo",
+                (c, vivo.poll(), [x for x in cuales if ahora()[x] != buenos[x]], registro(nueva)[-500:]))
+        lista = os.path.join(programa, "_apartados.txt")
+        ver(viejos() == [".\\ayuda.exe.viejo", ".\\motor.dll.viejo"] and len(leer(lista).split()) == 2, "los de antes, apartados y apuntados; el que nadie usaba ya se fue", viejos())
+        ver(mudanza.limpiar_apartados(programa) == 2 and len(viejos()) == 2, "al abrir el programa, si aún se usan, se quedan")
+        de_antes()                                           # otra actualización, con aquel aún vivo y otro de la siguiente
+        os.remove(listo)
+        otro = subprocess.Popen([os.path.join(dentro, "ayuda.exe"), listo])
+        espera(lambda: os.path.isfile(listo) and leer(listo))
+        with open(os.path.join(dentro, "recursos", "comun.txt"), "rb"):
+            c = v.instalar(["/casa=" + os.path.dirname(nueva)], programa)
+        ver(c == 0 and ahora() == buenos and vivo.poll() is None and otro.poll() is None and len(viejos()) == len(leer(lista).split()) == 4, "otra encima: los de las dos veces siguen apuntados", (c, viejos(), leer(lista)))
+        vivo.kill(), vivo.wait()
+        ver(espera(lambda: mudanza.limpiar_apartados(programa) == 2, 20) and len(viejos()) == 2, "   se cierra uno, y se van los suyos", viejos())
+        otro.kill(), otro.wait()
+        ver(espera(lambda: mudanza.limpiar_apartados(programa) == 0, 20) and not viejos() and not os.path.exists(lista) and ahora() == buenos, "y cuando nadie los usa, se van", viejos())
+        de_antes()
+        ctypes.windll.kernel32.CreateFileW.restype = ctypes.c_void_p
+        cerrado = ctypes.windll.kernel32.CreateFileW(os.path.join(dentro, "recursos", "comun.txt"), 0x80000000, 0, None, 3, 0, None)      # abierto sin dejar ni leerlo, y no cambió
+        c = v.instalar(["/casa=" + os.path.dirname(nueva)], programa)
+        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(cerrado))
+        ver(c == 0 and ahora() == buenos and "sin poder leerlos" in registro(nueva), "uno que no se deja ni leer y pesa lo mismo no para la instalación", (c, registro(nueva)[-400:]))
+        de_antes()
+        with open(os.path.join(dentro, "motor.dll"), "rb"):  # cambió, y quien lo abrió no deja ni renombrarlo
+            c = v.instalar(["/casa=" + os.path.dirname(nueva)], programa)
+            ver(c == 1 and "archivos ocupados que cambiaron: _internal\\motor.dll" in registro(nueva) and ahora() == antes and not viejos() and not os.path.exists(lista),
+                "si uno no se deja ni apartar, no se toca nada y lo dice", (c, viejos(), registro(nueva)[-400:]))
+        os.rename(os.path.join(dentro, "motor.dll"), os.path.join(dentro, "motor.dll.viejo"))      # se fue la luz entre apartar uno y poner el nuevo
+        pm.poner(lista, "_internal\\motor.dll.viejo\n..\\fuera.viejo\n")
+        pm.poner(os.path.join(nueva, "fuera.viejo"), "de la persona")
+        ver(mudanza.limpiar_apartados(programa) == 1 and viejos() == [".\\motor.dll.viejo"], "si falta el que lo sustituye, el programa no lo borra: es lo único que hay")
+        c = v.instalar(["/casa=" + os.path.dirname(nueva)], programa)
+        ver(c == 0 and ahora() == buenos and not viejos() and os.path.isfile(os.path.join(nueva, "fuera.viejo")), "instalado otra vez, todo en orden, y lo de fuera ni se mira", (c, viejos()))
+
+    if toca("Y", "LAS IA QUE PUEDE MOVER CADA EQUIPO: LA VENTANA Y EL PROGRAMA DICEN SIEMPRE LO MISMO"):
+        import equipo
+        import paquete_ia
+        import rendimiento
+        cs, mide = os.path.join(base, "nivel.cs"), os.path.join(base, "nivel.exe")
+        with open(cs, "w", encoding="utf-8-sig") as f:
+            f.write(NIVEL)
+        subprocess.run([CSC, "/nologo", "/out:" + mide, cs], check=True, capture_output=True)
+        equipos = [(0, 8), (0, 64), (2, 16), (4, 32), (5.6, 32), (5.7, 32), (6, 32), (6, 8), (8, 64), (9.9, 64), (10, 23.9), (10, 24), (10, 64), (11.9, 32), (12, 64), (12, 16), (16, 64), (24, 15.8), (24, 128), (16, 0)]
+        entorno = {k: v for k, v in os.environ.items() if k not in ("TRAILER_IA_NIVEL", "TRAILER_VRAM_GB")}
+
+        def ventana(*a, **mas):
+            return subprocess.run([mide, piezas[0], *(str(x) for e in a for x in e)], env=dict(entorno, **mas), capture_output=True, text=True).stdout.split("\n")
+        dice, reales = ventana(*equipos), (rendimiento.vram_gb, equipo.datos)
+        os.environ.pop("TRAILER_IA_NIVEL", None), os.environ.pop("TRAILER_VRAM_GB", None)
+        suyo = []
+        for v, ram in equipos:
+            rendimiento.vram_gb, equipo.datos = (lambda v=v: float(v)), (lambda ram=ram: {"ram_gb": ram})
+            suyo.append(paquete_ia.nivel())
+        rendimiento.vram_gb, equipo.datos = reales
+        ver(dice[:len(equipos)] == suyo and set(suyo) == {"w0", "w6", "w10", "w12"}, "%d equipos inventados" % len(equipos), [(e, a, b) for e, a, b in zip(equipos, dice, suyo) if a != b])
+        ver([float(x) for x in dice[len(equipos):len(equipos) + 2]] == [float(rendimiento.vram_gb()), float(equipo._ram()[0])], "y en este miden igual la tarjeta y la memoria",
+            (dice[len(equipos):], rendimiento.vram_gb(), equipo._ram()[0]))
+        ias = os.path.join(base, "IA")
+        pm.poner(os.path.join(ias, "resumen.txt"), "formato=1\nias=23\nwindows=36319229472\nmac=5\nwindows_w0=5560648471\nwindows_w6=14514901856\nwindows_w10=26756161460\nwindows_w12=36319229472\n"
+                 "ias_w0=9\nias_w6=15\nias_w10=21\nias_w12=23\n")
+        hay = [ventana(TRAILER_IA_NIVEL=n)[2] for n in ("w0", "w6", "w10", "w12")]
+        ver(hay == ["9 5560648471", "15 14514901856", "21 26756161460", "23 36319229472"], "el sitio que pide es el de ese equipo", hay)
+        pm.poner(os.path.join(ias, "resumen.txt"), "formato=1\nias=31\nwindows=27600000000\n")
+        ver(ventana(TRAILER_IA_NIVEL="w0")[2] == "31 27600000000", "con un paquete de antes de los niveles, el de siempre")
+        shutil.rmtree(ias)
+        ver(ventana()[2] == "sin IA", "sin la carpeta IA, no dice nada")
+
+    if toca("X", "UN PROCESO QUE NO SE SUELTA, Y DOS ACTUALIZACIONES SEGUIDAS: QUEDA LA NUEVA, ENTERA"):
+        import mudanza
+        x = Equipo(base, "Nora", piezas)
+        nueva = os.path.join(lejos, "X", "TrailerAutomatico")
+        programa = os.path.join(nueva, "Programa")
+        dentro, listo = os.path.join(programa, "_internal"), os.path.join(base, "cargada_x.txt")
+
+        def ahora():
+            return {os.path.relpath(os.path.join(d, f), programa): open(os.path.join(d, f), "rb").read() for d, _ds, fs in os.walk(programa) for f in fs
+                    if not os.path.relpath(d, programa).startswith(("_anterior", "_nueva")) and ".viejo" not in f and f not in ("_apartados.txt", "Desinstalar.exe")}
+        ver(x.instalar(["/casa=" + os.path.dirname(nueva)], x.viejo) == 0, "instalado")
+        buenos, vivos = ahora(), []
+        for k in range(3):                                 # cada vez, la instalada es «la anterior» (pesa igual, distinta por dentro) y un proceso suyo se queda vivo
+            for f, de in (("motor.dll", "motor_uno.dll"), ("ayuda.exe", "ayuda_uno.exe")):
+                shutil.copyfile(os.path.join(base, de), os.path.join(dentro, f))
+            for f in os.listdir(os.path.join(dentro, "lib")):
+                with open(os.path.join(dentro, "lib", f), "wb") as g:
+                    g.write(b"v" * 40000)
+            pm.poner(os.path.join(dentro, "recursos", "musica", "TU MUSICA", "%d.mp3" % k), "suya %d" % k)
+            if os.path.isfile(listo):
+                os.remove(listo)
+            vivos.append(subprocess.Popen([os.path.join(dentro, "ayuda.exe"), listo]))
+            espera(lambda: os.path.isfile(listo) and leer(listo))
+            c, hay = x.instalar(["/casa=" + os.path.dirname(nueva)], programa), ahora()
+            distintos = [f for f in buenos if hay.get(f) != buenos[f]]
+            suya = [j for j in range(k + 1) if not os.path.isfile(os.path.join(dentro, "recursos", "musica", "TU MUSICA", "%d.mp3" % j))]
+            ver(c == 0 and not distintos and not suya and all(p.poll() is None for p in vivos), "%dª actualización con %d vivo%s: todo es de la nueva, y su música está" % (k + 1, k + 1, "s" * (k > 0)),
+                (c, len(distintos), distintos[:4], "sin su música: %s" % suya, sorted(os.listdir(programa)), registro(nueva)[-500:]))
+        for p in vivos:
+            p.kill(), p.wait()
+        espera(lambda: False, 1)
+        ver(x.instalar(["/casa=" + os.path.dirname(nueva)], programa) == 0 and [f for f in os.listdir(programa) if f.startswith("_") and f != "_internal"] == [] and all(ahora().get(f) == buenos[f] for f in buenos),
+            "ya cerrados, la siguiente no deja ni un resto", os.listdir(programa))
+
+    if toca("Z", "UN CLIENTE QUE YA TIENE LA CARPETA COMO LA DEJABA LA 1.9.147 CON UN PROCESO ATASCADO: LA ACTUALIZACIÓN LO DEJA BIEN"):
+        z = Equipo(base, "Zoe", piezas)
+        nueva = os.path.join(lejos, "Z", "TrailerAutomatico")
+        programa = os.path.join(nueva, "Programa")
+        dentro, listo = os.path.join(programa, "_internal"), os.path.join(base, "cargada_z.txt")
+        cancion = os.path.join("recursos", "musica", "TU MUSICA", "suya.mp3")
+
+        def archivos():
+            return {os.path.relpath(os.path.join(d, f), programa): open(os.path.join(d, f), "rb").read() for d, _ds, fs in os.walk(programa) for f in fs
+                    if not os.path.relpath(d, programa).startswith(("_anterior", "_nueva", "_internal.x")) and ".viejo" not in f and f not in ("_apartados.txt", "Desinstalar.exe")}
+        ver(z.instalar(["/casa=" + os.path.dirname(nueva)], z.viejo) == 0, "instalado")
+        buenos = {f: x for f, x in archivos().items() if "con dueño" not in f}      # (esa la quita esta prueba al montar cada estado)
+
+        def vieja_en(d, todo=True):
+            """La versión de antes (pesa igual, distinta por dentro) en esa carpeta; todo=False: solo lo que un proceso no soltaba."""
+            for f, de in (("motor.dll", "motor_uno.dll"), ("ayuda.exe", "ayuda_uno.exe")):
+                os.makedirs(d, exist_ok=True)
+                shutil.copyfile(os.path.join(base, de), os.path.join(d, f))
+            for k in range(30) if todo else ():
+                pm.poner(os.path.join(d, "lib", "%d.bin" % k), b"v" * 40000)
+
+        def vivo_en(d):
+            if os.path.isfile(listo):
+                os.remove(listo)
+            p = subprocess.Popen([os.path.join(d, "ayuda.exe"), listo])
+            espera(lambda: os.path.isfile(listo) and leer(listo))
+            return p
+        for que in ("una actualización: «_anterior» atascada", "dos: la versión vieja encima de la nueva, y «_nueva» atascada con su música", "tres: una «_internal.x» suelta con su música", "dos, y la segunda falló: solo quedaron los archivos en uso"):
+            pm.limpiar(dentro)
+            if que.startswith("una"):
+                vieja_en(dentro), pm.poner(os.path.join(dentro, cancion), "de ella")
+                atascada = os.path.join(programa, "_anterior", "_internal")
+            elif "encima" in que:
+                vieja_en(dentro)
+                atascada = os.path.join(programa, "_nueva", "_internal.x")
+                pm.poner(os.path.join(atascada, cancion), "de ella")
+            elif "suelta" in que:
+                vieja_en(dentro)
+                atascada = os.path.join(programa, "_internal.x")
+                pm.poner(os.path.join(atascada, cancion), "de ella"), pm.poner(os.path.join(programa, "TrailerAutomatico.exe.x"), "viejo")
+            else:
+                atascada = dentro
+            vieja_en(atascada, atascada != dentro)
+            p = vivo_en(atascada)
+            c, hay = z.instalar(["/casa=" + os.path.dirname(nueva)], programa), archivos()
+            mal = [f for f in buenos if hay.get(f) != buenos[f]]
+            ver(c == 0 and not mal and p.poll() is None and (atascada == dentro or hay.get(os.path.join("_internal", cancion)) == b"de ella"), que, (c, len(mal), mal[:4], sorted(os.listdir(programa)), registro(nueva)[-400:]))
+            p.kill(), p.wait()
+            espera(lambda: False, 0.5)
+            ver(z.instalar(["/casa=" + os.path.dirname(nueva)], programa) == 0 and [f for f in os.listdir(programa) if (f.startswith("_") or f.endswith(".x")) and f != "_internal"] == [] and all(archivos().get(f) == buenos[f] for f in buenos),
+                "   y la siguiente no deja ni un resto", sorted(os.listdir(programa)))
+
+    if toca("W", "SU MÚSICA, QUE VIVE DENTRO DEL PROGRAMA, SOBREVIVE A UN CORTE Y A UN ARCHIVO ABIERTO"):
+        import mudanza
+        w = Equipo(base, "Ines", piezas)
+        nueva = os.path.join(lejos, "W", "TrailerAutomatico")
+        programa = os.path.join(nueva, "Programa")
+        suya = os.path.join("_internal", "recursos", "musica", "TU MUSICA", "Boda", "la mía.mp3")
+
+        def actualiza():
+            return w.instalar(["/casa=" + os.path.dirname(nueva)], programa)
+
+        def musica(*donde):
+            p = os.path.join(programa, *donde, suya)
+            return leer(p) if os.path.isfile(p) else None
+        ver(w.instalar(["/casa=" + os.path.dirname(nueva)], w.viejo) == 0, "instalado")
+        pm.poner(os.path.join(programa, suya), "de ella")
+        ver(actualiza() == 0 and musica() == "de ella", "una actualización normal la conserva", registro(nueva)[-300:])
+
+        def se_corto():
+            """La luz se fue con la versión nueva ya en su sitio y su música todavía en la carpeta de la anterior."""
+            os.makedirs(os.path.dirname(os.path.join(programa, "_anterior", suya)), exist_ok=True)
+            os.replace(os.path.join(programa, suya), os.path.join(programa, "_anterior", suya))
+        se_corto()
+        ver(actualiza() == 0 and musica() == "de ella", "se cortó antes de devolverla: la siguiente instalación la devuelve", (musica(), registro(nueva)[-300:]))
+        pm.poner(os.path.join(programa, suya), "de ella")
+        se_corto()
+        with open(os.path.join(programa, "_anterior", suya), "rb"):      # y justo entonces algo la tiene abierta
+            c = actualiza()
+            ver(c == 0 and "de ella" in (musica(), musica("_anterior")), "si algo la tiene abierta, se instala y no se borra", (c, musica(), musica("_anterior"), registro(nueva)[-300:]))
+        mudanza.limpiar_apartados(programa)
+        ver(musica() == "de ella", "   al abrir el programa ya está en su sitio", (musica(), musica("_anterior")))
+        ver(actualiza() == 0 and musica() == "de ella" and not os.path.exists(os.path.join(programa, "_anterior")), "   y en la siguiente, todo en orden", (musica(), os.listdir(programa)))
 
     if toca("U", "LA CARPETA ELEGIDA SOLO TIENE UN ENLACE A OTRA, DONDE ESTÁ TODO: LO TRAE, Y EL INSTALADOR NO SE QUEDA ESPERANDO"):
         v = Equipo(base, "Ulises", piezas)                   # (se empezó en una, se empezó en otra, y se vuelve a la primera)
@@ -686,7 +958,231 @@ def nuevas(u, base, lejos, toca):
         os.rmdir(os.path.join(casa, "Datos"))
 
 
+class Pantalla:
+    """La ventana del instalador, transparente: espera en cada pantalla, se le dice qué pulsar y se hace una foto a sí misma (TRAILER_INSTALADOR_FOTOS)."""
+
+    def __init__(self, equipo, args, antes, fotos, **mas):
+        os.makedirs(os.path.join(fotos, "de_la_ventana"), exist_ok=True)
+        self.fotos, self.n, self.donde = tempfile.mkdtemp(dir=os.path.join(fotos, "de_la_ventana")), 0, fotos      # (una para cada ventana: leía la de la anterior)
+        self.p = equipo.abrir(args, antes, True, TRAILER_INSTALADOR_FOTOS=self.fotos, TRAILER_INSTALADOR_IAS="1", PRUEBA_IAS="de verdad", TRAILER_IA_SOLO_AQUI="1", TRAILER_IA_DESCARGA="0", **mas)
+
+    def decir(self, que, w_=0):
+        from ctypes import wintypes as w
+        u = ctypes.windll.user32
+
+        def cada(h, _l):
+            d = w.DWORD()
+            u.GetWindowThreadProcessId(h, ctypes.byref(d))
+            if d.value == self.p.pid and u.IsWindowVisible(h):
+                u.PostMessageW(h, que, w_, 0)
+            return 1
+        u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_int, w.HWND, w.LPARAM)(cada), 0)
+
+    def mira(self, nombre=None):
+        """[lo que dice el botón, si se puede pulsar, la línea grande, «Más tarde»]; con nombre, además guarda la foto."""
+        if nombre and "_ias_" not in nombre:
+            pm.time.sleep(2.5)                              # (que acabe de cambiar de pantalla)
+        self.n += 1
+        f = os.path.join(self.fotos, "%d.png" % self.n)
+        self.decir(0x8002, self.n)
+        if not espera(lambda: os.path.isfile(f + ".txt") and leer(f + ".txt").count("\n") >= 4, 15):
+            return ["", "no", "", ""]
+        dice = leer(f + ".txt").split("\n")[:4]
+        if nombre:
+            shutil.copyfile(f, os.path.join(self.donde, nombre + ".png"))
+        return dice
+
+    def hasta(self, cual, tope=60):
+        """Espera a que el botón diga eso (y se pueda pulsar)."""
+        fin = pm.time.time() + tope
+        while pm.time.time() < fin and self.p.poll() is None:
+            d = self.mira()
+            if d[0] == cual and d[1] == "sí":
+                return d
+            pm.time.sleep(0.25)
+        return None
+
+    def cerrar(self):
+        self.decir(0x10)
+        try:
+            return self.p.wait(60)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            return -1
+
+
+def con_ias(ia, en, nivel, fotos):
+    """El instalador con las IA de verdad al lado, de principio a fin: el sitio que pide, sus nombres, «MÁS TARDE» y seguir, sin la carpeta, con una pieza dañada y actualizar."""
+    import paquete_ia
+    base = tempfile.mkdtemp(prefix="ias_", dir=os.path.abspath(en))
+    fotos = os.path.abspath(fotos or os.path.join(tempfile.gettempdir(), "instalador_ias_%d" % os.getpid()))
+    os.makedirs(fotos, exist_ok=True)
+    os.environ["TRAILER_IA_SOLO_AQUI"], os.environ["TRAILER_IA_DESCARGA"] = "1", "0"
+    ver, seg = pm.ver, lambda t0: pm.time.time() - t0
+    try:
+        # una instantánea del paquete (enlaces a las mismas piezas; copias del índice y del resumen): lo están ampliando mientras se prueba, y así no cambia a mitad
+        foto = os.path.join(base, "piezas")
+        os.makedirs(foto)
+        for f in sorted(os.listdir(ia), reverse=True):
+            if os.path.isfile(os.path.join(ia, f)):
+                (os.link if f.endswith(".ia") else shutil.copyfile)(os.path.join(ia, f), os.path.join(foto, f))
+        ia = foto
+        os.environ["TRAILER_IA_PAQUETE"] = os.path.join(ia, "indice.json")      # (el índice de ESAS piezas: el del repositorio puede ser ya de otras)
+        falta = [q["n"] for x in (paquete_ia.indice() or {"ias": []})["ias"] for q in x["piezas"] if not os.path.isfile(os.path.join(ia, q["n"]))]
+        if paquete_ia.indice() is None or falta:
+            raise SystemExit("el paquete no está entero (%s): se está haciendo todavía" % (falta[:3] or "su índice no vale"))
+        piezas = compilar(base)
+        # el instalador, con su carpeta IA al lado (un enlace: las piezas ni se copian ni se tocan)
+        import _winapi
+        _winapi.CreateJunction(os.path.abspath(ia), os.path.join(base, "IA"))
+        ind = paquete_ia.indice()
+
+        def puestas(casa):
+            r = os.path.join(casa, "Datos", "ia", "paquete.json")
+            return sorted(json.loads(leer(r)).get("puestas") or {}) if os.path.isfile(r) else []
+
+        def log(casa):
+            return leer(casa, "Datos", "registro", "instalador.log")
+
+        def elegir(nivel_, nombre, casa, *mas, antes=None, **entorno):
+            u = Equipo(base, nombre, piezas)
+            if nivel_:
+                entorno["TRAILER_IA_NIVEL"] = nivel_
+            return u, Pantalla(u, ["/casa=" + os.path.dirname(casa), *mas], antes or u.viejo, fotos, **entorno)
+
+        print("1. EL RECORRIDO%s" % (" (nivel %s)" % nivel if nivel else ", con lo que puede mover este equipo"), flush=True)
+        os.environ.pop("TRAILER_IA_NIVEL", None)
+        if nivel:
+            os.environ["TRAILER_IA_NIVEL"] = nivel
+        van = paquete_ia.de_aqui(ind)
+        pesan = sum(x["puesto"] for x in van)
+        casa = os.path.join(base, "A", "TrailerAutomatico")
+        u, p = elegir(nivel, "Ana", casa)
+        d = p.hasta("PASAR TODO AQUÍ")
+        p.mira("1_elegir")
+        ver(d and "Con sus %d IA" % len(van) in d[2], "al elegir dice cuántas: %d, %.1f GB" % (len(van), pesan / 1e9), d)
+        p.decir(0x8001)
+        ver(p.hasta("MÁS TARDE", 300), "copia, pasa lo de antes y empieza con las IA")
+        t0 = pm.time.time()
+        for k in (1, 2, 3):
+            hechas = len(puestas(casa))
+            espera(lambda h=hechas: len(puestas(casa)) > h, 240)
+            p.mira("2_ias_%d" % k)
+        a_medias = puestas(casa)
+        p.decir(0x8001)                                     # «MÁS TARDE»
+        t1 = pm.time.time()
+        d = p.hasta("CERRAR", 60)
+        ver(d and seg(t1) < 25 and "Para seguir con las IA" in d[2], "«MÁS TARDE»: para en %.1f s, y dice cómo seguir" % seg(t1), d)
+        p.mira("3_mas_tarde")
+        ver(0 < len(a_medias) <= len(puestas(casa)) < len(van), "lo puesto se queda: %d de %d" % (len(puestas(casa)), len(van)))
+        antes_de_seguir = puestas(casa)
+        fechas = {x: os.path.getmtime(paquete_ia._ruta(next(i["carpeta"] for i in van if i["id"] == x)).replace(paquete_ia.CARPETA, os.path.join(casa, "Datos", "ia"))) for x in antes_de_seguir}
+        ver(p.cerrar() == 0, "y se cierra")
+
+        u.viejo, prog = os.path.join(casa, "Programa"), os.path.join(casa, "Programa")
+        p = Pantalla(u, ["/casa=" + os.path.dirname(casa)], prog, fotos, **({"TRAILER_IA_NIVEL": nivel} if nivel else {}))
+        d = p.hasta("ACTUALIZAR")
+        ver(d and "Faltan %d IA" % (len(van) - len(antes_de_seguir)) in d[2], "al volver a abrirlo dice cuántas faltan: %s" % (d and d[2]), d)
+        p.mira("4_volver_a_abrir")
+        p.decir(0x8001)
+        ver(p.hasta("MÁS TARDE", 300), "y sigue con ellas")
+        espera(lambda: len(puestas(casa)) > len(antes_de_seguir), 300)
+        p.mira("5_sigue")
+        ver(p.hasta("CERRAR", 3000), "y termina")
+        p.mira("6_listo")
+        ver(puestas(casa) == sorted(x["id"] for x in van), "las %d, puestas (%.0f s desde la primera)" % (len(van), seg(t0)), puestas(casa))
+        ver(all(abs(os.path.getmtime(os.path.join(casa, "Datos", "ia", *next(i["carpeta"] for i in van if i["id"] == x).split("/"))) - f) < 0.01 for x, f in fechas.items()), "las que ya estaban no se repitieron")
+        p.cerrar()
+
+        print("2. ACTUALIZAR CON TODO PUESTO", flush=True)
+        estado, tarda = os.path.join(base, "estado.txt"), []
+        for _k in range(3):                                 # (la mejor de tres y en prioridad normal: con el equipo cargado y la más baja se medía la cola, no la tarea)
+            t0 = pm.time.time()
+            r = subprocess.run([sys.executable, "-c", "import sys\nsys.path.insert(0, %r)\nimport rutas\nrutas.CASA, rutas.DATOS = %r, %r\nimport tareas\nsys.exit(tareas.correr('poner_ias', %r, %r))" % (
+                pm.NUCLEO, casa, os.path.join(casa, "Datos"), estado, base)], creationflags=subprocess.NORMAL_PRIORITY_CLASS)
+            tarda.append(seg(t0))
+        ver(r.returncode == 0 and leer(estado).strip().split("\n")[-1].startswith("OK|") and min(tarda) < 2, "la tarea contesta OK en %.2f s" % min(tarda), (["%.2f" % x for x in tarda], leer(estado)[-200:]))
+        t0 = pm.time.time()
+        c = u.instalar(["/casa=" + os.path.dirname(casa)], prog, TRAILER_INSTALADOR_IAS="1", PRUEBA_IAS="de verdad", TRAILER_IA_SOLO_AQUI="1", TRAILER_IA_DESCARGA="0", **({"TRAILER_IA_NIVEL": nivel} if nivel else {}))
+        ver(c == 0 and "IA listas" in log(casa).split("\n")[-3] + log(casa).split("\n")[-2], "y el instalador entero, en silencio, en %.1f s" % seg(t0), log(casa)[-300:])
+
+        print("3. CON UNA PIEZA DAÑADA (nivel w0)", flush=True)
+        os.environ["TRAILER_IA_NIVEL"] = "w0"
+        chicas = paquete_ia.de_aqui(ind)
+        rota = min((q for x in chicas for q in x["piezas"]), key=lambda q: q["tam"])
+        cual = next(x for x in chicas if rota in x["piezas"])
+        os.rmdir(os.path.join(base, "IA"))
+        mala = os.path.join(base, "IA")
+        os.makedirs(mala)
+        for f in os.listdir(ia):
+            if f == rota["n"]:
+                with open(os.path.join(ia, f), "rb") as x:
+                    y = bytearray(x.read())
+                y[len(y) // 2] ^= 0xFF                      # un solo byte
+                with open(os.path.join(mala, f), "wb") as x:
+                    x.write(y)
+            elif f.endswith(".ia"):
+                os.link(os.path.join(ia, f), os.path.join(mala, f))
+            else:
+                shutil.copyfile(os.path.join(ia, f), os.path.join(mala, f))
+        casa_b = os.path.join(base, "B", "TrailerAutomatico")
+        v, p = elegir("w0", "Bea", casa_b)
+        d = p.hasta("PASAR TODO AQUÍ")
+        ver(d and "Con sus %d IA" % len(chicas) in d[2], "a un equipo sin tarjeta le dice las suyas: %d" % len(chicas), d)
+        p.mira("7_elegir_w0")
+        p.decir(0x8001)
+        d = p.hasta("BUSCAR CARPETA", 900)
+        p.mira("8_falta_una")
+        ver(d and "Falta" in d[2] and "¿dónde está su carpeta?" in d[2] and d[3] == "Más tarde", "pone las demás y dice lo que falta: %s" % (d and d[2]), (d, log(casa_b)[-400:]))
+        ver(puestas(casa_b) == sorted(x["id"] for x in chicas if x is not cual), "todas menos %s" % cual["nombre"], puestas(casa_b))
+        ver(programa_en(casa_b), "y el programa queda instalado")
+        p.cerrar()
+        os.remove(os.path.join(mala, rota["n"]))
+        os.link(os.path.join(ia, rota["n"]), os.path.join(mala, rota["n"]))
+        c = v.instalar(["/casa=" + os.path.dirname(casa_b)], os.path.join(casa_b, "Programa"), TRAILER_INSTALADOR_IAS="1", PRUEBA_IAS="de verdad", TRAILER_IA_SOLO_AQUI="1", TRAILER_IA_DESCARGA="0", TRAILER_IA_NIVEL="w0")
+        ver(c == 0 and len(puestas(casa_b)) == len(chicas), "con la pieza buena, se completa sola")
+
+        print("4. SIN LA CARPETA IA", flush=True)
+        for f in os.listdir(mala):
+            os.remove(os.path.join(mala, f))
+        os.rmdir(mala)
+        casa_c = os.path.join(base, "C", "TrailerAutomatico")
+        x, p = elegir("w0", "Cris", casa_c)
+        d = p.hasta("PASAR TODO AQUÍ")
+        p.mira("9_elegir_sin_carpeta")
+        ver(d and " IA" not in d[2], "al elegir no promete nada", d)
+        p.decir(0x8001)
+        d = p.hasta("TRAER DE INTERNET", 300)
+        p.mira("10_sin_carpeta")
+        ver(d and "Las IA pesan" in d[2] and d[3] == "Más tarde" and programa_en(casa_c), "instalado; pregunta antes de bajar nada: %s" % (d and d[2]), (d, log(casa_c)[-300:]))
+        p.decir(0x8003)
+        ver(p.p.wait(60) == 0 and not puestas(casa_c), "«Más tarde»: se cierra, sin bajar nada")
+
+        print("5. NO CABE", flush=True)
+        _winapi.CreateJunction(os.path.abspath(ia), os.path.join(base, "IA"))
+        for n, cuanto, cabe in (("w0", 16, True), ("w12", 16, False)):      # con 16 GB libres, a un equipo modesto le caben
+            donde = os.path.join(base, "D" + n)
+            os.makedirs(donde)
+            y, p = elegir(n, "Dora" + n, os.path.join(donde, "TrailerAutomatico"), TRAILER_INSTALADOR_DISCOS="%s=%d" % (donde, cuanto * 10 ** 9))
+            pm.time.sleep(3)
+            d = p.mira("11_%s_con_%d_GB" % (n, cuanto))
+            ver(("No cabe" in d[2]) != cabe, "con %d GB libres, %s: %s" % (cuanto, n, d[2][:120]), d)
+            p.cerrar()
+    finally:
+        if os.path.isjunction(os.path.join(base, "IA")):
+            os.rmdir(os.path.join(base, "IA"))
+        pm.limpiar(base)
+        if os.path.exists(base):
+            print("queda por recoger:", base)
+    print("fotos en", fotos)
+    print("TODO BIEN" if not pm.MAL else "FALLAN %d: %s" % (len(pm.MAL), " | ".join(pm.MAL)))
+    return 1 if pm.MAL else 0
+
+
 def main():
+    a = sys.argv
+    if "--ias" in a:
+        return con_ias(a[a.index("--ias") + 1], a[a.index("--en") + 1], a[a.index("--nivel") + 1] if "--nivel" in a else None, a[a.index("--fotos") + 1] if "--fotos" in a else None)
     otro = os.path.abspath(sys.argv[sys.argv.index("--otro-disco") + 1] if "--otro-disco" in sys.argv else os.path.splitdrive(PROG)[0] + "\\")
     base, lejos = tempfile.mkdtemp(prefix="ins_"), tempfile.mkdtemp(prefix="ins_", dir=otro)
     solo = sys.argv[sys.argv.index("--solo") + 1].upper().split(",") if "--solo" in sys.argv else None

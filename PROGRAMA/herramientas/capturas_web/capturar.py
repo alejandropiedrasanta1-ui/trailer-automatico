@@ -31,6 +31,7 @@ APARTE = {"vertical": "guion_vertical", "popups": "guion_popups",   # (21-dic) p
           "movimiento": "guion_movimiento",     # (24-dic) cada gesto cuadro a cuadro: mov_<gesto>.jpg (CAP_GESTOS=…)
           "licencia": "guion_licencia",         # (24-dic) la prueba gratis y la clave: el anillo, su vuelo y la clave
           "liberar": "guion_liberar",           # (24-dic) «¿Libero 112 GB de C:?»: que pregunte y haga lo que se le contesta
+          "atras": "guion_atras",               # (25-dic) «¿Traigo lo que quedó en D:?», de una carpeta donde se dejó a medias la instalación
           "isla_abre": "guion_isla_abre",       # (25-dic) abrir con Isla ya elegida (TRAILER_ESTILO=isla): sin destello de la de siempre
           "isla": "guion_isla",                 # (25-dic) el estilo «Isla»: se pone, se recorre, se suelta un evento y se vuelve al de siempre
           "isla_uso": "guion_isla_uso",         # (25-dic) Isla USADA de principio a fin: cola, cancelar, fallo, final, ya armado, teclado…

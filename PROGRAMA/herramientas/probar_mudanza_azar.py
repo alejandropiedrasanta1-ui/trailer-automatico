@@ -5,10 +5,11 @@ que el antivirus no deje, que un disco se desconecte o se llene, trabajar entre 
 en este proceso, con un usuario inventado y carpetas que hacen de disco: no toca ni el registro, ni fuentes, ni nada de la persona) es del revisor que encontró
 que ir y volver sin liberar (D: -> E: -> D: -> E:) dejaba Datos vacío.
 
-  python PROGRAMA/herramientas/probar_mudanza_azar.py                     los casos sueltos, todas las idas y vueltas y 240 historias (~6 min; es la última
+  python PROGRAMA/herramientas/probar_mudanza_azar.py                     los casos sueltos, todas las idas y vueltas y 360 historias (~8 min; es la última
                                                                           de probar_mudanza.py)
   python PROGRAMA/herramientas/probar_mudanza_azar.py --casos | --idas    solo los casos sueltos, o solo las idas y vueltas
   python PROGRAMA/herramientas/probar_mudanza_azar.py --azar 5000 2000    2000 historias desde la semilla 5000        (--a-la-vez 6)
+  python PROGRAMA/herramientas/probar_mudanza_azar.py --dejadas 5000 500  500 que empiezan dejando una carpeta a medias: por ella se pregunta («¿Traigo lo que quedó?»)
   python PROGRAMA/herramientas/probar_mudanza_azar.py --semilla 5081      una, contada paso a paso           (--semillas: las que un día fallaron)
   python PROGRAMA/herramientas/probar_mudanza_azar.py --exhaustivo 1      un corte en CADA operación, en 34 recorridos (3: una de cada tres…)
   --codigo <carpeta con nucleo dentro>                                    contra otra versión (la publicada, por ejemplo)
@@ -167,7 +168,8 @@ if _abre0:
 mudanza.time = type("Tiempo", (), {k: staticmethod(getattr(time, k)) for k in ("time", "time_ns", "monotonic", "strftime")} | {"sleep": staticmethod(lambda _s: None)})
 mudanza._fuentes, mudanza._soltar_fuentes, mudanza._poner_fuentes, mudanza._poner_ficha = lambda de: [], lambda de: None, lambda de, a: None, lambda antes: None
 mudanza._discos = lambda: [os.path.join(ZONA[1], x) for x in ("disco_d", "disco_e", "aqui")] if ZONA[1] else []
-_disco0 = mudanza._disco
+_disco0, REGISTRADO = mudanza._disco, [None]
+mudanza._esta_el_disco, mudanza._registrado = lambda r: not _ido(r), lambda: REGISTRADO[0]
 
 
 def _disco(r):
@@ -176,6 +178,7 @@ def _disco(r):
 
 
 mudanza._disco = _disco
+os.environ.setdefault("TRAILER_PAPELERA", "?")                 # (zona() pone la suya: nunca la Papelera de verdad)
 ZONA = [None, None]                                        # la de todas, y la de ahora
 
 
@@ -285,7 +288,7 @@ class Usuario:
         self.prox = os.path.join(self.videos, "PROXIES TRAILER AUTOMATICO")
         self.usb = os.path.join(self.videos, "MATERIAL TRAILER AUTOMATICO")
         os.makedirs(self.esc)
-        self.casa, self.log = None, []
+        self.casa, self.log, self.preguntado = None, [], []
 
     def disco(self, letra, nombre="TrailerAutomatico"):
         return os.path.join(self.zona, "disco_" + letra, nombre)
@@ -335,12 +338,22 @@ class Usuario:
                 self.casa = casa
         return como, r
 
-    def abrir(self, corte=None, **k):
+    def abrir(self, corte=None, contesta=None, entre=None, **k):
+        """contesta: lo que diría la persona si se le pregunta por lo que quedó en una carpeta a medias (True: «Traerlo», False: «Quitarlo»). entre: lo que hace
+        mientras la pregunta está en pantalla."""
         self.entorno(self.casa)
-        self.log = []
+        self.log, self.preguntado = [], []
 
         def f():
             mudanza.terminar_pendiente(self.log.append)
+            atras = mudanza.quedo_atras() if contesta is not None and hasattr(mudanza, "quedo_atras") else None
+            if atras:
+                self.preguntado = atras[3]
+                if entre:
+                    vivo, Reloj.activo = Reloj.activo, False
+                    entre()
+                    Reloj.activo = vivo
+                mudanza.traer_atras(contesta, self.log.append)
             return mudanza.pendiente()
         return self._corre(f, corte, **k)
 
@@ -387,7 +400,14 @@ def zona(nombre):
     os.makedirs(z)
     LEIDOS.clear()
     ZONA[1] = z
+    os.environ["TRAILER_PAPELERA"] = os.path.join(z, "papelera")      # (nunca la de verdad: papelera.enviar)
     return z
+
+
+def en_la_papelera(z, ts):
+    """¿Están todas esas fichas en la Papelera, y en ningún otro sitio?"""
+    hay = toks(z)
+    return all(hay.get(x) and all(d.startswith("papelera\\") for d in hay[x]) for x in ts)
 
 
 # ---------------------------------------------------------------- una historia al azar
@@ -406,12 +426,14 @@ def parte_de(rel):
 class Caso:
     def __init__(self, semilla):
         self.r, self.s = random.Random(semilla), semilla
+        self.r2 = random.Random(semilla * 7 + 3)           # (lo que se añade después lo decide otro azar: así las SEMILLAS siguen contando lo mismo)
+        self.r3, self.q, self.nuevas, self.preguntadas = random.Random(semilla * 13 + 5), 0, set(), 0
         self.z = zona("s%d" % semilla)
         self.u = basico(self.z)
         for i in range(self.r.randint(0, 3)):
             poner(os.path.join(self.u.esc, "EVENTO TERMINADO - EV%d" % i, "VIDEO TERMINADO", "V%d.mp4" % i), "TOK-ev%d" % i, time.time() - 5000 * i - 90000)
         self.n, self.hist, self.borrado, self.confiado, self.raro, self.retocado, self.a_medias = 0, [], set(), set(), [], set(), False
-        self.pedidas = []
+        self.pedidas, self.dichas = [], set()
         self.reloj = time.time() - 80000
         self.sitios = [self.u.disco("d"), self.u.disco("e", "Datos\\TrailerAutomatico" if semilla % 2 else "TrailerAutomatico"), os.path.join(self.z, "aqui", "TrailerAutomatico"), self.u.disco("d", "Otra\\TrailerAutomatico"),
                        os.path.join(self.z, "aqui2", "TrailerAutomatico")]
@@ -448,11 +470,11 @@ class Caso:
             return os.path.join(u.casa, "Datos"), os.path.join(u.casa, "Material copiado"), os.path.join(u.casa, "EVENTOS TERMINADOS")
         return tuple(os.path.realpath(x) if REAL["isjunction"](x) else x for x in (u.datos, u.usb, u.esc))
 
-    def persona(self):
+    def persona(self, que=None):
         r, u = self.r, self.u
         self.vio = None
         self.reloj += 1000 if r.random() < 0.93 else -400_000      # (sin pila, el reloj de la computadora vuelve atrás)
-        que = r.choice(["video", "evento", "toma", "dato", "ajuste", "ajuste", "renombra", "borra", "borra_evento", "retoca", "mayusculas", "en_la_de_antes", "borra_datos"])
+        que = que or r.choice(["video", "evento", "toma", "dato", "ajuste", "ajuste", "renombra", "borra", "borra_evento", "retoca", "mayusculas", "en_la_de_antes", "borra_datos"])
         datos, usb, esc = self.carpetas()
         self.n += 1
         t = "TOK-n%d" % self.n
@@ -528,6 +550,21 @@ class Caso:
             self.borrado |= ts - quedan if not u.casa and self.intentada else ts
         self.hist.append("persona:" + que)
 
+    def mientras(self):
+        """Con la pregunta en pantalla (puede pasar horas), la persona copia algo en esa carpeta, o cambia algo de lo que se nombra. Eso no se le preguntó."""
+        c = [k for k in mudanza._PREGUNTADO if REAL["isdir"](L(k))]
+        if not c:
+            return
+        r, p = self.r3, self.r3.choice(sorted(c))
+        self.q += 1
+        t = "TOK-q%d" % self.q
+        cual = r.choice(sorted(mudanza._PREGUNTADO[p])) if r.random() < 0.5 else "copiado ahora %d.mp4" % self.q
+        if REAL["isfile"](L(os.path.join(p, cual))):
+            self.retocado |= set(re.findall(r"TOK-\w+", leer(os.path.join(p, cual)).decode()))
+        poner(os.path.join(p, cual), t, self.reloj + self.q)
+        self.nuevas.add(t)
+        self.hist.append("(mientras: %s)" % ("copia" if "copiado" in cual else "cambia"))
+
     def programa(self, nombre, f, op):
         antes = self.vio if self.vio is not None else toks(self.z)
         try:
@@ -537,13 +574,31 @@ class Caso:
             self.raro.append("%s: EXCEPCIÓN %r %s" % (nombre, ex, traceback.format_exc()[-900:]))
             r = ("excepcion", None)
         self.hist.append("%s=%s" % (nombre, r[0]))
+        if op == "abrir0":
+            self.pedidas = [x.lower().replace(" (a medias)", "") for x in self.u.preguntado]
+        if op in ("abrir0", "liberar0"):
+            self.dichas |= {t for t, d in antes.items() if self.pedida(d)}      # (dijo «Quitarlo»: si se corta, se termina otro día, y sigue siendo lo que ella dijo)
         ahora = self.vio = toks(self.z)
+        for t in self.nuevas - set(ahora):
+            self.raro.append("%s: PERDIDA %s, puesta con la pregunta en pantalla" % (nombre, t))
+        self.nuevas.clear()
+        tiradas = {t for t, d in ahora.items() if all(x.startswith("papelera\\") for x in d)}
+        self.confiado -= tiradas & self.dichas             # (se le preguntó y dijo que se quitara: ya no lo espera)
+        for t in tiradas - self.dichas - self.borrado - self.retocado:
+            if not all(x.startswith("papelera\\") for x in antes.get(t, ["?"])):
+                self.raro.append("%s: A LA PAPELERA SIN PREGUNTAR %s, que estaba en %s" % (nombre, t, [x[-110:] for x in antes.get(t, [])][:4]))
         for t in set(antes) - set(ahora):
-            if op == "liberar0":
-                self.confiado.discard(t)                   # (si se le preguntó y dijo que se quitara, ya no lo espera; si no, sale aquí abajo)
             if not self.legitimo(t, antes[t], op):
                 self.raro.append("%s: PERDIDA %s que estaba en %s" % (nombre, t, [x[-110:] for x in antes[t]][:4]))
         return r
+
+    def pedida(self, donde):
+        """¿Se le preguntó por ESE archivo? Por su sitio en la casa («Material copiado\\…»; en C: esa carpeta se llama de otra manera: se compara lo de dentro), y
+        solo si en la casa no estaba: que se quite una copia vieja no da permiso para perder el bueno, que se llama igual."""
+        casa = os.path.relpath(self.u.casa, self.z) + "\\" if self.u.casa else "?"
+        if any(d.startswith(casa) and not d[len(casa):].startswith((".mudanza", "Lo de antes")) for d in donde):
+            return False
+        return any(("\\" + r).endswith("\\" + p.split("\\", 1)[1]) for r in self.rels(donde) for p in self.pedidas)
 
     def rels(self, donde):
         out = []
@@ -562,9 +617,6 @@ class Caso:
         rels = self.rels(donde)
         if any(r.startswith(REHACE) or "proxies trailer" in r for r in rels) or t in self.retocado:
             return True
-        # (lo pedido se dice por su sitio en la casa, «Material copiado\\…»; en C: esa carpeta se llama de otra manera: se compara lo de dentro)
-        if op == "liberar0" and any(("\\" + r).endswith("\\" + p.split("\\", 1)[1]) for r in rels for p in self.pedidas):
-            return True                                    # se le preguntó por eso mismo («¿Quito también lo que borraste?») y dijo que sí
         if t in self.borrado and all(r.startswith("datos") or ".viejo" in d for r, d in zip(rels, donde)):
             return True
         casa = self.u.casa or self.destino                 # una versión vieja de un archivo de Datos: en la casa hay otra en su sitio
@@ -585,9 +637,38 @@ class Caso:
             if usa != [t]:
                 self.raro.append("%s: usa %s = %s, y el último era %s" % (nombre, cual, usa, t))
 
-    def instala(self, d, final=False):
+    def dejada(self):
+        """Lo que hace falta para que haya algo por lo que preguntar: se corta hacia una carpeta, la persona borra lo que cree pasado (y trabaja), se instala en otra y se
+        abre el programa. Al azar casi nunca se juntaban: con dos fallos puestos a propósito en esa pregunta, solo cantaba 1 historia de cada 100."""
+        r, u = self.r, self.u
+        una, otra = r.sample(self.sitios[:3], 2)
+        self.instala(una, k=r.choice([{"corte": r.randint(30, 170)}, {"corte": r.randint(70, 130)}, {"registrar": False, "marca": r.random() < 0.7}]))
+        for _ in range(r.randint(1, 4)):
+            self.persona(r.choice(["borra", "borra", "borra_evento", "borra_datos", "retoca", "ajuste", "renombra", None]))
+        if not self.raro:
+            self.instala(otra, k={})
+        for _ in range(r.randint(1, 2)):
+            if u.casa and not self.raro:
+                contesta, corte = r.choice([True, False, False]), r.randint(5, 120) if r.random() < 0.3 else None
+                que = r.choice(["corte", "corte", "antivirus", "sin disco"])
+                self.programa("abrir%s «%s»" % ("(%s %s)" % (corte, que) if corte else "", "Traerlo" if contesta else "Quitarlo"),
+                              lambda: u.abrir(corte, contesta, self.mientras if r.random() < 0.5 else None, que=que, disco=r.choice(["disco_d", "disco_e"]), veces=9), "abrir" if contesta else "abrir0")
+                self.preguntadas += bool(u.preguntado)
+        if u.casa and not self.raro and r.random() < 0.6:  # y la otra pregunta: borra algo en la casa y libera lo de antes sin que vuelva
+            for _ in range(r.randint(1, 3)):
+                self.persona(r.choice(["borra", "borra", "borra_evento", "renombra", "retoca"]))
+            self.pedidas = [x.lower().replace(" (a medias)", "") for x in u.faltan()[2]]
+            self.preguntadas += bool(self.pedidas)
+            corte, que = r.randint(5, 160) if r.random() < 0.35 else None, r.choice(["corte", "corte", "antivirus", "sin disco", "lleno"])
+            self.programa("liberar0%s" % ("(%s %s)" % (corte, que) if corte else ""), lambda: u.liberar(False, corte, que=que, disco=r.choice(["disco_d", "disco_e"]), veces=r.choice([1, 9, 40])), "liberar0")
+
+    def instala(self, d, final=False, k=None):
         u, r = self.u, self.r
-        self.destino, k, que = d, {}, r.random()
+        if k is not None:
+            que = 2
+        else:
+            k, que = {}, r.random()
+        self.destino = d
         if final:
             que = 1
         if que < 0.40:
@@ -613,8 +694,13 @@ class Caso:
             self.raro.append("%s: error «%s»" % (nombre, str(q[1])[:300]))
         return q
 
-    def corre(self, pasos):
+    def corre(self, pasos, dejada=False):
         u, r = self.u, self.r
+        if dejada:
+            self.dejada()
+            pasos = r.randint(0, 5)
+            if self.raro:
+                return
         for _ in range(pasos):
             x = r.random()
             if x < 0.42:
@@ -627,11 +713,14 @@ class Caso:
             elif x < 0.90:
                 corte = r.randint(1, 60) if r.random() < 0.35 else None
                 que = r.choice(["corte", "corte", "antivirus", "sin disco"])
-                self.programa("abrir(%s %s)" % (corte, que) if corte else "abrir", lambda: u.abrir(corte, que=que, disco=r.choice(["disco_d", "disco_e"]), veces=9), "abrir")
+                contesta = self.r2.choice([None, True, False])
+                entre = self.mientras if contesta is not None and self.r3.random() < 0.5 else None
+                self.programa(("abrir(%s %s)" % (corte, que) if corte else "abrir") + ("" if contesta is None else " «Traerlo»" if contesta else " «Quitarlo»"),
+                              lambda: u.abrir(corte, contesta, entre, que=que, disco=r.choice(["disco_d", "disco_e"]), veces=9), "abrir0" if contesta is False else "abrir")
             else:
                 traer, corte = r.random() < 0.6, r.randint(1, 160) if r.random() < 0.45 else None
                 que = r.choice(["corte", "corte", "antivirus", "sin disco", "lleno"])
-                self.pedidas = [x.lower() for x in u.faltan()[2]]
+                self.pedidas = [x.lower().replace(" (a medias)", "") for x in u.faltan()[2]]
                 self.programa("liberar%d%s" % (traer, "(%s %s)" % (corte, que) if corte else ""),
                               lambda: u.liberar(traer, corte, que=que, disco=r.choice(["disco_d", "disco_e"]), veces=r.choice([1, 9, 40])), "liberar%d" % traer)
             if self.raro:
@@ -643,35 +732,45 @@ class Caso:
             if q[0] != "ok":
                 self.raro.append("al final no instala: %s" % (q,))
                 return
-        for nombre, f, op in (("FIN abrir", u.abrir, "abrir"), ("FIN abrir", u.abrir, "abrir"), ("FIN liberar1", lambda: u.liberar(True), "liberar1"), ("FIN abrir", u.abrir, "abrir"),
+        fin = self.r3.random() < 0.5                       # (media historia con la pregunta por lo que quedó en otra carpeta; la otra media, la ventana de la 1.9.147, que no la hace)
+
+        def abre():
+            return u.abrir(contesta=True if fin else None)
+        for nombre, f, op in (("FIN abrir", abre, "abrir"), ("FIN abrir", abre, "abrir"), ("FIN liberar1", lambda: u.liberar(True), "liberar1"), ("FIN abrir", abre, "abrir"),
                               ("FIN liberar1", lambda: u.liberar(True), "liberar1")):
+            ya = nombre == "FIN abrir" and self.hist[-1].startswith("FIN abrir")
             self.programa(nombre, f, op)
+            if ya and u.preguntado:
+                self.raro.append("%s: VUELVE A PREGUNTAR por %s" % (nombre, u.preguntado[:3]))
         en_casa, todo = toks(d), self.vio                  # regla 3: lo que no está en la casa aunque existe en otro sitio
         for t in set(todo) - set(en_casa):
+            if all(x.startswith("papelera\\") for x in todo[t]) and t in self.dichas:
+                continue
             if t not in self.borrado | self.retocado and not self.legitimo(t, todo[t], "mudar"):
                 self.raro.append("al final, FUERA de la casa: %s en %s" % (t, [x[-120:] for x in todo[t]][:3]))
         for t in self.confiado - self.retocado - set(todo):
             self.raro.append("CONFIADO perdido: %s" % t)
 
 
-def historias(ini, cuantas, contar=False):
-    malas, t0 = collections.Counter(), time.time()
+def historias(ini, cuantas, contar=False, dejadas=False):
+    malas, t0, preguntas = collections.Counter(), time.time(), 0
     for s in range(ini, ini + cuantas):
         c = Caso(s)
         try:
-            c.corre(c.r.randint(4, 14))
+            c.corre(c.r.randint(4, 14), dejadas)
         except Exception as ex:                            # noqa: BLE001
             Reloj.activo = False
             c.raro.append("BANCO %r %s" % (ex, traceback.format_exc()[-900:]))
+        preguntas += c.preguntadas
         if c.raro or contar:
-            print("== semilla %d: %s" % (s, " > ".join(c.hist)))
+            print("== semilla %s%d: %s" % ("dejada " if dejadas else "", s, " > ".join(c.hist)))
             for x in c.raro[:5]:
                 print("     ", x)
             sys.stdout.flush()
         if c.raro:
             malas[re.sub(r"[\dn]+", "#", c.raro[0].split(":", 1)[-1])[:60]] += 1
         limpiar(c.z)
-    print("%d historias desde %d en %.0f s · malas: %s" % (cuantas, ini, time.time() - t0, dict(malas) or "ninguna"), flush=True)
+    print("%d historias%s desde %d en %.0f s · malas: %s" % (cuantas, " dejadas (con %d preguntas)" % preguntas if dejadas else "", ini, time.time() - t0, dict(malas) or "ninguna"), flush=True)
     return sum(malas.values())
 
 
@@ -1379,6 +1478,416 @@ def caso_sin_estrenar():
     limpiar(z)
 
 
+def _a_medias_y_borra(z, que=("evento", "tomas")):
+    """Se corta hacia E: con todo ya copiado, la persona borra de C: lo que cree pasado, y se instala en D:. (usuario, casa, carpeta abandonada)"""
+    u = basico(z)
+    e, d, antes = u.disco("e"), u.disco("d"), _corta_al_poner()
+    u.instalar(e)
+    mudanza._juntar = antes
+    if "evento" in que:
+        limpiar(os.path.join(u.esc, "EVENTO TERMINADO - BODA ANA"))
+    if "tomas" in que:
+        limpiar(u.usb)
+    u.instalar(d)
+    return u, d, e
+
+
+def caso_quedo_atras():
+    """Lo que quedó en la carpeta que se dejó: al abrir se pregunta UNA vez, y la respuesta lo resuelve; allí no queda nada."""
+    for traer in (True, False):
+        z = zona("atras")
+        u, d, e = _a_medias_y_borra(z)
+        u.abrir(contesta=traer)
+        suyas = {"TOK-toma1", "TOK-toma2", "TOK-final"}
+        ver(sorted(os.path.basename(x) for x in u.preguntado) == ["C0001.MP4", "C0002.MP4", "FINAL.mp4"], "pregunta por esos tres, y por nada más", u.preguntado)
+        ver(not en_su_sitio(d) if traer else en_la_papelera(z, suyas) and not en_su_sitio(d, FIJOS - suyas), "«Traerlo»" if traer else "«Quitarlo»: a la Papelera", (en_su_sitio(d), {t: toks(z).get(t) for t in suyas}))
+        ver(not lista(e) and not REAL["isdir"](e), "la carpeta que se dejó ya no está", sorted(lista(e))[:4])
+        u.abrir(contesta=traer)
+        ver(not u.preguntado and not any(mudanza._de_atras(x) for x in u.apuntado().get("quitar") or []), "y no se vuelve a preguntar", u.preguntado)
+        r = u.liberar(True)
+        ver(r[0] == "ok" and not r[1][1] and not en_su_sitio(d, FIJOS if traer else FIJOS - suyas), "   lo de C:, aparte, se libera igual", r)
+        limpiar(z)
+
+
+def caso_quitarlo_solo_lo_dicho():
+    """«Quitarlo» se lleva lo que se nombró y nada más: lo que llegó a esa carpeta, cambió, o se borró de la casa con la pregunta en pantalla, pasa a la casa."""
+    for preguntando in (True, False):
+        z = zona("dicho")
+        u, d, e = _a_medias_y_borra(z)
+        u.entorno(u.casa)
+        mudanza.terminar_pendiente(lambda _t: None)
+        alla = next(x[0] for x in u.apuntado()["quitar"] if x[1].endswith("Material copiado") and mudanza._de_atras(x))
+        for donde in (alla, os.path.join(d, "Material copiado")):
+            poner(os.path.join(donde, "repetida.mp4"), "TOK-repetida", 1_650_000_000)      # (igual en los dos sitios: no se pregunta)
+        q = mudanza.quedo_atras()
+        ver(q and q[0] == len(q[3]) == 3 and not any("repetida" in x for x in q[3]), "pregunta por los tres" if preguntando else "sin haber preguntado", q)
+        poner(os.path.join(alla, "recién copiado.mp4"), "TOK-recien")
+        poner(os.path.join(alla, "tarjeta 1", "C0001.MP4"), "TOK-cambiada")
+        REAL["remove"](L(os.path.join(d, "Material copiado", "repetida.mp4")))
+        if not preguntando:
+            mudanza._PREGUNTADO.clear()                    # (otra vez que se abre el programa)
+        mudanza.traer_atras(False, lambda _t: None)
+        hay = toks(d)
+        ver(all(x in hay for x in ("TOK-recien", "TOK-cambiada", "TOK-repetida")), "   lo que llegó, lo que cambió y lo que se borró de la casa, en ella", {x: hay.get(x) for x in ("TOK-recien", "TOK-cambiada", "TOK-repetida")})
+        ver(en_la_papelera(z, ("TOK-toma2", "TOK-final")) if preguntando else ("TOK-toma2" in hay and "TOK-final" in hay), "   lo que se nombró, en la Papelera" if preguntando else "   no se quita nada: pasa todo",
+            {x: toks(z).get(x) for x in ("TOK-toma2", "TOK-final")})
+        ver(not en_su_sitio(d, FIJOS - {"TOK-toma1", "TOK-toma2", "TOK-final"}) and not REAL["isdir"](e), "   lo demás, en su sitio, y allí no queda nada", (en_su_sitio(d), sorted(lista(e))[:4]))
+        limpiar(z)
+
+
+def caso_corte_al_contestar():
+    """Cortes a lo largo de la respuesta: con «Traerlo» no falta nada; con «Quitarlo», lo que se nombró está en la Papelera (o en la casa). Otro día se termina."""
+    suyas = {"TOK-toma1", "TOK-toma2", "TOK-final"}
+    for traer in (True, False):
+        mal, n = [], 0
+        for k in range(20, 200, 6):
+            z = zona("contestar")
+            u, d, e = _a_medias_y_borra(z)
+            n += u.abrir(k, contesta=traer)[0] == "corte" and bool(u.preguntado)
+            u.abrir(contesta=True), u.abrir(contesta=True)
+            falta = en_su_sitio(d, FIJOS if traer else FIJOS - suyas) + sorted(suyas - set(toks(z)))
+            if falta or REAL["isdir"](e) or u.preguntado:
+                mal.append((k, falta, sorted(lista(e))[:3], u.preguntado))
+            limpiar(z)
+        ver(n > 5 and not mal, "«%s», %d cortes después de preguntar" % ("Traerlo" if traer else "Quitarlo", n), mal[:3])
+
+
+def caso_en_mac_nada():
+    """En Mac no hay instalador, ni carpeta elegida, ni nada que se apartara: lo que se mira al abrir no toca el disco ni tarda. En Windows sin carpeta elegida, solo mira si hay lista."""
+    congelado, es_win, exe = rutas.CONGELADO, rutas.ES_WIN, sys.executable
+    z = zona("mac")
+    u = basico(z)
+    antes = lista(z)
+    try:
+        for win in (False, True):
+            rutas.CONGELADO, rutas.ES_WIN = True, win
+            sys.executable = os.path.join(z, "Aplicaciones", "Tráiler automático.app", "Contents", "MacOS", "TrailerAutomatico")
+            t0 = time.perf_counter()
+            r = u.abrir(contesta=True)
+            ms = (time.perf_counter() - t0) * 1000
+            ver(r == ("ok", (0, [])) and Reloj.cuenta <= (2 if win else 0) and ms < 50 and not u.preguntado and lista(z) == antes, "Windows sin carpeta elegida" if win else "Mac: ni una operación de disco",
+                (r, "operaciones %d" % Reloj.cuenta, "%.1f ms" % ms))
+    finally:
+        rutas.CONGELADO, rutas.ES_WIN, sys.executable = congelado, es_win, exe
+    limpiar(z)
+
+
+def caso_sin_papelera():
+    """«Quitarlo», y ese disco no tiene Papelera (una memoria USB) o no cabe en ella: se queda allí entero, se dice, y no se vuelve a preguntar."""
+    import papelera
+    suyas, admite = {"TOK-toma1", "TOK-toma2", "TOK-final"}, papelera.admite
+    for que in ("no hay Papelera", "No cabe en la Papelera"):
+        z = zona("sin")
+        u, d, e = _a_medias_y_borra(z)
+        papelera.admite = lambda ruta, pesa=0, larga=0: "disco_e" not in ruta or que.startswith("No") and not pesa
+        r = u.abrir(contesta=False)
+        ver(len(u.preguntado) == 3 and r[0] == "nocabe" and que in str(r[1]), que, (r, u.preguntado))
+        ver(suyas <= set(toks(e)) and not en_su_sitio(d, FIJOS - suyas), "   sigue allí, y lo demás en su sitio", (sorted(suyas - set(toks(e))), en_su_sitio(d, FIJOS - suyas)))
+        u.abrir(contesta=False), u.abrir(contesta=True)
+        ver(not u.preguntado and suyas <= set(toks(e)) and not any("disco_e" in x[0] for x in u.apuntado().get("quitar") or []), "   y no se vuelve a preguntar", u.preguntado)
+        r = u.liberar(True)
+        ver(r[0] == "ok" and suyas <= set(toks(e)), "   ni al liberar C:", r)
+        papelera.admite = admite
+        limpiar(z)
+
+
+def caso_lo_que_borro_a_la_papelera():
+    """La otra pregunta («¿Quito también lo que borraste?»): «Quitarlo» tampoco borra. Si el disco de antes no tiene Papelera, queda a la vista en «Quitado…». Un proyecto que quitó, igual."""
+    import papelera
+    admite = papelera.admite
+    for hay in (True, False):
+        z = zona("borro")
+        u = basico(z)
+        d = u.disco("d")
+        poner(os.path.join(u.esc, "EVENTO TERMINADO - BODA ANA", "VIDEO TERMINADO", "FINAL.mp4"), "TOK-final", 1_690_000_123)      # (con la hora de otra toma, no se sabría si es ella)
+        u.instalar(d), u.abrir()
+        limpiar(os.path.join(d, "Datos", "plantillas_eventos"))
+        for x in (r"Material copiado\tarjeta 1\C0001.MP4", r"EVENTOS TERMINADOS\EVENTO TERMINADO - BODA ANA\VIDEO TERMINADO\FINAL.mp4"):      # (el evento entero volvería sin preguntar)
+            REAL["remove"](L(os.path.join(d, x)))
+        ver(sorted(os.path.basename(x) for x in mudanza.faltan()[2]) == ["C0001.MP4", "FINAL.mp4", "TRAILER.drp"], "pregunta por lo que borró, también por el proyecto", mudanza.faltan())
+        papelera.admite = admite if hay else lambda *_a, **_k: False
+        r = u.liberar(False)
+        papelera.admite = admite
+        suyas, donde = {"TOK-final", "TOK-toma1", "TOK-drp"}, toks(z)
+        ver(r[0] == "ok" and not r[1][1] and (en_la_papelera(z, suyas) if hay else all(donde.get(x) and all("Quitado 2" in p and p.startswith("José") for p in donde[x]) for x in suyas)),
+            "«Quitarlo»: a la Papelera" if hay else "sin Papelera: a la vista, en su disco", (r, {x: donde.get(x) for x in suyas}))
+        ver(not en_su_sitio(d, FIJOS - suyas), "   lo demás, en su sitio", en_su_sitio(d, FIJOS - suyas))
+        limpiar(z)
+
+
+def caso_su_material_dentro_de_datos():
+    """El material soltado y algún evento terminado viven DENTRO de Datos (trabajo/1 MATERIAL): es suyo, no del programa. Renombrado al armar, no se duplica ni se tira; borrado, se
+    pregunta, y «Quitarlo» lo manda a la Papelera. Lo del programa que ya no está, ni se nombra."""
+    for traer in (False, True):
+        z = zona("suyo")
+        u = basico(z)
+        suyo = {r"trabajo\1 MATERIAL\XV LUZ\C%d.MP4" % i: "TOK-mat%d" % i for i in range(6)}
+        suyo[r"trabajo\EVENTO TERMINADO - BODA 2026\VIDEO TERMINADO\TRAILER.mp4"] = "TOK-term"
+        suyo[r"musica\Elegante\02 ROMANTICA - Ana.mp3"], suyo[r"plantillas_ref\Mi boda\info.json"] = "TOK-cancion", "TOK-plantilla"
+        for i, (r, tok) in enumerate(suyo.items()):
+            poner(os.path.join(u.datos, r), tok + " ." * i, 1_690_000_000 + 100 * i)
+        poner(os.path.join(u.datos, "trabajo", "RECORTES", "x.mov"), "TOK-recorte", 1_690_009_000)
+        d = u.disco("d")
+        u.instalar(d), u.abrir()
+        m = os.path.join(d, "Datos", "trabajo")
+        REAL["rename"](L(os.path.join(m, "1 MATERIAL", "XV LUZ", "C0.MP4")), L(os.path.join(m, "1 MATERIAL", "XV LUZ", "VIDEO HORIZONTAL 001.MP4")))
+        for x in (r"1 MATERIAL\XV LUZ\C1.MP4", r"EVENTO TERMINADO - BODA 2026\VIDEO TERMINADO\TRAILER.mp4", r"RECORTES\x.mov", r"..\musica\Elegante\02 ROMANTICA - Ana.mp3", r"..\plantillas_ref\Mi boda\info.json"):
+            REAL["remove"](L(os.path.normpath(os.path.join(m, x))))
+        ver(sorted(os.path.basename(x) for x in mudanza.faltan()[2]) == ["02 ROMANTICA - Ana.mp3", "C1.MP4", "TRAILER.mp4", "info.json"], "pregunta por los cuatro que borró, y por nada más", mudanza.faltan())
+        r = u.liberar(traer)
+        hay = toks(z)
+        ver(r[0] == "ok" and (not {"TOK-mat1", "TOK-term", "TOK-cancion", "TOK-plantilla"} - set(toks(d)) if traer else en_la_papelera(z, ("TOK-mat1", "TOK-term", "TOK-cancion", "TOK-plantilla"))),
+            "«Traerlo»: vuelven" if traer else "«Quitarlo»: a la Papelera", {x: hay.get(x) for x in ("TOK-mat1", "TOK-term", "TOK-cancion", "TOK-plantilla")})
+        ver([os.path.basename(x) for x in hay["TOK-mat0"]] == ["VIDEO HORIZONTAL 001.MP4"] and "TOK-recorte" not in hay and not en_su_sitio(d, FIJOS), "   la renombrada, una sola; lo del programa no vuelve; lo demás, en su sitio", (hay["TOK-mat0"], hay.get("TOK-recorte"), en_su_sitio(d, FIJOS)))
+        limpiar(z)
+
+
+def caso_nombre_acabado_en_punto():
+    """Un evento que acaba en punto («… ANA J.»): lo que borró de él llega entero a la Papelera, en una carpeta que el Explorador sí encuentra."""
+    z = zona("punto")
+    u = basico(z)
+    ev = os.path.join(u.esc, "EVENTO TERMINADO - BODA ANA J.")
+    for i in range(3):
+        poner(os.path.join(ev, "VIDEO TERMINADO", "V%d.mp4" % i), "TOK-p%d" % i + " ." * i, 1_690_000_000 + 100 * i)
+    d = u.disco("d")
+    u.instalar(d), u.abrir()
+    REAL["remove"](L(os.path.join(d, "EVENTOS TERMINADOS", "EVENTO TERMINADO - BODA ANA J.", "VIDEO TERMINADO", "V1.mp4")))
+    r = u.liberar(False)
+    donde = toks(z).get("TOK-p1", [])
+    ver(r[0] == "ok" and en_la_papelera(z, ("TOK-p1",)) and not re.search(r"[. ]\\", donde[0]), "en la Papelera, y sin el punto", donde)
+    ver(any("A la Papelera" in x for x in u.log), "   y el registro lo dice", u.log)
+    limpiar(z)
+
+
+def caso_traerlo_con_algo_abierto():
+    """Dijo «Traerlo» y otro programa tenía abierto un video: otro día se trae solo, sin volver a preguntar; y mientras, no se ofrece liberarlo."""
+    z = zona("abierto")
+    u, d, e = _a_medias_y_borra(z)
+
+    def abierto(*_a, **_k):
+        raise PermissionError(32, "lo tiene abierto otro programa")
+    mover, mudanza._mover_datos = mudanza._mover_datos, abierto
+    r = u.abrir(contesta=True)
+    mudanza._mover_datos = mover
+    ver(len(u.preguntado) == 3 and "TOK-final" in toks(e), "pregunta, y siguen allí", (u.preguntado, toks(z).get("TOK-final")))
+    ver(r[0] == "ok" and r[1][1] and not any("disco_e" in x for x in r[1][1]) and mudanza.faltan()[0] == 0, "   al ofrecer liberar C:, de eso no se habla", r)
+    u.abrir(contesta=False)
+    ver(not u.preguntado and not en_su_sitio(d) and not REAL["isdir"](e), "otro día: no pregunta, y está todo", (u.preguntado, en_su_sitio(d), sorted(lista(e))[:3]))
+    limpiar(z)
+
+
+def caso_traerlo_no_cabe():
+    """Dijo «Traerlo» y no cabe: se dice, no se toca nada, y al abrir otro día se vuelve a preguntar. Si cabía, algo estaba abierto y ya no cabe, también."""
+    for abierto in (False, True):
+        z = zona("nocabe")
+        u, d, e = _a_medias_y_borra(z)
+        libres, mover = mudanza._libres, mudanza._mover_datos
+        if abierto:
+            def falla(*_a, **_k):
+                raise PermissionError(32, "lo tiene abierto otro programa")
+            mudanza._mover_datos = falla
+            u.abrir(contesta=True)
+            mudanza._mover_datos = mover
+        mudanza._libres = lambda: 5
+        r = u.abrir(contesta=True)
+        mudanza._libres = libres
+        ver(len(u.preguntado) == 3 and r[0] != "ok" and "No cabe" in str(r[1]) and {"TOK-toma1", "TOK-toma2", "TOK-final"} <= set(toks(e)), "lo dice, y todo sigue allí" + (" (y antes estaba abierto)" if abierto else ""), (r, u.preguntado))
+        u.abrir(contesta=True)
+        ver(len(u.preguntado) == (0 if abierto else 3) and not en_su_sitio(d) and not REAL["isdir"](e), "   con sitio, se trae", (u.preguntado, en_su_sitio(d), sorted(lista(e))[:3]))
+        limpiar(z)
+
+
+def caso_borro_datos_con_pocos():
+    """Cortó, borró de C: sus Datos —pocos— creyéndolos pasados, y el programa estrenó otros: se le pregunta, también por sus ajustes."""
+    for cuadros in (0, 200):
+        z = zona("pocos")
+        u = basico(z)
+        limpiar(os.path.join(u.datos, "plantillas_eventos"))
+        for i in range(5):
+            poner(os.path.join(u.datos, "analisis", "a%d.json" % i), json.dumps({"tok": "TOK-a%d" % i}), 1_700_000_000 + i * 9)
+        for i in range(cuadros):
+            poner(os.path.join(u.datos, "analisis", "cuadros", "%d.jpg" % i), "cuadro %d" % i, 1_700_000_000 + i * 9)
+        e, d, antes = u.disco("e"), u.disco("d"), _corta_al_poner()
+        u.instalar(e)
+        mudanza._juntar = antes
+        limpiar(u.datos)
+        poner(os.path.join(u.datos, "config.json"), json.dumps({"tok": "TOK-fabrica"}))
+        u.instalar(d), u.abrir(contesta=True)
+        hay = toks(d)
+        ver(any("config.json" in x for x in u.preguntado) and sum("analisis" in x for x in u.preguntado) >= 5, "pregunta por ellos%s" % (", aunque haya %d cuadros" % cuadros if cuadros else ""), u.preguntado)
+        ver(all("TOK-a%d" % i in hay and not any("respaldos" in x for x in hay["TOK-a%d" % i]) for i in range(5)) and "TOK-config" in hay, "   y vuelven", {x: hay.get(x) for x in ("TOK-a0", "TOK-config")})
+        limpiar(z)
+
+
+def caso_otra_version_de_un_proyecto():
+    """En la carpeta que se dejó hay otra versión de un proyecto que se rehízo después (más nuevo, en la casa): se pregunta, y «Traerlo» no lo tira. Un respaldo suyo que solo estaba allí, tampoco."""
+    z = zona("proyecto")
+    u = basico(z)
+    poner(os.path.join(u.datos, "respaldos", "XV LUZ.drp"), "TOK-respaldo", 1_690_000_000)
+    e, d, antes = u.disco("e"), u.disco("d"), _corta_al_poner()
+    u.instalar(e)
+    mudanza._juntar = antes
+    limpiar(os.path.join(u.datos, "respaldos"))
+    drp = os.path.join(u.datos, "plantillas_eventos", mudanza.recorrer(os.path.join(u.datos, "plantillas_eventos"))[0][0])
+    poner(drp, "TOK-drp_2", time.time() + 5)
+    u.instalar(d), u.abrir(contesta=True)
+    hay = toks(d)
+    ver([os.path.basename(x) for x in u.preguntado] == [os.path.basename(drp)], "pregunta por él, y por nada más", u.preguntado)
+    ver("TOK-drp" in hay and lista(d).get(os.path.join("Datos", os.path.relpath(drp, u.datos))) == b"TOK-drp_2" and "TOK-respaldo" in hay, "el de ahora en su sitio, el otro al lado, y el respaldo guardado",
+        {x: hay.get(x) for x in ("TOK-drp", "TOK-drp_2", "TOK-respaldo")})
+    limpiar(z)
+
+
+def caso_alla_hay_algo_ilegible():
+    """Una carpeta de allí no se deja leer (permisos, un sector malo): no se da por vacía ni se olvida; cuando se deja, se pregunta."""
+    z = zona("ilegible")
+    u, d, e = _a_medias_y_borra(z)
+    recorrer = mudanza.recorrer
+
+    def ciega(raiz, saltar=(), fallos=None, *a, **k):
+        if "disco_e" in raiz and "Material copiado" in raiz:
+            if fallos is None:
+                raise PermissionError(13, "no se deja leer")
+            fallos.append(raiz)
+            return []
+        return recorrer(raiz, saltar, fallos, *a, **k)
+    mudanza.recorrer = ciega
+    u.abrir(contesta=True)
+    mudanza.recorrer = recorrer
+    ver([os.path.basename(x) for x in u.preguntado] == ["FINAL.mp4"] and "TOK-toma1" in toks(e), "pregunta por lo que se lee, y lo otro sigue allí", (u.preguntado, toks(z).get("TOK-toma1")))
+    u.abrir(contesta=True)
+    ver(len(u.preguntado) == 2 and not en_su_sitio(d) and not REAL["isdir"](e), "otro día, por lo demás", (u.preguntado, en_su_sitio(d), sorted(lista(e))[:3]))
+    limpiar(z)
+
+
+def caso_otra_version_de_un_video():
+    """En la carpeta que se dejó hay OTRA versión de un video que la persona rehizo después: se pregunta por ella; «Traerlo» la pone al lado."""
+    z = zona("version")
+    u = basico(z)
+    e, d, antes = u.disco("e"), u.disco("d"), _corta_al_poner()
+    u.instalar(e)
+    mudanza._juntar = antes
+    poner(os.path.join(u.esc, "EVENTO TERMINADO - BODA ANA", "VIDEO TERMINADO", "FINAL.mp4"), "TOK-final_2", time.time() + 5)
+    u.instalar(d), u.abrir(contesta=True)
+    hay = lista(d)
+    ver([os.path.basename(x) for x in u.preguntado] == ["FINAL.mp4"], "pregunta por ese", u.preguntado)
+    ver(hay.get(r"EVENTOS TERMINADOS\EVENTO TERMINADO - BODA ANA\VIDEO TERMINADO\FINAL.mp4") == b"TOK-final_2" and "TOK-final" in toks(d) and not REAL["isdir"](e), "el bueno, con su nombre; el otro, al lado", toks(d).get("TOK-final"))
+    limpiar(z)
+
+
+def caso_poca_cosa_no_se_pregunta():
+    """Unos .json que el programa cambió o quitó después no le dicen nada a nadie: pasan a Datos/respaldos y no se pregunta. Sus proyectos, sí."""
+    for que in ("un análisis", "un proyecto"):
+        z = zona("poca")
+        u = basico(z)
+        for i in range(30):
+            poner(os.path.join(u.datos, "analisis", "a%d.json" % i), json.dumps({"tok": "TOK-a%d" % i}), 1_700_000_000 + i * 9)
+        e, d, antes = u.disco("e"), u.disco("d"), _corta_al_poner()
+        u.instalar(e)
+        mudanza._juntar = antes
+        REAL["remove"](L(os.path.join(u.datos, "analisis", "boda.json")))
+        poner(os.path.join(u.datos, "config.json"), json.dumps({"tok": "TOK-config_2"}), time.time() + 5)
+        if que == "un proyecto":
+            limpiar(os.path.join(u.datos, "plantillas_eventos"))
+        u.instalar(d), u.abrir(contesta=True)
+        hay = toks(d)
+        if que == "un análisis":
+            ver(not u.preguntado and all("respaldos" in x for x in hay.get("TOK-analisis", ["no está"]) + hay.get("TOK-config", ["no está"])), "un análisis y los ajustes de antes, a respaldos sin preguntar",
+                (u.preguntado, hay.get("TOK-analisis"), hay.get("TOK-config")))
+        else:
+            ver(any("TRAILER.drp" in x for x in u.preguntado) and not en_su_sitio(d, {"TOK-drp"}), "por un proyecto sí se pregunta, y vuelve a su sitio", (u.preguntado, hay.get("TOK-drp")))
+        ver(b"config_2" in lista(d)[r"Datos\config.json"] and not REAL["isdir"](e), "   los ajustes de ahora, y allí no queda nada", sorted(lista(e))[:4])
+        limpiar(z)
+
+
+def caso_cerca_vacia():
+    """(semilla 1200202) En la carpeta que se dejó sigue .mudanza/cerca, vacía o con algo dentro: antes no se miraba ni se preguntaba."""
+    for dentro in ("vacía", "con un evento", "con un evento, y su diario roto"):
+        z = zona("cerca")
+        u, d, e = _a_medias_y_borra(z)
+        cerca = os.path.join(e, ".mudanza", "cerca")
+        os.makedirs(os.path.join(cerca, "4"))
+        if dentro != "vacía":
+            poner(os.path.join(cerca, "4", "VIDEO TERMINADO", "X.mp4"), "TOK-x", 1_650_000_000)
+            diario = json.dumps([[os.path.join(u.esc, "EVENTO TERMINADO - XV LUZ"), os.path.join(cerca, "4")]])      # (el de la 1.9.146)
+            poner(os.path.join(e, ".mudanza", "cerca.json"), diario if "roto" not in dentro else diario[:40])
+        u.abrir(contesta=True)
+        x = toks(d).get("TOK-x", [])
+        ver(not en_su_sitio(d) and not REAL["isdir"](e) and (dentro == "vacía" or any("Lo de antes" in r if "roto" in dentro else r.startswith("EVENTOS TERMINADOS\\EVENTO TERMINADO - XV LUZ") for r in x)
+                                                             and any("X.mp4" in r for r in u.preguntado)), dentro, (en_su_sitio(d), x, u.preguntado, sorted(lista(e))[:4]))
+        limpiar(z)
+
+
+def caso_se_suelta_al_recoger():
+    """(semillas 900039 y 1700203) El disco de esa carpeta se suelta mientras se mira: no se olvida, y otro día se pregunta."""
+    mal, n = [], 0
+    for k in range(2, 60, 4):
+        z = zona("suelta")
+        u, d, e = _a_medias_y_borra(z)
+        u.abrir(k, contesta=True, que="sin disco", disco="disco_e")
+        n += "TOK-final" not in toks(d)
+        u.abrir(contesta=True)
+        if en_su_sitio(d) or REAL["isdir"](e):
+            mal.append((k, en_su_sitio(d), sorted(lista(e))[:3]))
+        limpiar(z)
+    ver(n > 5 and not mal, "%d veces" % n, mal[:3])
+
+
+def caso_se_repite_y_no_se_olvida():
+    """(semilla 1400362) La mudanza se corta en el último momento, con parte de los enlaces ya cambiados, y se repite: lo que espera en la otra carpeta sigue apuntado."""
+    z = zona("repite")
+    u = basico(z)
+    a, e = os.path.join(z, "aqui", "TrailerAutomatico"), u.disco("e")
+    u.instalar(a, registrar=False)
+    r0 = mudanza._reenlazar
+
+    def corta(desde, hacia):
+        if desde == u.datos:
+            raise Corte()
+        return r0(desde, hacia)
+    mudanza._reapuntar, reapuntar = lambda _e: None, mudanza._reapuntar
+    mudanza._reenlazar = corta
+    x = u.apuntado(a)
+    poner(os.path.join(a, "Datos", "mudanza.json"), json.dumps(dict(x, enlaces=[])))
+    u.instalar(e)
+    mudanza._reenlazar, mudanza._reapuntar = r0, reapuntar
+    ev = os.path.join(u.esc, "EVENTO TERMINADO - BODA ANA")
+    if REAL["isjunction"](ev):
+        REAL["rmdir"](ev)
+        REAL["junction"](os.path.join(e, "EVENTOS TERMINADOS", "EVENTO TERMINADO - BODA ANA"), ev)      # (ese ya se había cambiado)
+    r = u.instalar(e)
+    u.abrir()
+    donde = " ".join(x[0] for x in u.apuntado().get("quitar") or [])
+    ver(r[0] == "ok" and "BODA ANA" in donde and "Material copiado" in donde, "el evento y las tomas de la otra, entre lo pendiente", donde.replace(z, "Z"))
+    r = u.liberar(True)
+    ver(r[0] == "ok" and not en_su_sitio(e) and not {"TOK-final", "TOK-toma1"} & set(toks(a)), "liberado: en la otra no queda nada", (r, sorted(toks(a))))
+    limpiar(z)
+
+
+def caso_programa_abandonado():
+    """Una carpeta donde llegó todo y no se registró conserva su «Programa»: se va al abrir en la buena. Su música con dueño pasa antes; el programa registrado, ni tocarlo."""
+    def programa(casa, musica=None):
+        for x in ("TrailerAutomatico.exe", "_internal\\python314.dll", "_internal\\recursos\\comun.txt"):
+            poner(os.path.join(casa, "Programa", x), "programa")
+        if musica:
+            poner(os.path.join(casa, "Programa", "_internal", "recursos", "audio", musica), "TOK-musica")
+    for registrado in (False, True):
+        z = zona("programa")
+        u = basico(z)
+        e, d = u.disco("e"), u.disco("d")
+        u.instalar(e, registrar=False), programa(e, "la mía.mp3")
+        u.instalar(d), programa(d)
+        REGISTRADO[0] = os.path.join(e, "Programa") if registrado else os.path.join(d, "Programa")
+        u.abrir(contesta=True)
+        if registrado:
+            ver(REAL["isfile"](os.path.join(e, "Programa", "TrailerAutomatico.exe")), "si es el registrado, sigue", sorted(lista(e))[:4])
+        else:
+            ver(not REAL["isdir"](e) and r"Programa\_internal\recursos\audio\la mía.mp3" in toks(d).get("TOK-musica", []), "se va entero, y la música está en la buena", (sorted(lista(e))[:4], toks(z).get("TOK-musica")))
+            ver(REAL["isfile"](os.path.join(d, "Programa", "TrailerAutomatico.exe")), "   el bueno, en su sitio")
+        REGISTRADO[0] = None
+        limpiar(z)
+
+
 CASOS = [v for k, v in list(globals().items()) if k.startswith("caso_")]
 
 
@@ -1451,12 +1960,12 @@ def aparte(tareas, juntas):
 
 # Las que un día sacaron un fallo: van siempre primero, y uno repetido sale en un minuto. (Si se toca Caso.persona o Caso.corre, cuentan otra historia: por eso
 # cada fallo está además escrito como un caso_…)
-SEMILLAS = (1100118, 700708, 200263, 200304, 200975, 201010, 201154, 201198, 201556, 201739, 202019, 202253)
+SEMILLAS = (1200202, 900039, 1700203, 1400362, 1100118, 700708, 200263, 200304, 200975, 201010, 201154, 201198, 201556, 201739, 202019, 202253)
 
 
-def al_azar(ini, cuantas, juntas):
+def al_azar(ini, cuantas, juntas, *mas):
     por = max(1, -(-cuantas // juntas))
-    return [["--trozo", str(i), str(min(por, ini + cuantas - i))] for i in range(ini, ini + cuantas, por)]
+    return [["--trozo", str(i), str(min(por, ini + cuantas - i)), *mas] for i in range(ini, ini + cuantas, por)]
 
 
 def main():
@@ -1465,7 +1974,7 @@ def main():
     try:
         if "--trozo" in A or "--semilla" in A:
             k = A.index("--trozo") if "--trozo" in A else A.index("--semilla")
-            return 1 if historias(int(A[k + 1]), int(A[k + 2]) if "--trozo" in A else 1, "--semilla" in A) else 0
+            return 1 if historias(int(A[k + 1]), int(A[k + 2]) if "--trozo" in A else 1, "--semilla" in A, "--dejadas" in A) else 0
         if "--caso" in A:
             f = globals()["caso_" + A[A.index("--caso") + 1]]
             print("· " + f.__doc__.strip(), flush=True)
@@ -1487,10 +1996,14 @@ def main():
             tareas = [["--corte", b, x, y, paso] for b in "-DA" for x in "DEAB" for y in "DEAB" if x != b != y]
         elif "--azar" in A:
             tareas = primero + al_azar(int(A[A.index("--azar") + 1]), int(A[A.index("--azar") + 2]), juntas)
+        elif "--dejadas" in A:
+            k = A.index("--dejadas")
+            tareas = al_azar(int(A[k + 1]), int(A[k + 2]), juntas, "--dejadas")
         elif "--semillas" in A:
             tareas = primero
         else:
-            tareas = casos if "--casos" in A else ida if "--idas" in A else primero + ida + casos + al_azar(int(time.time()) % 900_000, 240, juntas)
+            tareas = casos if "--casos" in A else ida if "--idas" in A else primero + ida + casos + al_azar(int(time.time()) % 900_000, 240, juntas) \
+                + al_azar(int(time.time()) % 900_000, 120, juntas, "--dejadas")
         malas = aparte(tareas, juntas)
         print("TODO BIEN" if not malas else "FALLAN: %s" % " | ".join(malas))
         return 1 if malas else 0

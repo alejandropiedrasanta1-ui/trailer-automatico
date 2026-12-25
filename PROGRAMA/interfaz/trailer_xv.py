@@ -7399,8 +7399,7 @@ def app():
                 import actualizar_fondo
                 qt_kit.correr_en_hilo(self, actualizar_fondo.asegurar_programada,
                                       lambda r, e: registro.info("Tarea de actualizaciones: %s" % (e or r)))
-                if rutas.CASA:                                            # (24-dic) la carpeta elegida al instalar
-                    self._mirar_casa()
+                self._mirar_casa()                                        # (24-dic) la carpeta elegida al instalar; con ella o sin ella, lo que se apartó al actualizar
             elif rutas.CONGELADO and rutas.ES_MAC:                        # Mac: se arrastra a Aplicaciones, sin instalador
                 import tareas                                             # lo que hacia el .pkg lo hace el programa al abrirse
                 qt_kit.correr_en_hilo(self, tareas.primer_arranque, self._fin_primer_arranque)
@@ -8404,16 +8403,56 @@ def app():
         ESPERA_LIBERAR = 45000                                # ms: que la ventana se asiente antes de preguntar
 
         def _mirar_casa(self):
-            """(24-dic) Al abrir, en su hilo: lo que dejó a medias la mudanza a la carpeta elegida, los temporales viejos y lo que queda
-            en el disco de antes (mudanza.pendiente), que solo se quita si la persona dice que sí."""
-            import shutil
-
+            """(24-dic) Al abrir, en su hilo: lo que dejó a medias la mudanza a la carpeta elegida y los temporales viejos. (25-dic) Si en otra
+            carpeta, donde se empezó a instalar y se dejó, quedó algo que aquí no está, se pregunta por ello; y luego, por lo de antes."""
             import limpieza
             import mudanza
 
             def ver():
                 mudanza.terminar_pendiente(registro.info)
                 limpieza.temporales_viejos()
+                return mudanza.quedo_atras()
+
+            def listo(atras, e):
+                if rutas.CASA or e:
+                    registro.info("Carpeta del programa: %s%s" % (rutas.CASA or "la de siempre", " · %s" % e if e else ""))
+                if atras and not e:
+                    QTimer.singleShot(self.ESPERA_LIBERAR // 3, lambda: self._ofrecer_atras(*atras))
+                else:
+                    self._mirar_pendiente()
+            qt_kit.correr_en_hilo(self, ver, listo, baja=True)
+
+        def _ofrecer_atras(self, n, b, disco, cuales):
+            """(25-dic) Una sola vez: «¿Traigo lo que quedó en D:?». Esc es «Traerlo»: lo que no pierde nada. Al resolverse, la pregunta de
+            siempre (_mirar_pendiente): nunca las dos a la vez."""
+            if any(getattr(self, x, None) is not None for x in ("popup_abierto", "trabajo", "copia", "analisis")):
+                QTimer.singleShot(60000, lambda: self._ofrecer_atras(n, b, disco, cuales))
+                return
+            import limpieza
+            import mudanza
+            traer = not self._si("%d archivo%s · %s" % (n, "" if n == 1 else "s", limpieza.texto_tam(b)), "Quitarlo", "Traerlo", titulo="¿Traigo lo que quedó en %s?" % disco,
+                                 icono="disco", primario=1, mas="\n".join("\\".join(x.split("\\")[-2:]) for x in cuales[:12]) + ("\n…" if n > 12 else ""))
+            if getattr(self, "_cerrando", False):                 # cerró el programa sin contestar: se le pregunta la próxima vez
+                return
+            registro.info("Lo que quedó a medias en %s (%d archivos): %s" % (disco, n, "se trae" if traer else "a la Papelera"))
+            self._avisar(("Trayendo lo de %s…" if traer else "A la Papelera, lo de %s…") % disco)
+
+            def hecho(siguen, e):
+                if e or siguen:
+                    registro.error("Lo que quedó en %s no se pudo resolver entero: %s" % (disco, e or " · ".join(siguen)))
+                    self._avisar(str(e) if isinstance(e, mudanza.NoCabe) else "Algo sigue abierto en %s el resto, otro día." % disco, "warn")
+                else:
+                    self._avisar(("Lo de %s ya está aquí" if traer else "Lo de %s está en la Papelera") % disco, "ok")
+                self._mirar_pendiente()
+            qt_kit.correr_en_hilo(self, lambda: mudanza.traer_atras(traer, registro.info), hecho, baja=True)
+
+        def _mirar_pendiente(self):
+            """Lo que queda en el disco de antes (mudanza.pendiente), que solo se quita si la persona dice que sí."""
+            import shutil
+
+            import mudanza
+
+            def ver():
                 b, donde = mudanza.pendiente()
                 falta = bool(donde) and mudanza.sin_pasar()     # (25-dic) algo quedó a medias en otra carpeta: liberar lo pasa primero
                 discos = sorted({os.path.splitdrive(d)[0] for d in donde})
@@ -8424,7 +8463,6 @@ def app():
                 return b, donde, " y ".join(discos), lleno, falta
 
             def listo(r, e):
-                registro.info("Carpeta del programa: %s%s" % (rutas.CASA, " · %s" % e if e else ""))
                 if not e and r and r[1]:
                     registro.info("Lo de antes sigue en %s: %s" % (r[2], " · ".join(r[1])))
                     QTimer.singleShot(self.ESPERA_LIBERAR, lambda: self._ofrecer_liberar(*r))
@@ -8463,10 +8501,10 @@ def app():
             def hecho(r, e):
                 if e:
                     registro.error("No se pudo liberar %s: %s" % (disco, e))
-                    self._avisar("No pude liberar %s: otro día lo intento." % disco, "warn")
+                    self._avisar("No pude liberar %s otro día lo intento." % disco, "warn")
                 elif r[1]:
                     registro.info("Sigue abierto por otro programa: %s" % " · ".join(r[1]))
-                    self._avisar("Algo sigue abierto en %s: el resto, otro día." % disco, "warn")
+                    self._avisar("Algo sigue abierto en %s el resto, otro día." % disco, "warn")
                 else:
                     self._avisar("%s libres en %s" % (tam, disco), "ok")
             qt_kit.correr_en_hilo(self, mudanza.faltan, seguir, baja=True)

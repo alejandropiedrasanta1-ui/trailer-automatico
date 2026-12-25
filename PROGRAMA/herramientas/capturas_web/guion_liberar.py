@@ -14,12 +14,19 @@ from PySide6.QtCore import QTimer
 
 class Guion:
     def __init__(self, w, app, _x, salida):
-        import rutas
         self.w, self.app, self.salida, self.mal = w, app, salida, []
         os.makedirs(salida, exist_ok=True)
+        os.environ.setdefault("TRAILER_PAPELERA", os.path.join(os.path.dirname(salida), "papelera"))      # («Quitarlo» manda a ella: nunca la de verdad)
         w._revisar_permisos = lambda *a, **k: None
         w.showNormal()
         w.resize(1500, 1040)
+        self.preparar()
+        self.pasos, self.k = self.guion(), 0
+        QTimer.singleShot(100, self.siguiente)
+
+    def preparar(self):
+        import rutas
+        w, salida = self.w, self.salida
         zona = os.path.join(os.path.dirname(salida), "liberar")
         self.casa, self.viejo = os.path.join(zona, "casa"), os.path.join(zona, "de antes", "TrailerAutomatico")
         for raiz in (os.path.join(self.casa, "Datos"), self.viejo):
@@ -43,12 +50,13 @@ class Guion:
             json.dump({"quitar": [[self.viejo, os.path.join(self.casa, "Datos"), True, None, 112_400_000_000],
                                   [self.boda, self.nueva, True, "lista.gz", 3_000_000]]}, f)
         w.ESPERA_LIBERAR = 10
-        self.pasos = [(5000, w._mirar_casa), (2500, lambda: self.foto("liberar_pregunta")), (100, lambda: self.contestar(1)), (1200, self.nada),
-                      (100, w._mirar_casa), (2500, lambda: self.ver(self.popup() is None, "ese día no vuelve a preguntar")),
-                      (100, self.otra_semana), (100, w._mirar_casa), (2500, lambda: self.contestar(0)),
-                      (2500, lambda: self.foto("liberar_borrado")), (100, lambda: self.contestar(0)), (4000, self.liberado), (100, self.salir)]
-        self.k = 0
-        QTimer.singleShot(100, self.siguiente)
+
+    def guion(self):
+        w = self.w
+        return [(5000, w._mirar_casa), (2500, lambda: self.foto("liberar_pregunta")), (100, lambda: self.contestar(1)), (1200, self.nada),
+                (100, w._mirar_casa), (2500, lambda: self.ver(self.popup() is None, "ese día no vuelve a preguntar")),
+                (100, self.otra_semana), (100, w._mirar_casa), (2500, lambda: self.contestar(0)),
+                (2500, lambda: self.foto("liberar_borrado")), (100, lambda: self.contestar(0)), (4000, self.liberado), (100, self.salir)]
 
     def siguiente(self):
         if self.k >= len(self.pasos):
@@ -96,6 +104,8 @@ class Guion:
             x for x in hay if not x[:2].isdigit() or "(" in x][:6])
         self.ver("112 GB" in self.w.aviso_t.text(), "y lo dice: %s" % self.w.aviso_t.text())
         self.ver(os.path.isjunction(self.boda) and not os.listdir(self.nueva), "la boda que se borró no vuelve (contestó «Quitarlo»)")
+        tirado = [f for _d, _ds, fs in os.walk(os.environ["TRAILER_PAPELERA"]) for f in fs]
+        self.ver(tirado == ["VIDEO.mp4"], "y no se borró: está en la Papelera")
 
     def foto(self, nombre):
         self.w.grab().save(os.path.join(self.salida, nombre + ".png"))
