@@ -352,7 +352,7 @@ def _mezcla_con_fiesta(epica, fiesta, dur, carpeta_p, log=_log_nada, nombre=HORI
     if r.returncode != 0 or not os.path.isfile(tmp):
         log("Aviso: no se pudo mezclar la épica con la fiesta (%s)." % (r.stderr or b"")[-160:].decode("utf-8", "replace"))
         return None, None
-    os.replace(tmp, wav)
+    rutas.reemplazar(tmp, wav)
     log("  «%s»: «%s» hasta el %.1f s y luego «%s» (fiesta) hasta el final." % (
         nombre, os.path.splitext(os.path.basename(epica))[0], cambio, os.path.splitext(os.path.basename(fiesta))[0]))
     return wav, round(cambio, 3)
@@ -473,7 +473,7 @@ def _hacer_musica(origen, hasta, dur, salida, log=_log_nada, alargar=True):
     if r.returncode != 0 or not os.path.isfile(tmp):
         log("Aviso: no se pudo hacer la música (%s)." % (r.stderr or b"")[-200:].decode("utf-8", "replace"))
         return False
-    os.replace(tmp, salida)
+    rutas.reemplazar(tmp, salida)
     return True
 
 
@@ -1083,7 +1083,7 @@ def _portada(origen, destino, nombre, vertical, log=_log_nada, dur=None):
         d.text((cx, cy + alto * (0.17 if vertical else 0.30)), abajo, font=f_chica, fill=blanco, anchor="mm")
         tmp = destino + ".tmp"
         im.save(tmp, "JPEG", quality=88)
-        os.replace(tmp, destino)
+        rutas.reemplazar(tmp, destino)
         return True
     except Exception as ex:
         log("Aviso: la portada de «%s» no se pudo hacer (%s)." % (nombre, ex))
@@ -1276,14 +1276,14 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
             return "flojo"
         pendiente = False
         try:
-            os.replace(prueba, musica)
+            rutas.reemplazar(prueba, musica)
         except PermissionError:
             # (8-dic, VISTO: «Acceso denegado» al rehacer AUTOMATICO 1; Restart Manager: lo tenía abierto DaVinci Resolve)
             # el proyecto del evento anterior sigue abierto en DaVinci con esta música: la nueva queda al lado y se
             # pone cuando el armado cierra ese proyecto para rehacerlo (aplicar_pendientes, desde motor). Desde el
             # 8-dic DaVinci recibe una copia (armar_ref._musica_para_davinci): esto queda para la música de antes
             os.makedirs(os.path.join(c, PENDIENTE), exist_ok=True)
-            os.replace(prueba, os.path.join(c, MUSICA_NUEVA))
+            rutas.reemplazar(prueba, os.path.join(c, MUSICA_NUEVA))
             pendiente = True
     finally:
         try:
@@ -1351,7 +1351,7 @@ def aplicar_pendientes(log=_log_nada, espera=0.0):
         hasta = time.time() + espera          # (8-dic) recién cerrado el proyecto, DaVinci puede tardar en soltarla
         while True:
             try:
-                os.replace(nueva_m, os.path.join(c, "musica.m4a"))
+                rutas.reemplazar(nueva_m, os.path.join(c, "musica.m4a"))
                 break
             except OSError:
                 if time.time() >= hasta:

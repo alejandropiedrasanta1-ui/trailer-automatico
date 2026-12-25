@@ -1417,6 +1417,22 @@ def migrar_datos():
     return n
 
 
+def reemplazar(tmp, destino, hasta=12.0):
+    """os.replace que insiste: para lo que costó minutos hacer (una intro, una canción alargada, un máster, un proxy). (25-dic, VISTO en un
+    armado real: la intro «abanico», 4 min 36 s haciéndola, se tiró porque el antivirus tenía abierto el .mp4 recién escrito —WinError 32— y
+    salió la de zoom) En Windows, un archivo ocupado se reintenta hasta `hasta` segundos; cualquier otro fallo, o pasado ese tiempo, sale."""
+    import time
+    fin, espera = time.monotonic() + (hasta if ES_WIN else 0.0), 0.05
+    while True:
+        try:
+            return os.replace(tmp, destino)
+        except PermissionError:
+            if time.monotonic() >= fin or not os.path.exists(tmp):
+                raise
+            time.sleep(espera)
+            espera = min(1.0, espera * 1.6)
+
+
 def abrir(ruta):
     """Abre una carpeta o archivo con el programa del sistema (Explorador / Finder)."""
     if not os.path.splitext(ruta)[1]:

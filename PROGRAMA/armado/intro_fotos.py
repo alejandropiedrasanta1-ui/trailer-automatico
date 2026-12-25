@@ -1517,7 +1517,7 @@ def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas
                 fu.cancel()
             hilos.shutdown(wait=True)
         _dijo_ffmpeg(ff)                          # cierra el archivo de sus errores
-    os.replace(tmp, salida)
+    rutas.reemplazar(tmp, salida)
     return n
 
 
@@ -1629,7 +1629,7 @@ def _render_hilos(L, p, n, N, S, obt, sal, ani, letras, fps, tmp, salida, avance
             fu.cancel()
         hilos.shutdown(wait=True)
         _dijo_ffmpeg(ff)
-    os.replace(tmp, salida)
+    rutas.reemplazar(tmp, salida)
     return n
 
 
@@ -1659,7 +1659,7 @@ def render_destello(salida, fps=24):
     dijo = _dijo_ffmpeg(ff)
     if rc != 0:
         raise RuntimeError("ffmpeg no pudo escribir el destello" + (": " + dijo if dijo else ""))
-    os.replace(tmp, salida)
+    rutas.reemplazar(tmp, salida)
 
 
 # ------------------------------------------------------------------ sonido
@@ -1754,7 +1754,7 @@ def mezclar_sfx(eventos, n_intro, fps, salida, a_clip=None):
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes((np.clip(b, -1, 1) * 32767).astype("<i2").tobytes())
-    os.replace(tmp, salida)
+    rutas.reemplazar(tmp, salida)
     return puestos
 
 
@@ -2010,7 +2010,7 @@ def _guardar_cajas(donde):
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(dict(list(ya.items())[-CAJAS_MAX:]), f)
-            os.replace(tmp, donde)
+            rutas.reemplazar(tmp, donde)
             return
         except OSError:                                  # el otro hilo lo tiene abierto en este instante
             import time

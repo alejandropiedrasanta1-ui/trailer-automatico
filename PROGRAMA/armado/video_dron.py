@@ -881,7 +881,7 @@ def _hacer_musica(ruta, desde, dur, salida, log=print):
         log("Aviso: no se pudo hacer la música del video de dron (%s)." %
             (r.stderr or b"")[-200:].decode("utf-8", "replace"))
         return False
-    os.replace(tmp, salida)
+    rutas.reemplazar(tmp, salida)
     return True
 
 

@@ -168,7 +168,7 @@ def alargar(musica, hasta, objetivo, salida, log=print):
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes((np.clip(out, -1.0, 1.0) * 32767).astype(np.int16).tobytes())
-    os.replace(tmp, salida)
+    rutas.reemplazar(tmp, salida)
     log("Música de la plantilla alargada con ella misma: de %.0f s a %.0f s (vuelve del segundo %.1f al %.1f: repite "
         "%.1f s, %d veces; cruce de %.2f s a tempo; parecido %.2f)." % (
             hasta, objetivo, golpes[j], golpes[i], (a_j - a_i) / SR, vueltas, cruce / float(SR), parecido))

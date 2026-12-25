@@ -187,7 +187,7 @@ def hacer(salida, ruido_drx=None, color_drx=None):
         tmp = salida + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="") as f:
             f.write(texto[:a] + nuevo.hex() + texto[z:])
-        os.replace(tmp, salida)
+        rutas.reemplazar(tmp, salida)
         return salida
     except Exception:
         return None

@@ -330,7 +330,7 @@ def hacer(etq):
         cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-threads", "4",
                 "-t", "%.3f" % dur, "-movflags", "+faststart", tmp_mp4]
         _correr(cmd)
-        os.replace(tmp_mp4, mp4)
+        rutas.reemplazar(tmp_mp4, mp4)
         return mp4
     finally:
         try:

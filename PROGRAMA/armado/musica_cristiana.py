@@ -631,7 +631,7 @@ def hacer(info, tipo_evento=None, log=print, cortes_vistos=None, cortes_escena=N
             log("Aviso: música cristiana para «%s» no se pudo hacer (%s): suena la suya." % (
                 info.get("nombre"), (r.stderr or b"")[-200:].decode("utf-8", "replace")))
             return None
-        os.replace(tmp, salida)
+        rutas.reemplazar(tmp, salida)
     try:
         import musica_propia
         musica_propia._anotar_usos(info.get("nombre") or "", [p[0] for p in partes])

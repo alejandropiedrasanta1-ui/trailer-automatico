@@ -678,7 +678,7 @@ def _con_cola(z, fps, log=print):
                                creationflags=rutas.SIN_VENTANA)
             if r.returncode != 0 or not os.path.isfile(tmp):
                 raise RuntimeError((r.stderr or b"")[-160:].decode("utf-8", "replace"))
-            os.replace(tmp, salida)
+            rutas.reemplazar(tmp, salida)
         z.update(cancion=ruta, ruta=salida, desde_s=round(z["desde_s"] - a0, 3), antes_s=a0, largo_s=largo)
         log("Música propia: «%s» cierra en un golpe a %.1f s del final y queda su cola de eco." % (
             os.path.splitext(os.path.basename(ruta))[0], dur - z["golpe_s"]))
