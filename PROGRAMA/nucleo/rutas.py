@@ -878,7 +878,10 @@ else:
 # (26-nov, VISTO en un equipo recien instalado) el credito de la intro («UN FILM DE» / «CINEMA PRODUCTIONS», macro
 # MultiText de las plantillas) usa LEMON MILK Light y Bold; el programa no las traia y, sin ellas, Fusion no puede
 # procesar esa composicion: el render falla al 4 % en las dos lineas («No fue posible procesar la composición Fusion»).
-FUENTES_LICENCIA = ("FogtwoNo5.ttf", "LEMONMILK-Light.otf", "LEMONMILK-Bold.otf")
+# (25-dic) LEMON MILK no se puede repartir en un programa que se vende (© MARSNEV, «All rights reserved»): ya no va en él. Donde esté
+# instalada se sigue usando (esos videos no cambian) y en los demás equipos va su pareja, Outfit (OFL), la más parecida de 33 familias
+# medidas letra a letra. En DaVinci se cambia en la COPIA de cada evento (packs.parejas_de_letra), nunca en la plantilla
+EN_LUGAR_DE = {"LEMONMILK-Light.otf": "Outfit-Light.ttf", "LEMONMILK-Bold.otf": "Outfit-ExtraBold.ttf"}
 
 
 def _con_archivos(d):
@@ -893,26 +896,47 @@ AUDIO = os.path.join(PROTEGIDOS, "audio") if _con_archivos(os.path.join(PROTEGID
 
 
 def carpetas_fuentes():
-    """Donde buscar las fuentes de los titulos: las del programa y las con licencia guardadas aparte."""
+    """Donde buscar las fuentes de los titulos: las del programa y las que una version vieja guardo aparte."""
     return [d for d in (FUENTES, os.path.join(PROTEGIDOS, "fuentes")) if os.path.isdir(d)]
 
 
+def carpetas_fuentes_equipo():
+    """Las carpetas de las letras INSTALADAS en este equipo: las del sistema, las de la persona, las de Fusion y, con casa, la del programa."""
+    if ES_WIN:
+        ap, pd = os.environ.get("APPDATA", ""), os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        r = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
+             os.path.join(ap, "Blackmagic Design", "DaVinci Resolve", "Support", "Fusion", "Fonts"),
+             os.path.join(pd, "Blackmagic Design", "DaVinci Resolve", "Fusion", "Fonts")]
+        return r + ([os.path.join(DATOS, "fuentes_windows")] if CASA else [])       # ahí las pone motor.instalar_fuentes
+    return ["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", os.path.join(os.path.expanduser("~"), "Library", "Fonts")]
+
+
+def archivo_de_letra(nombre):
+    """(25-dic) La ruta de una letra por el nombre de su archivo: la del programa; si es de las que no se reparten, la instalada en el
+    equipo y, si no está, la de su pareja (EN_LUGAR_DE)."""
+    pareja = EN_LUGAR_DE.get(nombre)
+    for d in (carpetas_fuentes_equipo() if pareja else carpetas_fuentes()):
+        ruta = os.path.join(d, nombre)
+        if os.path.isfile(ruta):
+            return ruta
+    return archivo_de_letra(pareja) if pareja else os.path.join(FUENTES, nombre)
+
+
 def guardar_protegidos(log=print):
-    """Instalado: copia (Mac) o mueve (Windows) la musica y la fuente con licencia que trae el instalador completo a PROTEGIDOS.
+    """Instalado: copia (Mac) o mueve (Windows) la musica que trae el instalador completo a PROTEGIDOS.
     No pisa lo que ya hay. Devuelve cuantos archivos guardo."""
     if not CONGELADO:
         return 0
     import shutil
     n = 0
-    for sub, solo in (("audio", None), ("fuentes", FUENTES_LICENCIA)):
+    for sub in ("audio",):
         origen = os.path.join(RECURSOS, sub)
         if not os.path.isdir(origen):
             continue
         destino = os.path.join(PROTEGIDOS, sub)
         os.makedirs(destino, exist_ok=True)
         for f in os.listdir(origen):
-            if solo and f not in solo:
-                continue
             o, d = os.path.join(origen, f), os.path.join(destino, f)
             if os.path.isfile(o) and not (os.path.exists(d) and os.path.getsize(d) == os.path.getsize(o)):
                 try:
@@ -941,7 +965,7 @@ def guardar_protegidos(log=print):
                 except OSError as ex:
                     log("No pude guardar la plantilla %s: %s" % (f, ex))
     if n:
-        log("Música, SFX, fuente y plantillas guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
+        log("Música, SFX y plantillas guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
     return n
 DCTL = os.path.join(PROGRAMA, "dctl")
 

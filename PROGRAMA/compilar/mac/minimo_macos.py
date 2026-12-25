@@ -18,10 +18,8 @@ import sys
 
 ARM64 = 0x0100000C
 # declaran mas de lo que piden y NO impiden abrir (macOS no mira el minos de una libreria al cargarla; probado: PySide6 6.12.1 anda en las
-# Mac de GitHub con macOS 15): los modulos de Python de PySide6 y shiboken6 (26.0) y MediaPipe (15.0 desde la 1.3; si no cargara, solo
-# faltan ojos y sonrisa). El que manda es Qt (14.4): QtCore trae su propio aviso («Qt requires macOS … or later») y se cierra
-NO_IMPIDEN = re.compile(r"(^|/)(PySide6/([^/]+\.abi3\.so|Qt/plugins/designer/[^/]+)|shiboken6/[^/]+|lib(pyside|shiboken)6[^/]*\.dylib|"
-                        r"mediapipe/.+\.dylib)$")
+# Mac de GitHub con macOS 15): los modulos de Python de PySide6 y shiboken6 (26.0). El que manda es Qt (14.4): QtCore trae su propio aviso («Qt requires macOS … or later») y se cierra
+NO_IMPIDEN = re.compile(r"(^|/)(PySide6/([^/]+\.abi3\.so|Qt/plugins/designer/[^/]+)|shiboken6/[^/]+|lib(pyside|shiboken)6[^/]*\.dylib)$")
 
 
 def minos(ruta):

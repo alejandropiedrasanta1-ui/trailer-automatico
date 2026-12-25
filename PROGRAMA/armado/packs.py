@@ -180,7 +180,12 @@ def valor(campo, datos):
             v = "“%s”" % v.strip("\"“”")
     else:
         v = datos.get(base) or ""
-    return v.upper() if campo.isupper() or campo.split("_")[0].isupper() else v
+    if campo.isupper() or campo.split("_")[0].isupper():
+        return v.upper()
+    if base in ("nombres", "nombres_lineas", "lugar", "principal", "secundario", "palabra", "frase", "frase_comillas"):
+        import letra_cabe                            # (25-dic) ese renglón es de minúsculas en el título (muchos, manuscritos): no en MAYÚSCULAS
+        v = letra_cabe.como_se_escribe(v, "script", nombres, base != "frase" and v.replace("\n", " ") == nombres, base == "lugar")
+    return v
 
 
 INTROS = ["mWedding 2 Intro %02d" % k for k in range(1, 8)]     # efectos: van sobre la primera toma (AddEffect)
@@ -224,15 +229,8 @@ _ESTILO_NORMAL = ("regular", "normal", "book", "roman")
 
 
 def _carpetas_fuentes():
-    if os.name == "nt":
-        ap, pd = os.environ.get("APPDATA", ""), os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
-        return [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
-                os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
-                os.path.join(ap, "Blackmagic Design", "DaVinci Resolve", "Support", "Fusion", "Fonts"),
-                os.path.join(pd, "Blackmagic Design", "DaVinci Resolve", "Fusion", "Fonts")]
-    h = os.path.expanduser("~")
-    return ["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
-            os.path.join(h, "Library", "Fonts")]
+    import rutas
+    return rutas.carpetas_fuentes_equipo()
 
 
 def _nombres_tabla(f, base):
@@ -385,14 +383,76 @@ def _estilo_instalado(familia, estilo):
     return None
 
 
+# (25-dic) Las letras que el programa no puede repartir (rutas.EN_LUGAR_DE): {familia: {fina/gruesa: (familia, estilo, cuánto crece su Size para
+# que la letra mida lo mismo, lo que se le quita al espacio entre letras para que el renglón ocupe lo mismo)}}. MEDIDO en DaVinci en el crédito
+# de la intro: sin lo segundo, «UN FILM DE» se pegaba a «CINEMA PRODUCTIONS». LEMON MILK dibuja las minúsculas como mayúsculas y su pareja
+# no: el texto pasa a mayúsculas
+PAREJAS = {"lemon milk": {"fina": ("Outfit", "Light", 1.087, 0.012), "gruesa": ("Outfit", "ExtraBold", 1.055, 0.0)}}
+
+
+def _pareja(familia, estilo):
+    """Lo que va en lugar de esa letra en ESTE equipo (un valor de PAREJAS), o None si está instalada o no es de esas."""
+    if not isinstance(familia, str):
+        return None
+    # sin estilo escrito es la gruesa: así viene «CINEMA PRODUCTIONS» en el molde
+    f, e = " ".join(familia.lower().split()), " ".join((estilo if isinstance(estilo, str) else "Bold").lower().split())
+    p, hay = PAREJAS.get(f), fuentes_del_equipo()
+    if p is None or not hay or (f, e) in hay:
+        return None
+    return p["fina" if "light" in e or "thin" in e or e in _ESTILO_NORMAL else "gruesa"]
+
+
+def parejas_de_letra(timeline, log=print):
+    """(25-dic) En la línea ACTIVA —la copia del evento, nunca la plantilla—: cada texto de Fusion con una letra que no se puede repartir y que
+    este equipo no tiene pasa a su pareja. Sin eso Fusion no procesa la composición (el crédito de la intro) y el render falla al 4 %.
+    Donde la letra esté instalada no toca nada. Devuelve cuántos textos cambió."""
+    if not any(_pareja(f, e) for f in PAREJAS for e in ("Light", "Regular", "Bold")):
+        return 0
+    n = 0
+    for pista in range(1, int(timeline.GetTrackCount("video") or 0) + 1):
+        for it in timeline.GetItemListInTrack("video", pista) or []:
+            try:
+                comps = [it.GetFusionCompByIndex(k) for k in range(1, int(it.GetFusionCompCount() or 0) + 1)]
+            except Exception:
+                continue
+            for comp in comps:
+                for tipo, pres in (("MultiText", ["Text%d." % k for k in range(1, 9)]), ("TextPlus", [""])):
+                    try:
+                        herrs = list((comp.GetToolList(False, tipo) or {}).values())
+                    except Exception:
+                        continue
+                    for h in herrs:
+                        for pre in pres:
+                            try:
+                                otra = _pareja(h.GetInput(pre + "Font"), h.GetInput(pre + "Style"))
+                                if not otra:
+                                    continue
+                                texto, tam = h.GetInput(pre + "StyledText"), h.GetInput(pre + "Size")
+                                h.SetInput(pre + "Font", otra[0])
+                                h.SetInput(pre + "Style", otra[1])
+                                if isinstance(texto, str) and texto != texto.upper():
+                                    h.SetInput(pre + "StyledText", texto.upper())
+                                h.SetInput(pre + "Size", (tam if isinstance(tam, (int, float)) else 0.08) * otra[2])
+                                if otra[3]:
+                                    aire = h.GetInput(pre + "CharacterSpacing")
+                                    h.SetInput(pre + "CharacterSpacing", (aire if isinstance(aire, (int, float)) else 1.0) - otra[3])
+                                n += 1
+                            except Exception:
+                                continue
+    if n:
+        log("«%s»: %d textos con la letra Outfit: la de la plantilla no está en este equipo." % (timeline.GetName(), n))
+    return n
+
+
 def arreglar_titulos(timeline, log=print):
     """(2-dic) ANTES DEL RENDER, en la línea ACTIVA (quien llama la pone): lo que haría fallar el render de un título
     de Fusion se arregla en su sitio (VISTO: 3 videos de 3 «Failed» por esto):
       - un título (composición sin MediaIn) con un KeyStretcher cuya animación pasa del final: el rango de la
         composición se alarga hasta ella (PROBADO: la tarjeta final de 72 cuadros con GlobalEnd 130 se dibuja entera);
+      - una letra que el programa no reparte (LEMON MILK) y el equipo no tiene: su pareja (parejas_de_letra);
       - un Text+ con una letra que no está en el equipo: otro estilo instalado de esa familia (Lato Regular -> Light).
     Devuelve cuántos arregló."""
-    rango = letra = 0
+    rango, letra = 0, parejas_de_letra(timeline, log)
     vistas = set()
     for pista in range(1, int(timeline.GetTrackCount("video") or 0) + 1):
         for it in timeline.GetItemListInTrack("video", pista) or []:
@@ -436,7 +496,7 @@ def arreglar_titulos(timeline, log=print):
                 except Exception:
                     continue
     if rango or letra:
-        log("Antes del render: «%s»: %d títulos con su animación completa y %d textos con otra letra de su familia." % (
+        log("Antes del render: «%s»: %d títulos con su animación completa y %d textos con otra letra." % (
             timeline.GetName(), rango, letra))
     return rango + letra
 

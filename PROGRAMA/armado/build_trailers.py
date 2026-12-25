@@ -13688,7 +13688,7 @@ def colocar(mp, secuencia, pool, fps):
                                       "mediaType": 1, "trackIndex": pista, "recordFrame": pos}]) or []
             if r:
                 ajustar(r[0], d)
-                if p.get("relleno"):            # foto dentro del video: zoom lento para que no quede quieta
+                if p.get("relleno") and (VERTICAL or not _mejora(2959)):      # foto dentro del video: zoom lento para que no quede quieta
                     try:
                         r[0].SetProperty("DynamicZoomEnabled", True)
                         r[0].SetProperty("DynamicZoomEase", resolve.DYNAMIC_ZOOM_EASE_IN_AND_OUT)
@@ -14098,6 +14098,42 @@ def marcar_acercados(zonas):
     return n
 
 
+CABEZAS_CADA_S, CABEZAS_N = 4.0, (3, 12)      # (mejora 2961) cada cuánto se miran las cabezas de un plano que se acerca
+
+
+def acercados_con_cabeza(zonas, fps):
+    """(25-dic, mejora 2961; MEDIDO en la boda 62, en los planos acercados a 1,28 del centro de sus videos largos: 11 de 27 le quitaban
+    parte de la cabeza a alguien importante —los votos, 104 s; el cantante—) El plano alterno de una toma se acerca a donde caben las
+    cabezas de quien manda en TODO lo que dura; si no caben, se acerca menos o nada. Devuelve (los que se acercan, los que no)."""
+    if VERTICAL or not _mejora(2961):
+        return 0, 0
+    import concurrent.futures
+    import foto_cabe
+    enc = _modulo("encuadre")
+    van = [p for _n, _a, _b, ps in zonas for p in ps if p.get("zoom") == ACERCAR and not p.get("encuadre")
+           and p["item"].get("horizontal", True) and not de_cabeza(p["item"])]
+    ts = {}
+    for k, p in enumerate(van):
+        largo = p["dur_f"] / float(fps) * float(p.get("vel") or 1.0)
+        n = min(CABEZAS_N[1], max(CABEZAS_N[0], int(math.ceil(largo / CABEZAS_CADA_S))))
+        for i in range(n):
+            ts[(k, i)] = (p["item"]["ruta"], float(p.get("ini") or 0.0) + largo * (i + 0.5) / n)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        vistas = dict(zip(ts, ex.map(lambda q: enc.caras_en(*q), ts.values())))
+    corridos = fuera = 0
+    for k, p in enumerate(van):
+        suyas = [v for (j, _i), v in vistas.items() if j == k and v is not None]
+        v = foto_cabe.en_video(suyas, ACERCAR) if suyas else None
+        if v is None:
+            p.pop("zoom", None)
+            fuera += 1
+            continue
+        z = 1.0 / (v[2] - v[0])
+        p["encuadre"] = (round(z, 4), round((0.5 - (v[0] + v[2]) / 2.0) * 1920.0 * z, 1), round(((v[1] + v[3]) / 2.0 - 0.5) * 1080.0 * z, 1))
+        corridos += 1
+    return corridos, fuera
+
+
 def acercar(puestos):
     """Aplica el acercamiento marcado (despues de estabilizar, que puede tocar el encuadre)."""
     n = 0
@@ -14122,13 +14158,13 @@ def acercar(puestos):
     return n
 
 
-def fotos_con_cabeza(puestos):
+def fotos_con_cabeza(puestos, si_o_si=False):
     """(24-dic, mejora 2890; VISTO en el de 30 min de la boda 62, 28:03: los novios de pie junto al pastel, sin cabezas) Una
     foto 3:2 llena el 16:9 perdiendo un 8 % arriba y otro 8 % abajo; si ahí está la cabeza de alguien, la foto se baja (o se
     sube) lo justo para que quede entera. Dónde están las caras ya lo sabe el análisis (derivados_fotos.ventana_169). El Tilt
     de DaVinci (+ hacia arriba) va en los píxeles de la foto ajustada entera, que mide el alto de la línea: por eso parte de
     la foto x alto de la línea, como armar_ref._a_la_cara. Devuelve cuántas movió."""
-    if VERTICAL or not _mejora(2890):
+    if VERTICAL or not _mejora(2890) or (_mejora(2959) and not si_o_si):
         return 0
     n = 0
     try:
@@ -14145,6 +14181,22 @@ def fotos_con_cabeza(puestos):
         except Exception:                            # (la foto de la intro ya no está suelta en la línea)
             pass
     return n
+
+
+def fotos_que_caben(puestos, fps, mp, tl):
+    """(25-dic, mejora 2959; VISTO en los videos terminados de la boda 62: 8 de sus 18 planos malos eran gente sin cabeza, y en cinco
+    la cabeza estaba en la foto) El encuadre y el movimiento de cada foto del video, sin dejar a nadie importante sin cabeza en ningún
+    momento (foto_cabe): en vez del Dynamic Zoom de DaVinci, que empieza siempre a 1,25 del centro. Las de la intro llevan el suyo."""
+    if VERTICAL or not _mejora(2959):
+        return None
+    fotos = sorted(((x.GetStart(), x, p) for p, x in puestos if p["tipo"] == "foto" and not (p.get("intro") or p.get("encuadre"))),
+                   key=lambda f: f[0])
+    if not fotos:
+        return None
+    import foto_cabe
+    foto_cabe.medir([p["item"] for _s, _x, p in fotos], aviso)
+    return foto_cabe.poner([(x, p["item"], p["dur_f"], k) for k, (_s, x, p) in enumerate(fotos)], fps, resolve, mp, tl, _efecto_relleno(),
+                           aviso)
 
 
 # ResolveFX que llena las franjas con la propia imagen ampliada y desenfocada. Su nombre Y su id cambian con el idioma
@@ -14246,7 +14298,28 @@ def reencuadrar(project, puestos, limite_s=180.0):
     return n
 
 
-VELO_PLANTILLA = 0.30             # oscuridad del velo bajo los titulos propios de la plantilla (0 = sin velo)
+# oscuridad del velo bajo los titulos propios de la plantilla (0 = sin velo). (25-dic, MEDIDO en la boda 62: el de 0,30 estaba puesto en
+# cada video y no oscurecía nada, 0 %) apagado: los videos salen como salían, hasta que la persona diga si lo quiere y cómo
+VELO_PLANTILLA = 0.0
+
+
+def comp_de_texto(tl, it, que):
+    """La composición de Fusion de un texto o un velo RECIÉN puesto por el programa (una imagen transparente: sin ella no se ve nada). Si
+    DaVinci no la crea, se le pide otra vez y, si ni así, fuera ese clip y queda dicho: vacío y callado, no. Devuelve la composición o None."""
+    for vez in range(3):
+        try:
+            comp = (it.GetFusionCompByIndex(1) if it.GetFusionCompCount() else None) or it.AddFusionComp()
+        except Exception:
+            comp = None
+        if comp is not None:
+            return comp
+        time.sleep(0.4 * (vez + 1))
+    try:                                             # (solo si DaVinci dice «cero»: con un clip que ya no conoce contesta None)
+        fuera = it.GetFusionCompCount() == 0 and tl.DeleteClips([it], False)
+    except Exception:
+        fuera = False
+    aviso("DaVinci no creó la composición de «%s»: %s." % (que, "ese clip vacío, fuera de la línea" if fuera else "queda un clip vacío en la línea"))
+    return None
 
 
 def velos_plantilla(tl, mp, png, fps, intro_f=0):
@@ -14294,7 +14367,7 @@ def velos_plantilla(tl, mp, png, fps, intro_f=0):
             it.SetName("VELO PLANTILLA")
         except Exception:
             pass
-        comp = it.GetFusionCompByIndex(1) or it.AddFusionComp()
+        comp = comp_de_texto(tl, it, "VELO PLANTILLA")
         if comp is None:
             continue
         comp.Lock()
@@ -14358,6 +14431,7 @@ ZOOM_TITULO_V_ANCHO = 1.12        # titulos en MAYUSCULAS (ocupan todo el ancho)
 # «Un sueño que empieza» (20 letras) a 2,3 ocupaba 1,15 del ancho y se cortaba -> ancho = 0,025 x letras x zoom
 ANCHO_POR_LETRA_V = 0.025
 ANCHO_FRASE_V = 0.88
+CUERPO_FRASE_V = 0.0509           # (25-dic) el cuerpo de su letra (FogtwoNo5) sin zoom, en anchos del 9:16: con ella medida, nunca más del 84 %
 # titulos propios (disenar_titulo) en 9:16: el Size de Text+ va contra el ANCHO del cuadro. MEDIDO (boda): «Cindy &
 # Dereck» (14 letras) a 0,30 ocupaba ~105 % del ancho (se salia) -> ancho = 0,25 x letras x tamano
 ANCHO_SCRIPT_V = 0.25
@@ -14396,7 +14470,8 @@ def _zoom_vertical(comp):
     letras = [c for c in principal if c.isalpha()]
     if letras and sum(c.isupper() for c in letras) > 0.8 * len(letras):
         return ZOOM_TITULO_V_ANCHO
-    z = ANCHO_FRASE_V / (ANCHO_POR_LETRA_V * max(1, len(principal)))
+    import letra_cabe as letra
+    z = min(ANCHO_FRASE_V / (ANCHO_POR_LETRA_V * max(1, len(principal))), letra.TOPE / (CUERPO_FRASE_V * letra.cuerpos(principal, "FogtwoNo5")))
     return max(ZOOM_TITULO_V_MIN, min(ZOOM_TITULO_V_MAX, z))
 
 
@@ -17261,6 +17336,8 @@ def disenar_titulo(it, principal, secundario, frase=False, abajo=False):
     d = max(2, it.GetDuration())
     if frase:
         secundario = ""
+    import letra_cabe as letra
+    principal = letra.como_se_escribe(principal, FUENTE_TITULO, NOMBRE_XV, not frase and _junto(principal) == _junto(NOMBRE_XV))
     comp.Lock()
     try:
         t1 = comp.FindTool("Template")
@@ -17292,6 +17369,16 @@ def disenar_titulo(it, principal, secundario, frase=False, abajo=False):
             if abajo:
                 y += 0.075                     # la fecha quedaba casi en el borde de abajo
                 sube_abajo = 0.185
+        # (25-dic, VISTO en el dron de la boda 62: «NUESTRA HISTORIA DE AMOR» cortado por los dos lados) medido con su letra: entero
+        # dentro del cuadro; si va en más renglones, crece hacia arriba y el de abajo se queda en su sitio
+        principal, tam = letra.cabe(principal, FUENTE_TITULO, "Regular", tam, VERTICAL, crece=1.045)
+        secundario, tam_s = letra.cabe(secundario.upper(), FUENTE_SUB, ESTILO_SUB, 0.031 * (SUB_V if VERTICAL else 1.0), VERTICAL,
+                                       espacio=1.42, lineas=4 if VERTICAL else 2)      # («fecha · lugar» en 9:16: en dos, diminuto)
+        a_alto = 1080.0 / 1920.0 if VERTICAL else 1920.0 / 1080.0         # de anchos del cuadro a altos
+        mas = principal.count("\n") * letra.renglon(FUENTE_TITULO, "Regular", tam)
+        if secundario:
+            y += mas * a_alto / 2.0
+        baja = secundario.count("\n") * letra.renglon(FUENTE_SUB, ESTILO_SUB, tam_s) * a_alto / 2.0
         t1.SetInput("StyledText", principal)
         t1.SetInput("Font", FUENTE_TITULO)
         t1.SetInput("Style", "Regular")
@@ -17313,11 +17400,11 @@ def disenar_titulo(it, principal, secundario, frase=False, abajo=False):
         if t2 is None:
             t2 = comp.AddTool("TextPlus", -32768, -32768)
             t2.SetAttrs({"TOOLS_Name": "Subtitulo"})
-        t2.SetInput("StyledText", secundario.upper())
+        t2.SetInput("StyledText", secundario)
         t2.SetInput("Font", FUENTE_SUB)
         t2.SetInput("Style", ESTILO_SUB)
-        t2.SetInput("Size", 0.031 * (SUB_V if VERTICAL else 1.0))
-        t2.SetInput("Center", {1: 0.5, 2: 0.405 - (sube_abajo if abajo else 0.0), 3: 0.0})
+        t2.SetInput("Size", tam_s)
+        t2.SetInput("Center", {1: 0.5, 2: 0.405 - (sube_abajo if abajo else 0.0) - baja, 3: 0.0})
         try:                                                  # el subtitulo se va abriendo
             t2.AddModifier("CharacterSpacing", "BezierSpline")
             t2.SetInput("CharacterSpacing", 1.22, 0)
@@ -17365,7 +17452,7 @@ def disenar_titulo(it, principal, secundario, frase=False, abajo=False):
             forma = comp.FindTool("VeloForma") or comp.AddTool("EllipseMask", -32768, -32768)
             forma.SetAttrs({"TOOLS_Name": "VeloForma"})
             forma.SetInput("Width", 1.15 if frase else 0.9)
-            forma.SetInput("Height", 0.17 if frase else 0.27 if secundario else 0.2)
+            forma.SetInput("Height", (0.17 if frase else 0.27 if secundario else 0.2) + mas)
             forma.SetInput("SoftEdge", 0.16)
             forma.SetInput("Center", {1: 0.5, 2: 0.19 if frase else (0.47 if secundario else 0.5) - (0.265 if abajo else 0.0)})
             velo.ConnectInput("EffectMask", forma)
@@ -17686,7 +17773,7 @@ def nuevo_texto(tl, mp, png, pt, ini, dur, nombre, p1, p2, frase, fps):
         pass
     if titulo_pack(it, nombre, p1, p2):        # (1.9.39) el del pack: entra y sale con su propia animacion
         return True
-    comp = it.GetFusionCompByIndex(1) or it.AddFusionComp()
+    comp = comp_de_texto(tl, it, "%s · %s" % (nombre, p1))
     if comp is None:
         return False
     if comp.FindTool("Template") is None:
@@ -18905,8 +18992,9 @@ def fase(texto, version=None):
         _FASE["version"] = rutas.nombre_video(version) if version else ""
     _FASE.update(nombre=texto, t0=ahora, avisado=ahora)
     # (23-dic, mejora 2826; VISTO en la boda 62: cinco minutos encuadrando y la página decía «Cada toma a su carpeta») lo que
-    # empieza, a la página en ese segundo; el registro sigue diciéndolo solo si tarda
-    if texto and os.environ.get("TRAILER_PAGINA") == "1" and _mejora(2826):
+    # empieza, a la página en ese segundo; el registro sigue diciéndolo solo si tarda. (25-dic, VISTO en esa boda: dos minutos con «guardando
+    # el proyecto», que son 0,03 s, mientras ya releía el material para el vertical) y que acabó, también
+    if os.environ.get("TRAILER_PAGINA") == "1" and _mejora(2826):
         print("  @fase %s | %s" % (_FASE["version"], texto))
 
 
@@ -20291,6 +20379,11 @@ def main():
         project.SetCurrentTimeline(tl)
         time.sleep(1.0)            # Resolve solo cambia el estado de los clips de la timeline activa y ya asentada
         tl = project.GetCurrentTimeline() or tl
+        try:                                    # (25-dic) la letra del crédito, si este equipo no la tiene: en la copia, nunca en la plantilla
+            if _packs():
+                _packs().parejas_de_letra(tl, print)
+        except Exception as ex:
+            aviso("La letra del crédito de la intro no se pudo cambiar (%s)." % ex)
         try:                                    # (17-nov) musica original del tipo de evento en vez de la de la plantilla
             mus = carpeta_raiz(mp, root, "MUSICA")
             propia = next((f for f in mus.GetSubFolderList() or [] if f.GetName() == "MUSICA PROPIA"), None) \
@@ -20398,6 +20491,12 @@ def main():
                       "corrido que se entiendan." % (nombre, len(con_pos), "" if len(con_pos) == 1 else "s", de_resp))
         fase("encuadrando a quien habla y las aéreas")
         marcar_acercados(zonas)
+        try:
+            n_co, n_fu = acercados_con_cabeza(zonas, fps)
+            if n_co or n_fu:
+                print("%s: %d planos acercados a donde caben las cabezas; %d sin acercar: no cabían." % (nombre, n_co, n_fu))
+        except Exception as ex:
+            aviso("%s: los planos acercados, sin mirar sus cabezas (%s)" % (nombre, ex))
         n_av = sum(1 for _n, _a, _b, ps in zonas for p in ps for _o, q in p.get("cortes_vivo") or []
                    if q.get("acercado_vivo"))
         if n_av:                                 # (mejora 2370)
@@ -20572,6 +20671,17 @@ def main():
         info["fotos_con_cabeza"] = fotos_con_cabeza(puestos)
         if info["fotos_con_cabeza"]:
             print("   %d fotos corridas arriba o abajo para no cortar cabezas." % info["fotos_con_cabeza"])
+        try:
+            info["fotos_que_caben"] = fotos_que_caben(puestos, fps, mp, tl)
+            if info["fotos_que_caben"]:
+                print("   fotos con su movimiento sin cortar cabezas: %(movidas)d (%(enteras)d enteras, con los lados llenos); quietas: "
+                      "%(quietas)d." % info["fotos_que_caben"])
+        except Exception as ex:                          # como antes de la 2959: el zoom de DaVinci, corridas a su cara
+            aviso("%s: las fotos, con el zoom de siempre (%s)" % (nombre, ex))
+            fotos_con_cabeza(puestos, True)
+            for p, x in puestos:
+                if p["tipo"] == "foto" and p.get("relleno"):
+                    x.SetProperty("DynamicZoomEnabled", True)
         if USAR_VIDEOS_VERTICALES and not VERTICAL:     # en 9:16 los verticales ya entran enteros
             info["reencuadrados"] = reencuadrar(project, puestos)
         info["transiciones"] = transiciones(tl, pv, zonas, ver, puestos)

@@ -3811,7 +3811,7 @@ def instalar_fuentes(log=print):
     origen = {}                                  # nombre -> carpeta (las del programa y la con licencia guardada aparte)
     for d in rutas.carpetas_fuentes():
         for f in os.listdir(d):
-            if f.lower().endswith((".ttf", ".otf")):
+            if f.lower().endswith((".ttf", ".otf")) and f not in rutas.EN_LUGAR_DE:      # (25-dic) LEMON MILK no se reparte
                 origen.setdefault(f, d)
     if not origen:
         return 0

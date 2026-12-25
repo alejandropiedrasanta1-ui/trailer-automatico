@@ -1270,7 +1270,8 @@ def texto_apertura(nombre, sub="", frase_perfil="", anio=""):
     frase del tipo de evento, si no el año; nunca la que repite el título («Mis XV años» + «MIS XV AÑOS»)."""
     def junto(s):
         return "".join(ch for ch in str(s or "").upper() if ch.isalnum())
-    nombre = " ".join(str(nombre or "").split())
+    import letra_cabe as letra
+    nombre = letra.como_se_escribe(" ".join(str(nombre or "").split()), "Great Vibes", nombre=True)
     if not nombre:
         return None
     for cand in (sub, frase_perfil, anio):
@@ -1302,7 +1303,9 @@ class _Texto:
             tam = 104 if len(titulo) <= 12 else 84 if len(titulo) <= 22 else 64
         else:
             tam = 176 if len(titulo) <= 12 else 140 if len(titulo) <= 22 else 108
-        letra = os.path.join(dir_f, _LETRA_TEXTO.get(clave, "GreatVibes-Regular.ttf"))
+        letra = rutas.archivo_de_letra(_LETRA_TEXTO.get(clave, "GreatVibes-Regular.ttf"))
+        if os.path.basename(letra).startswith("Outfit"):     # (25-dic) la pareja de LEMON MILK es más baja: 0,709 cuerpos contra 0,787
+            tam = round(tam * 1.11)
         while True:                                  # que quepa en el 84 % del ancho
             f1 = ImageFont.truetype(letra, tam)
             x0, y0, x1, y1 = f1.getbbox(titulo)

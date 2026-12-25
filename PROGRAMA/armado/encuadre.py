@@ -176,6 +176,32 @@ def cara(ruta, t):
     return res
 
 
+def caras_en(ruta, t):
+    """(25-dic, mejora 2961) [[x, y, ancho, alto]] de 0 a 1 de TODAS las caras del cuadro del segundo t; None si no se pudo mirar."""
+    k = _clave("caras", ruta, t)
+    with _candado:
+        c = _leer()
+        if k and k in c:
+            return c[k]
+    jpg = _cuadro(ruta, t)
+    if not jpg:
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        import caras
+        img = np.asarray(Image.open(io.BytesIO(jpg)).convert("RGB"))
+        h, w = img.shape[:2]
+        res = [[round(float(v), 4) for v in (x / w, y / h, cw / w, ch / h)] for x, y, cw, ch, _p, _s in caras.detectar(img, 0.03)]
+    except Exception:
+        return None
+    with _candado:
+        if k:
+            _leer()[k] = res
+            _guardar()
+    return res
+
+
 def sujeto_aereo(ruta, t):
     """(cx, cy) de 0 a 1 de lo importante de una toma de dron en el segundo t, o None (nada claro o sin IA)."""
     k = _cercano(TIPO_AEREO, ruta, t, AEREO_CERCA_S)        # (2-dic) lo ya visto a menos de 1 s vale

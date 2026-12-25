@@ -142,7 +142,8 @@ class Prueba:
         for r in glob.glob(os.path.join(datos, "**", "registro.log"), recursive=True):
             shutil.copy2(r, os.path.join(self.salida, nombre + "_registro.log"))
             with open(r, encoding="utf-8", errors="replace") as f:
-                malas = [x.strip() for x in f if "Traceback" in x or "  ERROR " in x or "no cargó" in x or "Isla: «" in x]
+                # («is not installed»: un módulo de QML que se quedó fuera de la app)
+                malas = [x.strip() for x in f if "Traceback" in x or "  ERROR " in x or "no cargó" in x or "Isla: «" in x or "is not installed" in x]
             if malas:
                 self.di("FALLA", "%s: el registro tiene %d error(es): %s" % (nombre, len(malas), malas[0][:220]))
             else:

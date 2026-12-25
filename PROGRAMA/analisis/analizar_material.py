@@ -5286,9 +5286,9 @@ def _ver_con_ia(cache, lista, log):
 
 
 MIRADAS_MAX = 20                 # (1.6.0) fotos que la IA revisa por la mirada (las candidatas a la final y la intro)
-# (1.9.28) y con MediaPipe (gestos.py), que es rapido y no usa la GPU. (1-dic, «aplica todo») antes 150 candidatas: en el
+# (1.9.28) y con gestos.py, que es rapido y no usa la GPU. (1-dic, «aplica todo») antes 150 candidatas: en el
 # XV 21-nov quedaban 193 fotos sin revisar (y en las 150, 18 con los ojos cerrados). Ahora TODAS las fotos: las
-# candidatas primero y luego el resto (sin cara, MediaPipe no hace nada). MEDIDO: 193 mas en 19 s, una sola vez, y 8 mas
+# candidatas primero y luego el resto (sin cara, gestos.py no hace nada). MEDIDO: 193 mas en 19 s, una sola vez, y 8 mas
 # con los ojos cerrados (26). El modo liviano lo deja en 150 (rendimiento.aplicar)
 MIRADAS_MP_MAX = 2000
 
@@ -5308,7 +5308,7 @@ def _miradas_con_ia(cache, lista, log, hilos=3):
             and 0.22 <= d.get("brillo", 0.5) <= 0.62 and (d.get("ia") or {}).get("util") is not False]
     gente = [(d, r) for d, r in cand if set((d.get("ia") or {}).get("etiquetas") or []) & {"novia", "novio", "festejada"}]
     cand = sorted(gente or cand, key=lambda p: -p[0]["nitidez"])
-    # (1.9.28) con MediaPipe (gestos.py, CPU, 0,4 s por foto) se revisan muchas mas y sin la IA grande. MEDIDO en 20 fotos
+    # (1.9.28) con gestos.py (CPU, 0,4 s por foto) se revisan muchas mas y sin la IA grande. MEDIDO en 20 fotos
     # de la boda 14-nov: coincide con la IA grande en 48 de 60 respuestas y en la FOTO 254 vio bien unos ojos cerrados
     # que la IA grande dio por abiertos
     try:
@@ -5322,10 +5322,10 @@ def _miradas_con_ia(cache, lista, log, hilos=3):
         vistos = {id(d) for d, _ in cand}
         resto = sorted(((d, r) for d, r in fotos if id(d) not in vistos), key=lambda p: -(p[0].get("nitidez") or 0))
         # (5-dic) y las leidas con la regla vieja (gestos.GESTOS_V) o que «fallaron»: en el programa instalado
-        # MediaPipe venia sin su libreria y TODAS quedaban como «no se ve» para siempre
+        # faltaba una libreria y TODAS quedaban como «no se ve» para siempre
         gv = getattr(gestos, "GESTOS_V", 1)
         falta = [(d, r) for d, r in (cand + resto)[:MIRADAS_MP_MAX]
-                 if (d.get("mirada") or {}).get("fuente") != "mediapipe" or (d["mirada"].get("g") or 1) < gv]
+                 if (d.get("mirada") or {}).get("fuente") != gestos.FUENTE or (d["mirada"].get("g") or 1) < gv]
         if falta:
             import time
             t0 = time.time()
@@ -5340,20 +5340,20 @@ def _miradas_con_ia(cache, lista, log, hilos=3):
                     leidas.append((d, m))
                     fallos += m is None
             if fallos > 8 and fallos * 2 > len(leidas):
-                # (5-dic) casi ninguna se pudo leer: no es la foto, es MediaPipe. No se guarda nada (se reintenta) y
+                # (5-dic) casi ninguna se pudo leer: no es la foto, son las redes. No se guarda nada (se reintenta) y
                 # se dice por que, en vez de dejar todas las fotos como «no se ve»
                 log("Aviso: no se pudieron leer los ojos de %d de %d fotos (%s): quedan sin revisar."
-                    % (fallos, len(leidas), getattr(gestos, "ULTIMO_ERROR", "") or "MediaPipe no respondio"))
+                    % (fallos, len(leidas), getattr(gestos, "ULTIMO_ERROR", "") or "las redes no respondieron"))
                 return
             for d, m in leidas:
-                # (1-dic) si MediaPipe no pudo con la foto tambien se guarda: antes quedaba sin «mirada» y se
+                # (1-dic) si gestos.py no pudo con la foto tambien se guarda: antes quedaba sin «mirada» y se
                 # volvia a intentar en cada armado (la sesion principal midio 16 s de gestos por armado)
                 m = m or {"v": getattr(gestos, "MIRADA_V", 1), "g": gv, "ojos": "no_se_ve", "sonrie": False,
-                          "mira": False, "fuente": "mediapipe", "fallo": True}
+                          "mira": False, "fuente": gestos.FUENTE, "fallo": True}
                 d["mirada"] = m
                 cerrados += ojos_cerrados(d)                 # (14-dic) solo la cara grande: los del fondo no
                 borrosas += bool(m.get("borrosa")) and cara_manda(d, m)
-            log("Ojos, sonrisa y mirada en %d fotos (MediaPipe, %.0f s): %d con los ojos cerrados y %d con la cara fuera "
+            log("Ojos, sonrisa y mirada en %d fotos (%.0f s): %d con los ojos cerrados y %d con la cara fuera "
                 "de foco no entran al video." % (len(falta), time.time() - t0, cerrados, borrosas))
         return
     cand = cand[:MIRADAS_MAX]

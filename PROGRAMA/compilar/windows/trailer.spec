@@ -9,10 +9,9 @@ ICONO = os.path.join(PROG, "compilar", "icono", "icono.ico")
 
 # el codigo va en carpetas (nucleo, analisis, armado, entrega, interfaz); en el .exe / .app queda todo junto
 GRUPOS = ("nucleo", "analisis", "armado", "entrega", "interfaz")
-propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))
-           # (1-dic, la persona: «será solo para este PC, ya no lo pones en el instalador») las IAs de uso no
-           # comercial / AGPL de esta PC (DATOS/ia_local) no viajan: sin estos dos, el programa hace lo de siempre
-           if os.path.basename(f) not in ("ia_local.py", "motor_local.py")]
+# (25-dic) ia_local.py y motor_local.py SI van (se quedaban fuera por YOLO, AGPL, que ya no esta): sin ellos, las IA del paquete que
+# corren ahi (personas enteras, quien habla, fotos en 3D) le llegarian al cliente y nadie las usaria
+propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))]
 # los modulos tambien van como .py: build_trailers.py se ejecuta desde su archivo y carga los demas por ruta
 # (1.9.19) la licencia NO va como .py suelto (solo compilada dentro del programa): nadie la edita al lado del .exe
 datas = [(f, ".") for f in propios if os.path.basename(f) not in ("licencia.py", "prueba_gratis.py")]     # (24-dic) ni la prueba gratis
@@ -40,29 +39,18 @@ def _directml():
         return []
 
 
-def _mediapipe():
-    """(5-dic) La libreria de MediaPipe (ojos cerrados, sonrisa y mirada de las fotos: analisis/gestos.py). PyInstaller
-    solo se llevaba su codigo Python: el programa instalado «tenia» MediaPipe pero cada foto fallaba callada y NUNCA
-    se supo de unos ojos cerrados (registro: siempre «0 con los ojos cerrados»)."""
-    try:
-        from PyInstaller.utils.hooks import collect_dynamic_libs
-        return collect_dynamic_libs("mediapipe")
-    except Exception:
-        return []
-
-
 a = Analysis(
     [os.path.join(PROG, "interfaz", "trailer_xv.py")],
     pathex=[os.path.join(PROG, g) for g in GRUPOS],
     # (4-dic) onnxruntime-directml: los modelos ONNX van en la tarjeta (rendimiento.sesion_onnx); su DirectML.dll
-    binaries=_directml() + _mediapipe(),
+    binaries=_directml(),
     datas=datas,
-    # onnxruntime: el recorte de persona (armado/recorte.py, modelo RVM en recursos/modelos)
+    # onnxruntime: el recorte de persona (armado/recorte.py, BiRefNet_lite en recursos/modelos/recorte_gente)
     hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "winreg", "logging.handlers", "faulthandler",
-                             "onnxruntime", "winsound", "tempfile", "cv2", "compression.zstd",
-                             "mediapipe.tasks.python.vision"],      # winsound: oir canciones e intros (Ajustes)
+                             "onnxruntime", "winsound", "tempfile", "cv2", "compression.zstd"],      # winsound: oir canciones e intros (Ajustes)
     # (1.6.2) onnxruntime arrastraba torch entero (el instalador paso de 560 MB a 1,1 GB): el recorte solo usa la sesion
-    excludes=["torch", "torchvision", "torchaudio", "transformers", "sympy", "onnx", "tensorboard", "tensorflow",
+    # (25-dic) mediapipe, nunca: manda metricas a Google (analisis/malla_cara.py corre sus redes sin el; licencias.py lo vigila)
+    excludes=["mediapipe", "sounddevice", "torch", "torchvision", "torchaudio", "transformers", "sympy", "onnx", "tensorboard", "tensorflow",
               "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.training", "onnxruntime.tools",
               "librosa", "numba", "llvmlite", "scipy", "sklearn", "matplotlib", "pandas", "tkinter", "IPython",
               # (1.7) QtQml, QtQuick, QtQuickWidgets, QtNetwork y QtOpenGL SI van: la barra del Inicio es QML (barra_qml.py)
@@ -79,6 +67,16 @@ a.datas = [d for d in a.datas if "/.cf/" not in d[0].replace("\\", "/") and not 
 # recursos/musica/xv es la primera prueba de la musica propia (ya copiada a las carpetas de estilo): no va en el programa
 a.datas = [d for d in a.datas if "/musica/xv/" not in d[0].replace("\\", "/").lower()
            and "/musica/_descartadas/" not in d[0].replace("\\", "/").lower()]
+
+# (25-dic) PyInstaller mete TODO lo de Qt: 307 MB que el programa no usa (un navegador entero, el 3D...) y, dentro, módulos que son
+# SOLO GPL (Charts, Graphs, Quick3D, VirtualKeyboard...), que no pueden ir en un programa que se vende. Lo que usa, medido: los 125
+# QML abren con lo que queda, y de lo que carga el programa abierto solo cae el lector de PDF. Si uno vuelve a colarse,
+# revisar_compilado.py despues para la compilación
+import sys
+sys.path.insert(0, os.path.join(PROG, "herramientas"))
+import licencias
+a.binaries = [b for b in a.binaries if not licencias.sobra(b[0])]
+a.datas = [d for d in a.datas if not licencias.sobra(d[0])]
 
 pyz = PYZ(a.pure)
 

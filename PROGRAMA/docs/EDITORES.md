@@ -31,8 +31,10 @@ dibujados), `herramientas/probar_editores.py` (la prueba). La línea de la que s
 | Transiciones | disolver, a negro o a blanco, empuje y barrido; otra, como disolvencia | las mismas y «zoom»; otra, como disolvencia |
 | Volumen con claves y fundidos | sí | sí |
 | Textos | dibujados con su animación (`.mov` transparente) y, apagada encima, la pista «TEXTOS PARA CAMBIAR» con títulos suyos | igual |
-| Lados desenfocados | como foto quieta en la pista «FONDOS» | igual |
-| Acercamiento lento y barras de cine | claves de tamaño, para tocarlas | igual |
+| Lados de una toma vertical (ella misma, estirada) | como foto quieta en la pista «FONDOS» | igual |
+| Fotos que se alejan despacio | claves de tamaño, para tocarlas (de 1,25 a 1, como el Dynamic Zoom) | igual |
+| Barras de cine que se abren | dos mitades negras, cada una en su pista, con claves de sitio | igual |
+| Disolvencia desenfocada (la de los packs) | como disolvencia normal | igual |
 | Proxies ya hechos | enlazados | no |
 | Limpieza de la voz, LUT de entrada | no | no |
 | Luz, bordes, grano y estela | no (se avisa en el registro) | no |
@@ -45,7 +47,8 @@ dibujados), `herramientas/probar_editores.py` (la prueba). La línea de la que s
   importa, pero con otra escala: el archivo sigue la regla de Premiere.
 - **DaVinci gratis: nunca probado de verdad.** En Mac hay un informe de 21.1.2 donde el guion no encuentra a DaVinci; ahí queda
   «No me sale» (Importar línea, con la ruta ya copiada).
-- Las barras de cine y el acercamiento lento se añadieron después de esas pruebas: cumplen la DTD, pero no se han visto en DaVinci.
+- **Visto en DaVinci el 25-dic, cuadro a cuadro contra el motor propio:** las fotos que se alejan (2,7-4,8 de 255 de diferencia), las barras
+  que se abren, los lados estirados y una toma con la marca de giro de 180 (derecha).
 
 ## Qué permite hoy cada uno
 | | DaVinci **Studio** 21 | DaVinci **gratis** 21 | **Premiere** 26 |

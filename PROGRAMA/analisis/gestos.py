@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-gestos.py - (1.9.28, la persona: «aplica todo» de la lista de IAs) Ojos cerrados, sonrisa y mirada de las caras con
-MediaPipe Face Landmarker (Google, Apache 2.0; recursos/modelos/face_landmarker.task, 3,7 MB, CPU): 478 puntos de la
-cara y 52 «blendshapes» (parpadeo de cada ojo, sonrisa...) y la matriz de la cabeza (hacia donde mira).
+gestos.py - (1.9.28, la persona: «aplica todo» de la lista de IAs) Ojos cerrados, sonrisa y mirada de las caras con las
+redes de Face Landmarker (Google, Apache 2.0, en el procesador): 478 puntos de la cara y 52 «blendshapes» (parpadeo de cada
+ojo, sonrisa...) y la matriz de la cabeza (hacia donde mira). (25-dic) Las corre malla_cara.py con ONNX Runtime; antes, la
+libreria MediaPipe, que manda metricas de uso a Google y no se puede apagar. Lee lo mismo: lo ya analizado sigue valiendo.
 
 Su detector solo ve caras GRANDES (en una foto abierta de 6000 px no encontraba ninguna): las caras las busca YuNet
-(caras.detectar) y MediaPipe mira cada una recortada.
+(caras.detectar) y las redes miran cada una recortada.
 
 mirada_foto(ruta) -> {"v": MIRADA_V, "g": GESTOS_V, "ojos": abiertos|cerrados|no_se_ve, "sonrie", "mira", "rie", "abajo",
-"borrosa", "caja", "caras", "foco", "fuente": "mediapipe"} de las caras principales Y NITIDAS (la mas grande y las de su
+"borrosa", "caja", "caras", "foco", "fuente": FUENTE} de las caras principales Y NITIDAS (la mas grande y las de su
 tamaño que estan en foco), con el mismo formato que vision_ia.mirada (la IA grande): asi build_trailers._gesto sirve
 igual. gestos_img(img) -> [{"alto", "cierre", "sonrisa", "giro", "cabeceo", "guinada", "foco", "ojo", "caja"}] por cara.
 
@@ -21,13 +22,10 @@ trabajo la enseña) y si la cara principal esta fuera de foco.
 """
 import math
 import os
-import sys
-import threading
-import types
 
-import rutas
+import malla_cara
 
-MODELO = "face_landmarker.task"
+FUENTE = "mediapipe"              # como se llaman estas lecturas en lo YA analizado: si cambia, todas las fotos se leerian otra vez
 MIRADA_V = 1                      # = vision_ia.MIRADA_V (el formato de la cache «mirada» es el mismo)
 GESTOS_V = 2                      # (5-dic) la regla de aqui: al subirla, las fotos se vuelven a leer UNA vez
 CIERRE = 0.50                     # parpadeo (0-1) de los DOS ojos desde el que la cara cuenta con los ojos cerrados
@@ -44,73 +42,28 @@ GIRO_MIRA = 22.0                  # grados de giro o inclinacion de la cabeza ha
 PRINCIPAL = 0.6                   # caras principales: las de al menos esta parte del alto de la mas grande
 LADO_FOTO = 2000                  # la foto se lee a este lado (las caras chicas siguen teniendo detalle)
 
-_det = {}
-_candado = threading.Lock()
-_listo = []                       # [True | False]: si MediaPipe de verdad arranca aqui (disponible)
+_listo = []                       # [True | False]: si de verdad lee aqui (disponible)
 ULTIMO_ERROR = ""                 # por que no pudo la ultima vez (queda en el registro)
 
 
-def _ruta_modelo():
-    return os.path.join(rutas.RECURSOS, "modelos", MODELO)
-
-
 def disponible():
-    """(5-dic) De VERDAD: arma el detector una vez. Antes bastaba con poder importar mediapipe, y en el programa
-    INSTALADO se importaba pero no traia su libreria (libmediapipe): las 410 fotos de cada evento «fallaban» calladas y
-    quedaban como «no se ve» para siempre (en el registro, siempre «0 con los ojos cerrados»)."""
+    """(5-dic) De VERDAD: lee una imagen una vez. Antes bastaba con poder importar la libreria, y en el programa INSTALADO se
+    importaba pero no traia su parte compilada: las 410 fotos de cada evento «fallaban» calladas y quedaban como «no se ve»
+    para siempre (en el registro, siempre «0 con los ojos cerrados»)."""
     global ULTIMO_ERROR
-    if os.environ.get("TRAILER_GESTOS") == "0" or not os.path.isfile(_ruta_modelo()):
+    if os.environ.get("TRAILER_GESTOS") == "0" or not malla_cara.disponible():
         return False
     if _listo:
         return _listo[0]
     try:
         import caras
-        ok = bool(caras.disponible() and _mp() is not None)
+        ok = bool(caras.disponible())
         if ok:
-            _detector()
+            malla_cara.probar()
     except Exception as ex:
         ok, ULTIMO_ERROR = False, "%s: %s" % (type(ex).__name__, str(ex)[:160])
     _listo.append(ok)
     return ok
-
-
-def _mp():
-    """mediapipe sin matplotlib (solo lo usan sus dibujos, y en el programa no va: se le da un modulo vacio)."""
-    for n in ("matplotlib", "matplotlib.pyplot"):
-        sys.modules.setdefault(n, types.ModuleType(n))
-    try:
-        import mediapipe as mp
-        from mediapipe.tasks.python import vision, BaseOptions  # noqa: F401
-        return mp
-    except Exception:
-        return None
-    finally:
-        _curar_salidas()                      # aunque la carga falle a medias: ya rompió el stderr
-
-
-def _curar_salidas():
-    """(11-dic) Cargar mediapipe en el .exe deja inservible el stderr del proceso y todo ffmpeg que lo herede falla con
-    «[WinError 50] Solicitud no compatible» (la intro de fotos no salía en los horizontales): rutas.curar_salidas."""
-    try:
-        rutas.curar_salidas()
-    except Exception:
-        pass
-
-
-def _detector():
-    hilo = threading.get_ident()            # un detector por hilo (MediaPipe no es seguro entre hilos)
-    with _candado:
-        if hilo not in _det:
-            mp = _mp()
-            from mediapipe.tasks.python import vision, BaseOptions
-            with open(_ruta_modelo(), "rb") as f:
-                datos = f.read()            # por bytes: una ruta con acentos o en el .exe a veces no la abre
-            op = vision.FaceLandmarkerOptions(base_options=BaseOptions(model_asset_buffer=datos), num_faces=1,
-                                              output_face_blendshapes=True,
-                                              output_facial_transformation_matrixes=True)
-            _det[hilo] = (mp, vision.FaceLandmarker.create_from_options(op))
-            _curar_salidas()                  # (11-dic) por si crearlo también toca el stderr
-        return _det[hilo]
 
 
 def _angulos(m):
@@ -139,8 +92,8 @@ def _foco(gris):
 
 def _ojo(lm, a, b, arriba, abajo):
     """Alto / ancho de un ojo por 4 puntos de la malla (esquinas y parpados): cerca de 0 = cerrado."""
-    ancho = math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y)
-    return math.hypot(lm[arriba].x - lm[abajo].x, lm[arriba].y - lm[abajo].y) / ancho if ancho > 0 else 0.0
+    ancho = math.hypot(lm[a][0] - lm[b][0], lm[a][1] - lm[b][1])
+    return math.hypot(lm[arriba][0] - lm[abajo][0], lm[arriba][1] - lm[abajo][1]) / ancho if ancho > 0 else 0.0
 
 
 def gestos_img(img):
@@ -150,7 +103,6 @@ def gestos_img(img):
     from PIL import Image
     import caras
     h, w = img.shape[:2]
-    mp, det = _detector()
     out = []
     for x, y, cw, ch, _, _ in caras.detectar(img)[:8]:
         x, y, cw, ch = float(x), float(y), float(cw), float(ch)
@@ -162,30 +114,29 @@ def gestos_img(img):
             continue
         rec = np.ascontiguousarray(img[y0:y1, x0:x1])
         try:
-            r = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rec))
+            r = malla_cara.leer(rec)
         except Exception:
             continue
-        if not r.face_blendshapes:
+        if not r:
             continue
-        b = {c.category_name: c.score for c in r.face_blendshapes[0]}
+        b = r["gestos"]
         c = {"alto": round(ch / float(h), 3),
              "cierre": round(float(min(b.get("eyeBlinkLeft", 0.0), b.get("eyeBlinkRight", 0.0))), 3),
              "sonrisa": round(float(b.get("mouthSmileLeft", 0.0) + b.get("mouthSmileRight", 0.0)) / 2.0, 3),
              "giro": None, "cabeceo": 0.0, "guinada": 0.0, "foco": None, "ojo": None,
              "caja": [round(max(0.0, x) / w, 4), round(max(0.0, y) / h, 4), round(cw / w, 4), round(ch / h, 4)]}
-        if r.facial_transformation_matrixes:
-            try:
-                g, cab = _angulos(r.facial_transformation_matrixes[0])
-                c["giro"], c["guinada"], c["cabeceo"] = max(abs(g), abs(cab)), round(g, 1), round(cab, 1)
-            except Exception:
-                pass
+        try:
+            g, cab = _angulos(r["postura"])
+            c["giro"], c["guinada"], c["cabeceo"] = max(abs(g), abs(cab)), round(g, 1), round(cab, 1)
+        except Exception:
+            pass
         try:                                          # el foco de la CARA (no el de la foto: el fondo puede estar nitido)
             cara = img[int(max(0, y)):int(min(h, y + ch)), int(max(0, x)):int(min(w, x + cw))]
             c["foco"] = round(_foco(np.asarray(Image.fromarray(cara).convert("L").resize((96, 96), Image.BILINEAR))), 3)
         except Exception:
             pass
         try:
-            lm = r.face_landmarks[0]
+            lm = r["puntos"]
             c["ojo"] = round((_ojo(lm, 33, 133, 159, 145) + _ojo(lm, 362, 263, 386, 374)) / 2.0, 3)
         except Exception:
             pass
@@ -226,7 +177,7 @@ def estado(c):
 
 def resumen(cs):
     """De las caras de una imagen, el formato de la cache «mirada» (las principales y nitidas mandan)."""
-    base = {"v": MIRADA_V, "g": GESTOS_V, "ojos": "no_se_ve", "sonrie": False, "mira": False, "fuente": "mediapipe",
+    base = {"v": MIRADA_V, "g": GESTOS_V, "ojos": "no_se_ve", "sonrie": False, "mira": False, "fuente": FUENTE,
             "caras": len(cs or [])}
     if not cs:
         return base

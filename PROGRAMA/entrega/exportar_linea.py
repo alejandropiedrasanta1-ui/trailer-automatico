@@ -68,29 +68,40 @@ def leer(linea):
     return x
 
 
-ACERCA = 0.07                  # «zoom_lento» de motor_propio: lo que se acerca (o se aleja) una foto dentro del video
-BARRAS_S = 0.4                 # y lo que tardan en entrar y en salir las barras de cine
+TELON = (0.072, 0.94)          # las barras de cine de DaVinci, medidas cuadro a cuadro (motor_propio.TELON): empiezan a abrirse y acaban aquí
 
 
 def _gestos(x):
-    """Los efectos que en el editor son claves de tamaño, tal como los pinta motor_propio y para tocarlos: la foto que se
-    acerca despacio («zoom_lento») y las barras de cine, que son una imagen con el centro vacío: agrandada, quedan fuera."""
+    """Los efectos que en el editor son claves, tal como los pinta motor_propio y para tocarlos: la foto que se aleja despacio («zoom_lento»:
+    el Dynamic Zoom de DaVinci, de 1,25 a 1) y las barras de cine, dos mitades negras que se abren como un telón."""
+    visto, barras = {}, []                             # lo que se ve cada toma, con sus fundidos
+    for t in x["transiciones"]:
+        a, b = int(t.get("en") or 0), int(t.get("en") or 0) + int(t["dura"])
+        for lado in ("sale", "entra"):
+            v = visto.get(t.get(lado), (a, b))
+            visto[t.get(lado)] = (min(v[0], a), max(v[1], b))
     for c in x["clips"]:
-        tipos = {e.get("tipo"): e for e in c["efectos"]}
-        if any(k.get("prop") == "zoom" for k in c["claves"]):
-            continue
-        if "zoom_lento" in tipos:
+        tipos = {e.get("tipo") for e in c["efectos"]}
+        if "zoom_lento" in tipos and not any(k.get("prop") == "zoom" for k in c["claves"]):
+            a, b = visto.get(c["id"], (c["desde"], c["desde"]))
+            a, b = min(a, c["desde"]) - c["desde"], max(b - c["desde"], c["dura"]) - 1
             z = _num(c["zoom"], 1.0) or 1.0
-            a, b = (1.0, 1.0 + ACERCA) if c["_par"] else (1.0 + ACERCA, 1.0)
-            ks = [(0, a * z), (max(1, c["dura"] - 1), b * z)]
-        elif c["tipo"] == "color" and "barras" in tipos:
-            alto = max(0.01, min(0.45, _num(tipos["barras"].get("alto"), 0.128)))
-            fuera = 0.5 / (0.5 - alto)
-            q = min(max(1, int(round(BARRAS_S * x["fps"]))), max(1, c["dura"] // 2 - 1))
-            ks = [(0, fuera), (q, 1.0), (max(q + 1, c["dura"] - q), 1.0), (max(q + 2, c["dura"]), fuera)]
-        else:
-            continue
-        c["claves"] = list(c["claves"]) + [{"prop": "zoom", "cuadro": k, "valor": v, "curva": "suave"} for k, v in ks]
+            c["claves"] = list(c["claves"]) + [{"prop": "zoom", "cuadro": int(round(a + (b - a) * u)), "valor": z / (0.8 + 0.2 * u), "curva": "lineal"}
+                                               for u in ((0.0, 0.25, 0.5, 0.75, 1.0) if b - a >= 8 else (0.0, 1.0))]
+        elif c["tipo"] == "color" and "barras" in tipos and not c["claves"]:
+            barras.append(c)
+    for c in barras:                                   # la otra mitad, en su pista, justo encima: lo que iba arriba sube una
+        p = c["pista"]
+        for o in x["clips"]:
+            o["pista"] += o["pista"] > p
+        for t in x["transiciones"]:
+            t["pista"] = int(t.get("pista") or 1) + (int(t.get("pista") or 1) > p)
+        x["pistas"]["video"].insert(p, "%s 2" % (x["pistas"]["video"][p - 1] if p <= len(x["pistas"]["video"]) else "BARRAS"))
+        a, b = int(round(TELON[0] * c["dura"])), max(1, int(round(TELON[1] * c["dura"])))
+        mitades = [dict(c, efectos=[{"tipo": "barras", "alto": partes}], id=str(c["id"]) + mas, pista=p + n, claves=[
+            {"prop": "y", "cuadro": a, "valor": 0.0, "curva": "suave"}, {"prop": "y", "cuadro": b, "valor": hacia * x["alto"] / 2.0, "curva": "suave"}])
+            for n, (partes, hacia, mas) in enumerate((([0.5, 0.0], 1, ""), ([0.0, 0.5], -1, "-abajo")))]
+        x["clips"] = sorted([o for o in x["clips"] if o is not c] + mitades, key=lambda o: (o["pista"], o["desde"]))
     return x
 
 
@@ -412,7 +423,7 @@ def capa_barras(color, partes, ancho, alto, destino):
     from PIL import Image
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     im = Image.new("RGBA", (ancho, alto), _rgb(color) + (0,))
-    a, b = (int(round(max(0.0, min(0.45, p)) * alto)) for p in partes)
+    a, b = (int(round(max(0.0, min(0.5, p)) * alto)) for p in partes)
     if a:
         im.paste(_rgb(color) + (255,), (0, 0, ancho, a))
     if b:
@@ -1307,8 +1318,8 @@ def capas_de(x, carpeta, log=None):
         barras = next((e for e in c["efectos"] if e.get("tipo") in ("barras", "franjas")), None)
         if c["tipo"] == "color" and barras:
             alto = barras.get("alto") if isinstance(barras.get("alto"), list) else [_num(barras.get("alto"), 0.128)] * 2
-            trabajos.append((clave, capa_barras, (c["color"], alto, x["ancho"], x["alto"], os.path.join(
-                carpeta, "%s %s.png" % ("FRANJAS" if barras["tipo"] == "franjas" else "BARRAS DE CINE", _corto(clave))))))
+            cual = "FRANJAS %s negras" if barras["tipo"] == "franjas" else "BARRAS DE CINE %s abajo" if not alto[0] else "BARRAS DE CINE %s arriba"
+            trabajos.append((clave, capa_barras, (c["color"], alto, x["ancho"], x["alto"], os.path.join(carpeta, cual % _corto(clave) + ".png"))))
         elif c["tipo"] == "color" and velo and velo.get("forma"):
             trabajos.append((clave, capa_quieta, ([], x, os.path.join(carpeta, "VELO %s.png" % _corto(clave)), velo)))
         elif c["tipo"] == "color":
@@ -1441,7 +1452,7 @@ def capa_quieta(ts, x, destino, velo=None):
 
 
 def fondos_de(x, carpeta):
-    """La toma entera con los lados llenos de ella misma, desenfocada: ese desenfoque no viaja en ningún formato. Aquí va
+    """La toma entera con los lados llenos de ella misma (estirada o desenfocada): eso no viaja en ningún formato. Aquí va
     como una foto quieta en su propia pista («FONDOS»), debajo de todo, y la toma encima."""
     con = [c for c in x["clips"] if any(e.get("tipo") in ("relleno_lados", "fondo_borroso") for e in c["efectos"])
            and c["tipo"] in ("video", "foto") and os.path.isfile(c["ruta"])]
@@ -1455,11 +1466,16 @@ def fondos_de(x, carpeta):
         if not os.path.isfile(destino):
             s = 0.0 if c["tipo"] == "foto" else segundo(c, c["dura"] / 2.0, x["fps"])
             luz = float(e.get("luz") or 0.62)
+            if e["tipo"] == "relleno_lados":           # el «Blanking Fill» de DaVinci (motor_propio._estirada): ella misma, estirada y con su luz
+                filtro = ("crop='if(lt(iw/ih,%f),iw*0.9,iw)':'if(lt(iw/ih,%f),ih,ih*0.9)',scale=%d:%d:force_original_aspect_ratio=decrease,"
+                          "gblur=sigma=%.1f,scale=%d:%d:flags=bicubic,setsar=1") % (W / float(H), W / float(H), W, H, min(W, H) / 180.0, W, H)
+            else:
+                filtro = ("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,scale=%d:-2,gblur=sigma=%d,scale=%d:%d:flags=bicubic,"
+                          "colorchannelmixer=rr=%.2f:gg=%.2f:bb=%.2f") % (int(W * 1.12), int(H * 1.12), W, H, max(64, W // 8),
+                                                                          max(3, min(W, H) // 160), W, H, luz, luz, luz)
             subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"] + (["-ss", "%.3f" % s] if s > 0 else []) + [
-                "-i", c["ruta"], "-frames:v", "1", "-vf", "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,scale=%d:-2,"
-                "gblur=sigma=%d,scale=%d:%d:flags=bicubic,colorchannelmixer=rr=%.2f:gg=%.2f:bb=%.2f" % (
-                    int(W * 1.12), int(H * 1.12), W, H, max(64, W // 8), max(3, min(W, H) // 160), W, H, luz, luz, luz), "-q:v", "3", destino],
-                capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
+                "-i", c["ruta"], "-frames:v", "1", "-vf", filtro, "-q:v", "3", destino], capture_output=True, timeout=120,
+                creationflags=rutas.SIN_VENTANA)
         if os.path.isfile(destino):
             nuevos.append(_clip(dict(id="fondo-" + str(c["id"]), pista=1, desde=c["desde"], dura=c["dura"], ruta=destino, tipo="foto",
                                      entra=c["entra"], sale=c["sale"]), x["fps"]))

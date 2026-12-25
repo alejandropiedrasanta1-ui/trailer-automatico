@@ -60,19 +60,24 @@ poner la línea en la cola de render (ya armada y revisada) y otra vez al empeza
   (`textos[].clip` = su `id`), que da la pista y el orden; un título de varias líneas con letras distintas son varios textos
   con el mismo `clip`.
 - **`textos[].estilo`**: `escritura` (se escribe de izquierda a derecha) · `subtitulo` · `frase` · `grande` · `brillo` ·
-  `credito`. **`detalle`** (de su animación, en cuadros del clip): `escribe` [desde, hasta] · `aparece` [desde, hasta] ·
-  `crece` (cuánto se agranda de principio a fin) · `espacio` [al empezar, al acabar] entre letras (1 = el normal).
+  `credito` · `titulo` (quieto: solo lo que digan `entra`, `sale` y `detalle`). **`detalle`** (de su animación, en cuadros del
+  clip): `escribe` [desde, hasta] · `aparece` [desde, hasta] · `letras` (`izquierda` | `centro`: dentro de `aparece` las letras
+  salen una tras otra, desde la izquierda o del centro hacia afuera; sin ella, un fundido de todo a la vez) · `se_va` [desde,
+  hasta] (se van en ese mismo orden) · `crece` (cuánto se agranda de principio a fin) · `espacio` [al empezar, al acabar], el
+  CharacterSpacing de Text+ (1 = el normal): entre letra y letra añade (espacio - 1) x el alto de su renglón / 0,797.
 - **`claves_db`**: si están, mandan ellas (ya llevan `db` sumado). Entre dos claves, recta en dB.
 - **`limpia`** 0-100: cuánto se le quita el fondo a esa voz (lo que en Studio es Voice Isolation). **`pareja`**: DaVinci le
-  pone el nivelador de diálogo (el motor propio, +3 dB: lo que ese nivelador la subía de media en lo medido). **`canales`**: el mapeo de canales
+  pone el nivelador de diálogo (el motor propio no hace nada con esto: lo medido ya queda a ±1,6 dB). **`canales`**: el mapeo de canales
   del clip tal como lo da DaVinci (JSON en texto), cuando solo uno de los dos trae sonido.
 - **`franjas`** [arriba, abajo] de la LÍNEA entera, en parte del alto (0-1): negro encima de todo.
-- **`efectos[].tipo`** (quien no sepa hacerlo, lo salta): `relleno_lados` (la toma entera y los lados llenos con ella misma,
-  desenfocada) · `fondo_borroso` (`zoom`, `x`, `y`, `luz`: la toma achicada sobre ella misma) · `zoom_lento` (el
-  Dynamic Zoom de DaVinci: de 1,25 a 1, con el trozo visible creciendo parejo de 0,8 a 1, fundidos incluidos) · `luz` (`gana`, `contraste`, `satura`) · `bordes` (`gana` solo en las orillas: `ancho`, `alto`,
-  `suave`) · `grano` (`fuerza`) · `estela` (`obturador`: desenfoque de lo que se mueve) · en un título, `velo` (`color`,
-  `fuerza`, `forma`: el oscuro que va detrás de la letra) · en un color liso, `mascara` (el mismo velo, solo) y `barras`
-  (`alto`: las franjas de cine, que entran y salen).
+- **`efectos[].tipo`** (quien no sepa hacerlo, lo salta): `relleno_lados` (el Blanking Fill de DaVinci: la toma entera
+  sin un 5 % a cada lado, y los lados llenos con ella misma estirada y desenfocada, con su luz) · `fondo_borroso` (`zoom`, `x`,
+  `y`, `luz`: la toma achicada sobre ella misma) · `zoom_lento` (el Dynamic Zoom de DaVinci: de 1,25 a 1, con el trozo visible
+  creciendo parejo de 0,8 a 1, fundidos incluidos) · `luz` (`gana`, `contraste`, `satura`) · `bordes` (`gana` solo en las
+  orillas: `ancho`, `alto`, `suave`) · `grano` (`fuerza`) · `estela` (`obturador`: desenfoque de lo que se mueve) · en un
+  título, `velo` (`color`, `fuerza`, `forma`: el oscuro que va detrás de la letra) · en un color liso, `mascara` (el mismo velo,
+  solo) y `barras` (el «Cine Bars» del molde: dos franjas negras que empiezan cerradas y se abren como un telón mientras dura su
+  clip: su alto cuadro a cuadro, en `motor_propio.TELON`; `alto`, para quien las ponga quietas).
 
 ## El avance: `DATOS/editor_propio/ahora.json` y `ahora.jpg`, v1
 Los escribe el motor propio cada 0,7 s mientras hace un video (reemplazo de golpe: nunca se leen a medias). Quien los lee

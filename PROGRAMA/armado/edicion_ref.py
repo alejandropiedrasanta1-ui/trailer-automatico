@@ -1112,12 +1112,11 @@ def medir_fundidos(info, ruta, log=print):
 # ------------------------------------------------------------------------------------------------ poner
 def _fuente(nombre, tam):
     from PIL import ImageFont
-    # (5-dic) también las fuentes con licencia guardadas aparte (tras una actualización pública no están en recursos)
-    for carpeta in [os.path.join(rutas.RECURSOS, "fuentes")] + list(rutas.carpetas_fuentes()):
-        ruta = os.path.join(carpeta, nombre)
-        if os.path.isfile(ruta):
-            return ImageFont.truetype(ruta, max(6, int(tam)))
-    return ImageFont.truetype(os.path.join(rutas.RECURSOS, "fuentes", nombre), max(6, int(tam)))
+    return ImageFont.truetype(rutas.archivo_de_letra(nombre), max(6, int(tam)))      # (25-dic) LEMON MILK: la instalada o su pareja
+
+
+def _hay_letra(nombre):
+    return os.path.isfile(rutas.archivo_de_letra(nombre))
 
 
 def _medida(fuente, texto):
@@ -1167,7 +1166,7 @@ def _mejor_fuente(texto, estilo, bw, bh, forma=None):
         mejor = None
         todas = sorted({f for fs in FUENTES.values() for f in fs})
         for nombre in todas:
-            if not os.path.isfile(os.path.join(rutas.RECURSOS, "fuentes", nombre)):
+            if not _hay_letra(nombre):
                 continue
             tam = bh
             for _ in range(6):
@@ -1192,8 +1191,12 @@ def _mejor_fuente(texto, estilo, bw, bh, forma=None):
                 tam *= bw * 1.12 / w
             return nombre, tam
     mejor = None
-    for nombre in FUENTES.get(estilo) or FUENTES["normal"]:
-        if not os.path.isfile(os.path.join(rutas.RECURSOS, "fuentes", nombre)):
+    import letra_cabe as letra
+    opciones = FUENTES.get(estilo) or FUENTES["normal"]
+    if letra.en_mayusculas(texto):               # (25-dic) la manuscrita no va en mayúsculas: otra de su estilo
+        opciones = [f for f in opciones if not letra.es_manuscrita(f)] or opciones
+    for nombre in opciones:
+        if not _hay_letra(nombre):
             continue
         tam = bh
         for _ in range(8):                       # alto de la línea = alto de la caja
@@ -1220,7 +1223,7 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
     texto = texto or cap["texto"]
     # (5-dic) las líneas revisadas a mano traen su letra («fuente») y su aire entre letras («aire», en fracción del
     # tamaño): mandan sobre lo que se adivine por la forma
-    if cap.get("fuente") and os.path.isfile(os.path.join(rutas.RECURSOS, "fuentes", cap["fuente"])):
+    if cap.get("fuente") and _hay_letra(cap["fuente"]):
         fuente = cap["fuente"]
     original = str(cap.get("texto") or "")
     nuevo = bool(original) and texto != original
@@ -1230,6 +1233,9 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
             texto = texto.upper()
         elif letras and all(ch.islower() for ch in letras):
             texto = texto.lower()
+    import letra_cabe as letra
+    if fuente:
+        texto = letra.como_se_escribe(texto, fuente, nombre=bool(cap.get("nombre")))
     x1, y1, x2, y2 = cap["caja"]
     bw, bh = (x2 - x1) * ancho, (y2 - y1) * alto
     if fuente:
@@ -1283,13 +1289,17 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
             extra_n = min(tam * 0.5, sobra / float(len(original) - 1))
     if cap.get("aire") and not ti and len(texto) > 1:
         extra_n = float(cap["aire"]) * tam
-    limite = 0.92 * ancho                        # nunca más ancho que el cuadro
+    limite = max(letra.TOPE, min(0.92, x2 - x1)) * ancho         # (25-dic) el 84 % o, si la referencia iba más ancha, lo que ella
     total_n = w + extra_n * (len(texto) - 1)
     if nuevo and total_n > limite:
         k = float(limite / total_n)
         tam, extra_n = float(tam * k), float(extra_n * k)
         f = _fuente(nombre, tam)
         x0, y0, w, h = _medida(f, texto)
+        while w + extra_n * (len(texto) - 1) > limite and tam > 8:      # (cada letra se redondea a su píxel)
+            tam = float(int(tam) - 1)
+            f = _fuente(nombre, tam)
+            x0, y0, w, h = _medida(f, texto)
     if extra_n > 0:
         meta = w + extra_n * (len(texto) - 1)
     if nuevo:                                    # (5-dic) más larga que la original: que no se salga del cuadro
@@ -1611,7 +1621,7 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
                 for k, fu in enumerate(PARPADEO_FUENTES):
                     if ini_f + PARPADEO_F >= fin_f:
                         break
-                    if os.path.isfile(os.path.join(rutas.RECURSOS, "fuentes", fu)):
+                    if _hay_letra(fu):
                         poner_png(png_linea(cap, ancho, alto, texto, fu), ini_f, PARPADEO_F, None, pt)
                         ini_f += PARPADEO_F
             fades = {"FadeIn": int(round(float(cap.get("entra") or 0) * fps)) if not cap.get("parpadeo") else 0,

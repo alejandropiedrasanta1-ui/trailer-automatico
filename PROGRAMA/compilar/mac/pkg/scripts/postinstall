@@ -11,17 +11,13 @@ BIN="$APP/Contents/MacOS/TrailerAutomatico"
 LUT="/Library/Application Support/Blackmagic Design/DaVinci Resolve/LUT/MCP"
 COMP="/Users/Shared/TrailerAutomatico"
 
-# (lo que hacia el preinstall) las versiones viejas traian la musica, los SFX y la fuente con licencia DENTRO de la app; las
+# (lo que hacia el preinstall) las versiones viejas traian la musica y los SFX DENTRO de la app; las
 # actualizaciones publicas no los traen: se guardan aparte ANTES de reemplazar la app
 mkdir -p "$COMP/audio" "$COMP/fuentes" "$COMP/pedidos" && chmod 777 "$COMP" "$COMP/audio" "$COMP/fuentes" "$COMP/pedidos"
 if [ -d "$APP" ] && [ -z "$(ls -A "$COMP/audio" 2>/dev/null)" ]; then
     AUD="$(find "$APP/Contents" -type d -path '*recursos/audio' 2>/dev/null | head -1)"
     [ -n "$AUD" ] && cp -Rp "$AUD/." "$COMP/audio/" 2>/dev/null
 fi
-for NOM in FogtwoNo5.ttf LEMONMILK-Light.otf LEMONMILK-Bold.otf; do
-    FUE="$(find "$APP/Contents" -type f -name "$NOM" 2>/dev/null | head -1)"
-    [ -n "$FUE" ] && [ ! -f "$COMP/fuentes/$NOM" ] && cp -p "$FUE" "$COMP/fuentes/" 2>/dev/null
-done
 chmod -R a+rwX "$COMP" 2>/dev/null
 
 # la app nueva esta en el mismo disco que este paquete: se copia al lado («.nuevo») y se cambia de nombre (nunca queda a medias)
@@ -58,7 +54,7 @@ chmod -R go-w "$APP" 2>/dev/null
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null
 mkdir -p "$LUT" && chmod 777 "$LUT"                        # el programa escribe ahi la reduccion de ruido en cada armado
 
-# carpeta compartida: musica/SFX y fuente con licencia (fuera de la app: las actualizaciones no las traen) y pedidos al servicio
+# carpeta compartida: musica/SFX (fuera de la app: las actualizaciones no las traen) y pedidos al servicio
 mkdir -p "$COMP/pedidos" "$COMP/audio" "$COMP/fuentes" && chmod 777 "$COMP" "$COMP/pedidos" "$COMP/audio" "$COMP/fuentes"
 SIN_ABRIR=0; [ -f "$COMP/.sin_abrir" ] && SIN_ABRIR=1           # la instalacion la hace el servicio de actualizaciones
 

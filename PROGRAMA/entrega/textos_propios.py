@@ -2,7 +2,8 @@
 """
 textos_propios.py - (25-dic) Los textos del video SIN editor: títulos, frases, crédito y tarjeta final, dibujados por el programa
 con las letras que ya trae (recursos/fuentes) y animados cuadro a cuadro. Es el diseño propio de build_trailers.disenar_titulo
-(manuscrita que se escribe, subtítulo espaciado, halo y sombra suaves); los títulos de los packs comprados son solo de DaVinci.
+(la letra que aparece de izquierda a derecha, subtítulo espaciado, halo y sombra suaves); los títulos de los packs comprados son
+solo de DaVinci, y estos se les parecen.
 
     estilo_de(herramienta, que, comp, clip, cuadros)   de los ajustes de Fusion al estilo de la línea neutra (lo usa davinci_virtual)
     Texto(d, ancho, alto, fps).cuadro(k)                (x, y, color BGR ya multiplicado por su alfa, alfa) del cuadro k, o None
@@ -21,6 +22,13 @@ CUERPO = 0.637
 MARGEN = 0.05                      # aire a los lados: un texto que no cabe se achica
 # el cuerpo más chico de cada estilo, en anchos del cuadro (horizontal, vertical): en el celular una frase de 48 px no se leía
 MINIMO = {"frase": (0.034, 0.060), "grande": (0.050, 0.088), "brillo": (0.050, 0.088), "subtitulo": (0.018, 0.034)}
+# (25-dic) letras del molde que no se pueden repartir en un programa que se vende (recursos/licencias): si este equipo no las tiene, por cuál
+# van según su peso (la pareja que aprobó el coordinador), y en mayúsculas, que es como se ven
+SIN_PERMISO = {"lemonmilk": {"light": ("Outfit", "Light"), "": ("Outfit", "ExtraBold")}}
+PAREJA = 1.10                      # lo que hay que agrandar esa pareja para que mida lo mismo (MEDIDO: ancho y alto, a menos del 4 %)
+# lo que el CharacterSpacing de Text+ separa las letras: (espacio - 1) x Size x ancho, y el Size es el alto del renglón x 0,797. MEDIDO en
+# DaVinci con cuatro subtítulos (letra_cabe.cuerpos lleva la misma cuenta)
+RENGLON = 0.797
 _FUENTES = {"leidas": False, "equipo": False, "d": {}}
 _CANDADO = threading.Lock()
 
@@ -67,7 +75,15 @@ def archivo_fuente(familia, peso="Regular"):
                           [os.path.join(os.environ.get("LOCALAPPDATA") or casa, "Microsoft", "Windows", "Fonts"),
                            os.path.join(os.environ.get("WINDIR") or "C:\\Windows", "Fonts")])
             r = _buscar_fuente(f, p)
-        return r or _buscar_fuente("montserrat", "bold" if "bold" in p else "regular") or next(iter(_FUENTES["d"].values()))
+        if not r and f in SIN_PERMISO:
+            r = _buscar_fuente(*(_norma(q) for q in SIN_PERMISO[f].get(p, SIN_PERMISO[f][""])))
+        return r or _buscar_fuente("montserrat", p) or next(iter(_FUENTES["d"].values()))
+
+
+def _agranda(fuente, archivo):
+    """Cuánto más grande va el texto si su letra no está y sale con su pareja."""
+    f = _norma(fuente)
+    return PAREJA if f in SIN_PERMISO and f not in _norma(os.path.basename(archivo)) else 1.0
 
 
 def _claves(h, ide):
@@ -79,8 +95,14 @@ def estilo_de(h, que, comp, x, cuadros):
     """El estilo y la animación de una línea de texto, a partir de su herramienta de Fusion."""
     plantilla = (comp._plantilla or "").lower()
     if que.startswith("multi"):
-        z = h.GetInput("Text%s.CenterZ" % que[5:]) or 0.0
-        return {"estilo": "credito", "detalle": {"cerca": round(1.0 / (1.0 + 0.814 * float(z)), 4)}}
+        pre = "Text%s." % que[5:]
+        z = h.GetInput(pre + "CenterZ") or 0.0
+        # (sin Style, Fusion usa la negrita: el «CINEMA PRODUCTIONS» del molde no lo trae y en DaVinci sale en negrita)
+        d = {"estilo": "credito", "peso": str(h.GetInput(pre + "Style") or "Bold"),
+             "detalle": {"cerca": round(1.0 / (1.0 + 0.814 * float(z)), 4)}}
+        if _norma(h.GetInput(pre + "Font")) in SIN_PERMISO:
+            d["texto"] = str(h.GetInput(pre + "StyledText") or "").strip().upper()
+        return d
     if "title 04" in plantilla:                      # la macro agranda su letra 1,27 (medido en los dos formatos)
         return {"estilo": "frase", "detalle": {"agranda": 1.27}}
     if "luxe" in plantilla:
@@ -98,6 +120,10 @@ def estilo_de(h, que, comp, x, cuadros):
             det["aparece"] = [bl[0][0], bl[-1][0]]
         return {"estilo": "subtitulo", "detalle": det}
     tam, fin = _claves(h, "Size"), _claves(h, "End")
+    if fin:
+        import letra_cabe
+        if not letra_cabe.es_manuscrita(h.GetInput("Font")):
+            return _como_el_pack(len("".join(str(h.GetInput("StyledText") or "").split())), cuadros, x._tl._fps())
     if tam and tam[0][1]:
         det["crece"] = round(tam[-1][1] / tam[0][1], 4)
     if fin:
@@ -105,11 +131,23 @@ def estilo_de(h, que, comp, x, cuadros):
     return {"estilo": "escritura" if fin else "frase", "detalle": det}
 
 
+def _como_el_pack(letras, cuadros, fps):
+    """Un título de letra recta (de serifa): sus letras aparecen una tras otra, se quedan quietas y se van igual. MEDIDO cuadro a cuadro
+    en los del pack mWedding («La entrada» en 120 cuadros: del 5 al 23 y del 103 al 119; una frase de 35 letras, del 5 al 31)."""
+    s, mas = fps / 24.0, min(12, max(0, letras - 10) // 2)
+    entra, sale = [5 * s, (23 + mas) * s], [cuadros - (17 + mas // 2) * s, cuadros - s]
+    if sale[0] - entra[1] < 0.35 * cuadros:          # muy corto: lo que haya, sin comerse el rato en que se lee
+        entra, sale = [0.0, 0.22 * cuadros], [0.82 * cuadros, cuadros - 1.0]
+    return {"estilo": "escritura", "entra": 1, "sale": 1,
+            "detalle": {"letras": "izquierda", "aparece": [round(q, 1) for q in entra], "se_va": [round(q, 1) for q in sale]}}
+
+
 def largo(d):
     """Lo que mide de ancho un texto de la línea neutra, en píxeles de la línea (su renglón más largo)."""
     from PIL import ImageFont
-    fu = ImageFont.truetype(archivo_fuente(d.get("fuente"), d.get("peso")), 200)
-    return max(fu.getlength(l) for l in str(d.get("texto") or " ").split("\n")) / 200.0 * float(d.get("tam") or 0)
+    f = archivo_fuente(d.get("fuente"), d.get("peso"))
+    fu = ImageFont.truetype(f, 200)
+    return max(fu.getlength(l) for l in str(d.get("texto") or " ").split("\n")) / 200.0 * float(d.get("tam") or 0) * _agranda(d.get("fuente"), f)
 
 
 def _suave(u):
@@ -137,8 +175,8 @@ class Texto:
         if self.vacio:
             return
         crece = max(1.0, float(self.det.get("crece") or 1.0))
-        tam = float(d.get("tam") or 40.0) * crece
         f = archivo_fuente(d.get("fuente"), d.get("peso"))
+        tam = float(d.get("tam") or 40.0) * crece * _agranda(d.get("fuente"), f)
         esp = self.det.get("espacio") or [1.0, 1.0]
         self.esp = [float(esp[0]), float(esp[-1])]
         fu = ImageFont.truetype(f, 200)
@@ -153,15 +191,19 @@ class Texto:
         self._sprites = {}
 
     @staticmethod
+    def _paso(fu, esp):
+        """Los píxeles de más entre letra y letra con la separación `esp` (1 = la de la letra)."""
+        return (esp - 1.0) * sum(fu.getmetrics()) / RENGLON
+
+    @staticmethod
     def _largo(fu, texto, esp):
-        """El ancho de una línea con la separación `esp` (1 = la de la letra; 1,3 = 30 % del cuerpo de más, repartido)."""
-        return fu.getlength(texto) + (esp - 1.0) * fu.size * 0.62 * max(0, len(texto) - 1)
+        """El ancho de una línea con la separación `esp`."""
+        return fu.getlength(texto) + Texto._paso(fu, esp) * max(0, len(texto) - 1)
 
     def _sprite(self, esp):
         """(alfa del texto, alfa de la sombra) con esa separación entre letras; se guarda la de cada medio píxel."""
         np = self.np
-        paso = 0.62 * self.fu.size * (esp - 1.0)
-        clave = round(paso * 4) / 4.0
+        clave = round(self._paso(self.fu, esp) * 4) / 4.0
         s = self._sprites.get(clave)
         if s is not None:
             return s
@@ -203,14 +245,14 @@ class Texto:
         if self.sale:
             fuerza *= _suave((self.dura - k) / (self.sale + 1.0))
         u = k / float(max(1, self.dura - 1))
-        ap = self.det.get("aparece")
+        ap = self.det.get("aparece") if not self.det.get("letras") else None       # (letra a letra: lo hace _borde)
         if ap:
             fuerza *= _suave((k - ap[0]) / float(max(1, ap[1] - ap[0])))
         if fuerza <= 0.004:
             return None
         esp = self.esp[0] + (self.esp[1] - self.esp[0]) * u
         if self.estilo in ("grande", "brillo"):
-            esp = 1.0 + 0.10 * _suave(u * 1.4)
+            esp = 1.0 + 0.05 * _suave(u * 1.4)
         a, s = self._sprite(esp)
         h, w = a.shape
         crece = float(self.det.get("crece") or 1.0)
@@ -225,7 +267,7 @@ class Texto:
         M = np.float32([[z, 0, x0 - ix], [0, z, y0 - iy]])
         a = cv2.warpAffine(a, M, (W2, H2), flags=cv2.INTER_LINEAR)
         s = cv2.warpAffine(s, M, (W2, H2), flags=cv2.INTER_LINEAR)
-        borde = self._borde(k, W2)
+        borde = self._borde(k, W2, (int(self.fu.size * 0.55) + 6) * z)
         if borde is not None:
             a, s = a * borde, s * borde
         a, s = a * fuerza, s * fuerza
@@ -238,19 +280,30 @@ class Texto:
             color = np.minimum(255.0, color * (0.86 + 0.40 * br))
         return ix, iy, color, alfa
 
-    def _borde(self, k, w):
-        """Lo que ya se escribió: de izquierda a derecha con el borde suave (None = todo)."""
+    def _borde(self, k, w, margen=0.0):
+        """Lo que se ve del texto, a lo ancho (None = todo): lo que ya se escribió («escribe»), la frase que entra, o las letras que
+        aparecen una tras otra («letras»: de la izquierda, o del centro hacia afuera) y, con «se_va», se van en el mismo orden."""
         np = self.np
-        esc = self.det.get("escribe")
+
+        def hecho(u, blando, sitio):
+            v = np.clip((min(1.0, max(0.0, u)) * (1.0 + blando) - sitio) / blando, 0.0, 1.0)
+            return v * v * (3 - 2 * v)
+        xs = np.linspace(0.0, 1.0, w, dtype=np.float32)
+        letras, esc = self.det.get("letras"), self.det.get("escribe")
+        if letras:
+            sitio = np.clip((np.arange(w, dtype=np.float32) - margen) / max(1.0, w - 2.0 * margen), 0.0, 1.0)
+            if letras == "centro":
+                sitio = np.abs(2.0 * sitio - 1.0)
+            ap, va = self.det.get("aparece") or [0, 0], self.det.get("se_va")
+            ve = hecho((k - ap[0]) / float(max(1, ap[1] - ap[0])), 0.6, sitio) if k < ap[1] else None
+            if va and k > va[0]:
+                ido = 1.0 - hecho((k - va[0]) / float(max(1, va[1] - va[0])), 0.6, sitio)
+                ve = ido if ve is None else ve * ido
+            return None if ve is None else ve[None, :]
         if esc:
             u, blando = (k - esc[0]) / float(max(1, esc[1] - esc[0])), 0.10
         elif self.estilo == "frase" and self.entra:
             u, blando = (k + 1.0) / (self.entra * 1.8), 0.45
         else:
             return None
-        if u >= 1.0:
-            return None
-        u = max(0.0, u)
-        xs = np.linspace(0.0, 1.0, w, dtype=np.float32)
-        v = np.clip((u * (1.0 + blando) - xs) / blando, 0.0, 1.0)
-        return (v * v * (3 - 2 * v))[None, :]
+        return hecho(u, blando, xs)[None, :] if u < 1.0 else None

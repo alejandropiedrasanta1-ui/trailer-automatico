@@ -54,21 +54,15 @@ fi
 # (25-dic) OpenCV 5.0: la 5.1 esta hecha para macOS 15 y dejaba fuera a quien tiene el 14 (minimo_macos.py, abajo, lo vigila)
 # y las versiones EXACTAS (requisitos_mac.txt): sin ellas cada compilacion llevaba lo que hubiera salido ese dia
 "$VPY" -m pip install --progress-bar off -q -r "$AQUI/requisitos_mac.txt"
-# (5-dic) MediaPipe (ojos cerrados, sonrisa y mirada de las fotos: gestos.py), como en Windows. Sin sus dependencias:
-# pide opencv-contrib (choca con el headless) y matplotlib (no va); le bastan absl, flatbuffers y sounddevice
-"$VPY" -m pip install --progress-bar off -q --no-deps mediapipe==1.5.0
-"$VPY" -c 'import sys, types
-for n in ("matplotlib", "matplotlib.pyplot"): sys.modules.setdefault(n, types.ModuleType(n))
-import mediapipe; from mediapipe.tasks.python import vision, BaseOptions; print("    mediapipe", mediapipe.__version__)'     || falla "No se instalo MediaPipe (ojos y sonrisa de las fotos) en el entorno de compilacion"
 "$VPY" -c 'import onnxruntime, cv2, certifi; from compression import zstd; print("    onnxruntime", onnxruntime.__version__, "· OpenCV", cv2.__version__)' \
     || falla "No se instalaron onnxruntime / OpenCV / certifi en el entorno de compilacion"
 
-# la musica, los SFX y las fuentes con licencia vienen CIFRADOS en el repositorio publico (recursos_protegidos/): se descifran
+# la musica y los SFX vienen CIFRADOS en el repositorio publico (recursos_protegidos/): se descifran
 # con la clave TRAILER_CLAVE (secreto de GitHub, o PROGRAMA/datos/clave_recursos.txt en tu PC)
-#   TRAILER_SIN_MUSICA=1: version PUBLICA para las actualizaciones (sin musica, SFX ni fuente con licencia; usa la ya instalada)
+#   TRAILER_SIN_MUSICA=1: version PUBLICA para las actualizaciones (sin musica ni SFX; usa los ya instalados)
 if [ "${TRAILER_SIN_MUSICA:-0}" = 1 ]; then
-    paso "Version publica (actualizaciones): sin musica, SFX ni fuente con licencia"
-    rm -rf "$PROG/recursos/audio"; rm -f "$PROG/recursos/fuentes/FogtwoNo5.ttf" "$PROG/recursos/fuentes/LEMONMILK-Light.otf" "$PROG/recursos/fuentes/LEMONMILK-Bold.otf"
+    paso "Version publica (actualizaciones): sin musica ni SFX"
+    rm -rf "$PROG/recursos/audio"
     export TRAILER_SIN_MUSICA
 elif [ ! -d "$PROG/recursos/audio" ] || [ -z "$(ls -A "$PROG/recursos/audio" 2>/dev/null)" ]; then
     paso "Musica y SFX (cifrados)"
@@ -109,6 +103,9 @@ rm -rf "$DIST"
 (cd "$AQUI" && TRAILER_PROGRAMA="$PROG" TRAILER_FFMPEG="$FF_OK" TRAILER_ICNS="$OBRA/TrailerAutomatico.icns" \
     TRAILER_VERSION="$VERSION" "$VPY" -m PyInstaller --noconfirm --log-level WARN --distpath "$DIST" --workpath "$OBRA/work" trailer_mac.spec)
 [ -d "$APP" ] || falla "PyInstaller no dejo TrailerAutomatico.app"
+# (25-dic) la receta deja fuera lo que Qt trae y no se usa: que a ningun binario de los que quedan le falte una libreria
+paso "Que a la app no le falte ninguna libreria"
+"$VPY" "$AQUI/piezas_mac.py" "$APP" | sed 's/^/    /' || falla "A la app le faltan librerias (lista arriba): ¿licencias.sobra quito una de mas?"
 # (25-dic) el macOS mas viejo en el que abre, el de verdad (el que piden sus librerias; Qt se cierra solo en uno anterior), a su Info.plist:
 # asi lo explica macOS. Antes de firmar. MACOS_TOPE: si una libreria nueva pide mas, no se compila sin decidirlo
 paso "Desde que macOS sirve"
@@ -133,7 +130,10 @@ unset QT_QPA_PLATFORM
 # (25-dic) como en Windows (construir.ps1): cada .py, QML, sombreador, recurso y DCTL de la carpeta, dentro de la app e igual.
 # De momento solo avisa: es la primera vez que se mira en la Mac
 paso "Que la app lleve todo lo de la carpeta"
-"$VPY" "$PROG/herramientas/revisar_compilado.py" despues "$APP" || echo "    AVISO: la app no lleva todo lo de la carpeta (la lista, arriba)"
+# (25-dic) sale con 3 si algo no puede ir en un programa que se vende (un módulo de Qt solo GPL...): eso sí para
+"$VPY" "$PROG/herramientas/revisar_compilado.py" despues "$APP" || {
+    [ $? -ne 3 ] || falla "Hay piezas que no pueden ir en un programa que se vende (lista arriba)"
+    echo "    AVISO: la app no lleva todo lo de la carpeta (la lista, arriba)"; }
 fi
 
 [ -d "$APP" ] || falla "No hay app compilada: corre el script sin --solo-instalador"

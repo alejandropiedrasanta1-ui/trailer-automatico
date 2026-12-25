@@ -6,7 +6,7 @@ persona_delante.py - El TITULO DETRAS DE LA PERSONA (lo que se hace a mano con l
   1. Del tramo del titulo con el nombre se saca un video SIN textos ni overlays (se apagan esas pistas un momento y se
      renderiza solo ese tramo con los ajustes de entrega de siempre): es exactamente lo que se ve debajo del texto, ya
      con su color, su zoom y su estabilizado.
-  2. recorte.py (modelo RVM, en el procesador) deja de ese video solo a la gente, con transparencia.
+  2. recorte.py (BiRefNet_lite, en la tarjeta o en el procesador) deja de ese video solo a la gente, con transparencia.
   3. Ese recorte va en una pista nueva, «PERSONA», ENCIMA del titulo: la persona tapa el texto y el texto queda detras.
 Como el recorte sale de la misma imagen que tiene debajo, no hay diferencia de color ni de encuadre.
 

@@ -281,6 +281,7 @@ def _clave_foto(it):
 # la foto sale entera y ahí vale la de siempre
 FOTO_ZOOM = 1.25
 FOTO_VISTA = "16:9|"
+FOTO_VISTA_CABE = "16:9c|"                       # (25-dic, mejora 2959) y con el encuadre y el movimiento de foto_cabe
 FOTO_CARA_ZOOM = 1.12                            # la cara que manda, medida por el análisis: a medio camino del zoom...
 FOTO_CARA_FUERA = 0.25                           # ...con esta parte o más (con su frente) fuera del cuadro, sale cortada
 
@@ -290,6 +291,13 @@ def _ventana_foto(it, zoom=FOTO_ZOOM):
     corrida lo que la corre el armado para no cortar cabezas (derivados_fotos.ventana_169). None, una foto de pie: entra entera."""
     if not it.get("horizontal", True) or not _activa(2920):
         return None
+    if _activa(2959):
+        try:
+            import foto_cabe
+            p = foto_cabe.plan(it)
+            return None if p["entera"] else p["cerrada"]
+        except Exception:
+            return None
     try:
         import derivados_fotos
         w, h = derivados_fotos._forma(it)
@@ -329,7 +337,18 @@ def _foto_como_se_ve(it, lado):
 
 def _clave_vista(it):
     """La clave de la foto en la memoria del juez tal como sale en un video horizontal (2920); la de siempre si entra entera."""
-    return (FOTO_VISTA if _ventana_foto(it) is not None else "") + _clave_foto(it)
+    return ((FOTO_VISTA_CABE if _activa(2959) else FOTO_VISTA) if _ventana_foto(it) is not None else "") + _clave_foto(it)
+
+
+def _lo_visto(it):
+    """Lo que el juez dijo de esa foto tal como sale en un video horizontal, o None. (2959) La que ya pasaba con el recorte de antes,
+    que enseñaba menos, no se vuelve a mirar; la que no pasaba, sí: casi siempre era por lo que le cortaba."""
+    vistas = _fotos_vistas()
+    v = vistas.get(_clave_vista(it))
+    if v is None and _activa(2959):
+        v = vistas.get(FOTO_VISTA + _clave_foto(it))
+        v = v if v and v[0] > FOTO_FLOJA and v[1] not in FOTO_FUERA else None
+    return v
 
 
 def _cara_fuera(it):
@@ -363,7 +382,7 @@ def foto_mala(it, en_video=False):
     if en_video and _activa(2920):
         if _cara_fuera(it):
             return "cortada o de espaldas"
-        v = vistas.get(_clave_vista(it)) or v
+        v = _lo_visto(it) or v
     if not v:
         return None
     import vision_ia
@@ -1729,8 +1748,11 @@ class _Fresco:
             import rutas
             import vision_ia
             faltan = {}
+            if _activa(2959):
+                import foto_cabe
+                foto_cabe.medir(fotos, self.log)
             for it in fotos:                         # (2920) como se va a ver, no entera
-                if it.get("ruta") and _clave_vista(it) not in _fotos_vistas() and not _cara_fuera(it):
+                if it.get("ruta") and _lo_visto(it) is None and not _cara_fuera(it):
                     faltan.setdefault(_clave_vista(it), it)
             faltan = list(faltan.items())[:FOTOS_MAX]
             if not faltan or not self._abrir() or not self.grande:
@@ -3756,7 +3778,7 @@ def _nota_foto(it):
     sus marcas (_marcas_foto) no pasa de floja: la novia sin ojos (F356) y el plato en su cara (F391) llevaban un 8. MEDIDO en las
     130: con ellas ninguna de las 20 malas queda sin señalar (17 fuera, 3 flojas), y de las 66 buenas, 6 flojas, que solo se cambian
     si hay otra mejor de su rato."""
-    v = _fotos_vistas().get(_clave_vista(it)) or _fotos_vistas().get(_clave_foto(it))
+    v = _lo_visto(it) or _fotos_vistas().get(_clave_foto(it))
     if not v:
         return None
     m = v[3:]

@@ -1,1 +1,42 @@
-TransNetV2 (Soucek y Lokoc), ONNX de https://huggingface.co/elya5/transnetv2. Licencia MIT. Original: https://github.com/soCzech/TransNetV2
+CORTES DE PLANO (analisis/cortes_ia.py): TransNet V2
+====================================================
+
+Qué es:      TransNet V2, de Tomáš Souček y Jakub Lokoč: encuentra los cortes y fundidos de un video.
+Código:      https://github.com/soCzech/TransNetV2  (revisión 85cef72af9a916bdfd7cc94a670c9cdfbf12d1ed)
+Pesos:       https://huggingface.co/elya5/transnetv2  (revisión e1cfcb717af91e41ffb84b5fd851505682c576ee), en ONNX, a partir de
+             https://huggingface.co/Sn4kehead/TransNetV2, que son los pesos del repositorio original.
+Licencia:    MIT, el código y los pesos: los pesos originales están en ese repositorio, bajo su LICENSE, y la ficha de elya5 dice
+             «license: mit». Leído en su sitio el 25-dic-2026.
+Datos:       ClipShots (y, opcional, IACC.3 de TRECVID), según su LEEME. El autor no limita el uso de los pesos.
+Cambios:     ninguno: es el archivo tal cual.
+Archivos:    nombre, bytes y sha256 (herramientas/licencias.py avisa si uno cambia)
+             transnetv2.onnx  31250929  c4d54a682bace32f25136ef83ca2c9d403e8f8193775efeb995172a0d95a8e0c
+
+Este texto tiene que viajar con el programa: no borrar este archivo.
+
+
+----------------------------------------------------------------------------------------------------------------------
+LICENSE de github.com/soCzech/TransNetV2
+----------------------------------------------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2020 Tomáš Souček
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

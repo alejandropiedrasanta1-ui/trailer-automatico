@@ -19,7 +19,9 @@ compila desde un worktree limpio en HEAD o el Mac en GitHub (solo lo subido) sal
         tras PyInstaller: cada .py, QML, recurso, DCTL y archivo de config que la receta (trailer.spec) lleva tiene que
         estar en el compilado (F = falta) y ser IGUAL al de la carpeta (D = distinto), y cada módulo tiene que ir también
         compilado dentro (TrailerAutomatico.pkg); si no, PARA y dice cuáles. Vale igual con la carpeta del INSTALADO.
-Sale con 0 si todo bien, 1 si algo se perdería.
+        (25-dic) Y nada que no se pueda vender dentro (licencias.py): un módulo de Qt que es solo GPL, una librería sin
+        licencia, un ffmpeg no repartible... Eso sale con 3 y para también la compilación de Mac.
+Sale con 0 si todo bien, 1 si algo se perdería, 3 si algo no puede ir en un programa que se vende.
 """
 import hashlib
 import json
@@ -31,7 +33,7 @@ import sys
 PROG = os.path.abspath(os.environ.get("TRAILER_REVISAR_PROGRAMA") or     # la carpeta PROGRAMA que se compila
                        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GRUPOS = ("nucleo", "analisis", "armado", "entrega", "interfaz")             # los de trailer.spec
-FUERA_PY = ("ia_local.py", "motor_local.py", "licencia.py", "prueba_gratis.py")                  # trailer.spec: no van como .py suelto
+FUERA_PY = ("licencia.py", "prueba_gratis.py")                               # trailer.spec: no van como .py suelto
 CONFIG = ("perfiles_evento.json", "version.txt", "LEEME.txt", "ia.json")
 # lo que el programa lleva: código, QML, recursos, DCTL y config (no herramientas, docs, datos, compilar)
 LLEVA = tuple("PROGRAMA/%s/" % g for g in GRUPOS + ("recursos", "dctl")) + tuple("PROGRAMA/config/" + x for x in CONFIG)
@@ -41,9 +43,7 @@ RECETA = ("PROGRAMA/compilar/", "PROGRAMA/recursos_protegidos/", ".github/") + t
 
 
 def _fuera(rel):
-    """Lo que trailer.spec deja fuera a propósito (rel con «/», desde PROGRAMA). ia_local.py y motor_local.py SÍ cuentan
-    (23-dic): sueltos no van (FUERA_PY), pero el primero va compilado dentro del programa y el segundo lo deja
-    construir.ps1 en DATOS/ia_local: sin commit, un worktree ponía ahí el viejo sin avisar."""
+    """Lo que trailer.spec deja fuera a propósito (rel con «/», desde PROGRAMA)."""
     r = "/" + rel.lower()
     return ("/.cf/" in r or r.endswith("/desktop.ini") or "/__pycache__/" in r or r.endswith(".pyc")
             or "/musica/xv/" in r or "/musica/_descartadas/" in r)
@@ -111,8 +111,7 @@ def _cifrado_viejo(principal, raiz):
             huellas = json.load(f)
     except (OSError, ValueError):
         huellas = {}
-    listas = {p: lista() for p, lista in protegidos.PAQUETES.items()}
-    return [p for p, archivos in listas.items() if archivos and huellas.get(p) != protegidos._huella(archivos)]
+    return [p for p, lista in protegidos.PAQUETES.items() if lista() and huellas.get(p) not in protegidos.huellas_de(p)]
 
 
 def _sin_commit(raiz):
@@ -260,7 +259,20 @@ def _sin_compilar(app):
         print("revisar_compilado: AVISO: no se pudieron mirar los módulos compilados (%s: %s)." % (type(ex).__name__, ex))
         return None
     mios = {f[:-3] for g in GRUPOS for f in os.listdir(os.path.join(PROG, g)) if f.endswith(".py")}
-    return sorted(mios - dentro - {"motor_local", "trailer_xv"})     # el de DATOS/ia_local y el que arranca (es el guion)
+    return sorted(mios - dentro - {"trailer_xv"})                    # el que arranca (es el guion)
+
+
+def _licencias(app):
+    """(25-dic) ¿Hay en lo compilado algo que no puede ir en un programa que se vende? Los instaladores llevaron meses módulos
+    de Qt que son solo GPL: PyInstaller los mete aunque nadie los use. Sin saltárselo con TRAILER_COMPILAR_IGUAL."""
+    import licencias
+    mal = licencias.compilado(app)
+    graves = [("NO", x) for g, x in mal if g]
+    if graves:
+        _nombrar("PARA: %d cosa(s) del compilado no pueden ir en un programa que se vende:" % len(graves), graves, 30)
+    for x in (x for g, x in mal if not g):
+        print("  aviso de licencias: " + x)
+    return bool(graves)
 
 
 def despues(app):
@@ -279,6 +291,9 @@ def despues(app):
     if faltan or distintos:
         _nombrar("PARA: el programa compilado no lleva %d archivo(s) y tiene %d distinto(s) de la carpeta:"
                  % (len(faltan), len(distintos)), faltan + distintos)
+    if _licencias(app):
+        return 3
+    if faltan or distintos:
         return 1
     print("revisar_compilado: el compilado lleva los %d archivos del programa, iguales%s." % (
         len(esperados()), "" if sin is None else ", y todos sus módulos van compilados dentro"))

@@ -418,6 +418,27 @@ def _del_plan(timeline, malos, log):
         return []
 
 
+TRANSPARENTES = ("texto_transparente.png", "texto_vertical.png")      # las del programa (build_trailers.png_texto): sobre ellas va cada texto
+
+
+def avisar_vacios(timeline, log=print):
+    """(25-dic, VISTO en la boda 62: el velo de los títulos iba puesto en todos los videos, VACÍO, y nadie lo decía) Un texto o un velo del
+    programa es una imagen transparente SUYA con su composición de Fusion dentro; sin ella no se ve nada. Los que estén así, al registro: solo
+    se dice, la línea no se toca. Devuelve sus nombres."""
+    vacios = []
+    for t in range(1, int(timeline.GetTrackCount("video") or 0) + 1):
+        for it in timeline.GetItemListInTrack("video", t) or []:
+            medio = it.GetMediaPoolItem()
+            if medio is None or it.GetClipEnabled() is False or it.GetFusionCompCount() != 0:       # (None: DaVinci no lo sabe)
+                continue
+            if os.path.basename(str(medio.GetClipProperty("File Path") or "")).lower() in TRANSPARENTES:
+                vacios.append((it.GetName() or "").strip())
+    if vacios:
+        log("Aviso: «%s»: %d texto%s sin su composición de Fusion, así que no se ve%s: %s." % (
+            timeline.GetName(), len(vacios), "" if len(vacios) == 1 else "s", "" if len(vacios) == 1 else "n", ", ".join(sorted(set(vacios)))))
+    return vacios
+
+
 def revisar_linea(resolve, project, timeline, log=print):
     """Mira una línea. Devuelve [(cuadro, motivo, nombre)] de lo que sigue mal."""
     malos = []
@@ -436,6 +457,10 @@ def revisar_linea(resolve, project, timeline, log=print):
         project.SetCurrentTimeline(timeline)
     except Exception:
         pass
+    try:
+        avisar_vacios(timeline, log)
+    except Exception as ex:
+        log("Aviso: no se pudieron revisar los textos de «%s» (%s)" % (timeline.GetName(), ex))
     try:                                         # (2-dic) ningún cuadro negro: los huecos, tapados
         _t, quedan = tapar_huecos(timeline, log)
         st_q = timeline.GetStartFrame()

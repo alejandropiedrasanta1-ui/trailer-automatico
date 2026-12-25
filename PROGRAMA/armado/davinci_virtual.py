@@ -32,6 +32,7 @@ import math
 import os
 import pickle
 import re
+import struct
 import subprocess
 import sys
 import threading
@@ -99,7 +100,7 @@ _CANDADO = threading.RLock()
 
 
 def _ruta_sonda():
-    return os.path.join(rutas.ANALISIS, "sonda_propia.json")
+    return os.path.join(rutas.ANALISIS, "sonda_propia_2.json")     # (2: los videos de velocidad variable, como DaVinci)
 
 
 def _leer_sonda():
@@ -140,31 +141,82 @@ def _num(x, d=0.0):
 FPS_ESTANDAR = (23.976, 24.0, 25.0, 29.97, 30.0, 47.952, 48.0, 50.0, 59.94, 60.0, 100.0, 119.88, 120.0, 240.0)
 
 
-def _fps_limpio(r, media, ruta):
-    """El fps con que DaVinci cuenta los cuadros del clip. Cadencia pareja: el del archivo. Cadencia variable (un celular): lo
-    que dura la mayoría de sus cuadros (30 aunque la media sea 29,72); si la media queda más de un 2 % abajo, su variante de
-    televisión (29,97). COMPROBADO contra 66 tomas de la boda 62 en los .drp de DaVinci: las 66."""
-    r, media = r or media or 24.0, media or r or 24.0
-    if abs(r - media) / media < 1e-4:
-        cerca = min(FPS_ESTANDAR, key=lambda s: abs(s - r))
-        return cerca if abs(cerca - r) / cerca < 0.0006 else round(r, 3)
-    modo = 0.0
+def _cadencias(ruta):
+    """{cuadros por segundo: cuántos cuadros van a eso} del video ENTERO, leído de la tabla de tiempos del .mov o .mp4 («stts»: no hay que
+    recorrer el archivo); de otro formato, de sus primeros 12 s. {} si no se puede."""
+    def cajas(f, a, b):
+        while a + 8 <= b:
+            f.seek(a)
+            n, que = struct.unpack(">I4s", f.read(8))
+            cab = 8
+            if n == 1:
+                n, cab = struct.unpack(">Q", f.read(8))[0], 16
+            n = n or b - a
+            if n < cab:
+                return
+            yield que, a + cab, min(b, a + n)
+            a += n
+
+    def una(f, a, b, *camino):
+        for que, x, y in cajas(f, a, b):
+            if que == camino[0]:
+                return (x, y) if len(camino) == 1 else una(f, x, y, *camino[1:])
+        return None
+    cuenta = {}
+    try:
+        with open(ruta, "rb") as f:
+            moov = una(f, 0, os.path.getsize(ruta), b"moov")
+            for que, a, b in cajas(f, *moov) if moov else ():
+                h = una(f, a, b, b"mdia", b"hdlr") if que == b"trak" else None
+                if h is None:
+                    continue
+                f.seek(h[0] + 8)
+                if f.read(4) != b"vide":
+                    continue
+                f.seek(una(f, a, b, b"mdia", b"mdhd")[0])
+                m = f.read(24)
+                base = struct.unpack(">I", m[20:24] if m[0] else m[12:16])[0]
+                x, _y = una(f, a, b, b"mdia", b"minf", b"stbl", b"stts")
+                f.seek(x + 4)
+                n = struct.unpack(">I", f.read(4))[0]
+                for k, d in struct.iter_unpack(">II", f.read(8 * min(n, 4000000))):
+                    if d:
+                        v = round(base / float(d), 3)
+                        cuenta[v] = cuenta.get(v, 0) + k
+                return cuenta
+    except Exception:
+        cuenta = {}
     try:
         j = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=time_base:packet=duration",
                                        "-read_intervals", "%+12", "-of", "json", ruta], capture_output=True, timeout=240,
                                       creationflags=rutas.SIN_VENTANA).stdout.decode("utf-8", "replace") or "{}")
-        cuenta = {}
         for p in j.get("packets") or []:
-            cuenta[p.get("duration")] = cuenta.get(p.get("duration"), 0) + 1
-        d = max((k for k in cuenta if _num(k) > 0), key=lambda k: cuenta[k])
-        modo = 1.0 / (_num(d) * _num(j["streams"][0]["time_base"]))
+            if _num(p.get("duration")) > 0:
+                v = round(1.0 / (_num(p["duration"]) * _num(j["streams"][0]["time_base"])), 3)
+                cuenta[v] = cuenta.get(v, 0) + 1
     except Exception:
         pass
-    v = modo or media
+    return cuenta
+
+
+def _fps_limpio(r, media, ruta):
+    """El fps con que DaVinci cuenta los cuadros del clip. Cadencia pareja: el del archivo. Cadencia variable (un celular): a lo que va la
+    mayoría de sus cuadros (30 aunque la media sea 29,72); si la media queda más de un 2 % abajo, su variante de televisión (29,97); y si
+    casi un tercio o más va a otra cadencia, la mitad entre las dos (24 y 30: 27). COMPROBADO en DaVinci 21.2.2 con la boda 62: 66 tomas en
+    sus .drp y, del video entero, las 6 que salían mal (25-dic: se miraban solo los primeros 12 s)."""
+    r, media = r or media or 24.0, media or r or 24.0
+    if abs(r - media) / media < 1e-4:
+        cerca = min(FPS_ESTANDAR, key=lambda s: abs(s - r))
+        return cerca if abs(cerca - r) / cerca < 0.0006 else round(r, 3)
+    cuenta = _cadencias(ruta)
+    v = max(cuenta, key=cuenta.get) if cuenta else media
     cerca = min(FPS_ESTANDAR, key=lambda s: abs(s - v))
     if abs(cerca - v) / cerca > 0.02:
         return round(media, 3)
     if (cerca - media) / cerca > 0.02:
+        otras = {k: n for k, n in cuenta.items() if abs(k - v) / v > 0.02}
+        if sum(otras.values()) > 0.30 * sum(cuenta.values()):
+            return round((cerca + max(otras, key=otras.get)) / 2.0, 3)
         return {24.0: 23.976, 30.0: 29.97, 48.0: 47.952, 60.0: 59.94, 120.0: 119.88}.get(cerca, cerca)
     return cerca
 
@@ -226,6 +278,8 @@ def sondear(ruta):
             fps = _fps_limpio(_num(v.get("r_frame_rate")), media, ruta)
             dur = _num(v.get("duration")) or dur_f
             n = int(_num(v.get("nb_frames"))) or int(round(dur * fps))
+            if dur and abs(n / dur - fps) / fps > 0.002:     # cadencia variable: DaVinci la pone pareja, y cuenta los cuadros que salen
+                n = int(round(dur * fps))
             d = {"tipo": "video", "ancho": w, "alto": h, "fps": fps, "media": round(media or fps, 5), "cuadros": max(1, n), "dur": dur,
                  "audio": bool(auds),
                  "canales": int(_num((auds[0] if auds else {}).get("channels"), 2)), "giro": giro, "tc": tc,
@@ -569,6 +623,7 @@ class TimelineItem(_Base):
         self._tipo = tipo or medio                                   # video | audio | generator | transition
         self._largo = largo                                          # generadores y títulos: hasta dónde dan de sí
         self._props, self._fundidos = {}, {"FadeIn": 0, "FadeOut": 0}
+        self._claves = None                          # (mejora 2959) el encuadre con claves que le pone foto_cabe
         self._comps, self._efectos, self._marcas = [], [], {}
         self._habil, self._color, self._grupo, self._enlazados = True, "", None, []
         self._grafo = None
@@ -724,6 +779,10 @@ class TimelineItem(_Base):
 
     def SetProperties(self, d):
         return all([self.SetProperty(k, v) for k, v in (d or {}).items()])
+
+    def PonerClaves(self, d):
+        """(mejora 2959; no existe en DaVinci) El encuadre de una foto con su movimiento, ya en la forma de la línea neutra."""
+        self._claves = d
 
     def GetFades(self):
         return dict(self._fundidos)
@@ -1031,7 +1090,15 @@ class Timeline(_Base):
     def SetSetting(self, clave, valor):
         if clave == "timelineFrameRate" and any(p.items for ps in self._pistas.values() for p in ps):
             return False                             # con clips puestos DaVinci no deja cambiar los cuadros por segundo
+        eje = {"timelineResolutionWidth": 0, "timelineResolutionHeight": 1}.get(clave)
+        antes = self._tam()[eje] if eje is not None else 0
         self._ajustes[clave] = valor
+        if antes and self._tam()[eje] != antes:      # MEDIDO: el Tilt -92 de un título del molde pasa a -163,6 en 1080x1920
+            k, que = self._tam()[eje] / float(antes), ("Pan", "Tilt")[eje]
+            for p in self._pistas["video"]:
+                for x in p.items:
+                    if _num(x.GetProperty(que)):
+                        x.SetProperty(que, _num(x.GetProperty(que)) * k)
         return True
 
     def GetStartFrame(self):
@@ -1903,7 +1970,8 @@ def _leer_molde(drp):
                 for c in re.findall(r"<Sm2Ti\w*Clip DbId.*?</Sm2Ti\w*Clip>", p, re.S):
                     d = {"nombre": _campo(c, "Name"), "ini": _entero(_campo(c, "Start")), "dura": _entero(_campo(c, "Duration")),
                          "desde": _entero(_campo(c, "In")), "ruta": pistas_molde._en_disco(_campo(c, "MediaFilePath"), hay),
-                         "que": _campo(c, "PrettyType"), "comps": _comps_xml(c), "ajustes": _ajustes_xml(c)}
+                         "que": _campo(c, "PrettyType"), "comps": _comps_xml(c), "ajustes": _ajustes_xml(c),
+                         "apagado": bool(_entero(_campo(c, "Flags")) & 2)}         # (COMPROBADO en DaVinci: el segundo «MIS XV»)
                     clips.append(d)
                 if tipo in ("0", "1"):
                     pistas.append(("audio" if tipo == "1" else "video", html.unescape(suyo[-1]) if suyo else "", clips))
@@ -1980,6 +2048,8 @@ def _poner_molde(proy):
                         x._fundidos[k] = int(round(v))
                     else:
                         x.SetProperty(k, v * w if k == "Pan" else v * a if k == "Tilt" else v)
+                if c.get("apagado"):
+                    x.SetClipEnabled(False)
                 p.items.append(x)
             p.ordenar()
         for f, mk in ((marcas.get(nombre) or {}).get("marcadores") or {}).items():
@@ -2460,8 +2530,33 @@ def _textos_de(comp):
     return out
 
 
+# Los títulos de pack que trae el molde, como se ven en los videos de DaVinci (25-dic, MEDIDO cuadro a cuadro en la boda 62, en 16:9 y 9:16):
+# las letras entran entre esos cuadros, en ese orden, y se quedan enteras hasta el corte
+DEL_MOLDE = {"title 01": {"aparece": [12, 26], "letras": "centro"},            # «NUESTRA BODA»
+             "title 04": {"aparece": [4, 27], "letras": "izquierda"}}          # las frases
+
+
+def _por_el_titulo(comp, h, x, y):
+    """(cuánto se agranda, x, y) de un texto al pasar por lo que un título de pack tiene entre él y la salida: mezclas y transformaciones."""
+    s = 1.0
+    for _ in range(60):
+        q, por = next(((q, k) for q in comp._her for k, v in q._conex.items() if v is h and k in (
+            "Foreground", "Background", "Input", "Source", "Keyframes")), (None, None))
+        if q is None or q._tipo == "MediaOut":
+            break
+        if (q._tipo == "Merge" and por == "Foreground") or (q._tipo == "Transform" and por == "Input"):
+            z, c = _num(q.GetInput("Size"), 1.0) or 1.0, q.GetInput("Center") or {}
+            p = (q.GetInput("Pivot") if q._tipo == "Transform" else None) or {}
+            x = _num(c.get(1), 0.5) + (x - _num(p.get(1), 0.5)) * z
+            y = _num(c.get(2), 0.5) + (y - _num(p.get(2), 0.5)) * z
+            s *= z
+        h = q
+    return s, x, y
+
+
 def _texto_neutro(que, h, texto, x, st, comp, w, a, z, tx, ty):
     """Un texto de la línea a partir de su herramienta de Fusion. En Text+ el tamaño va contra el ANCHO del cuadro."""
+    import letra_cabe as letra
     import textos_propios
     pre = "Text%s." % que[5:] if que.startswith("multi") else ""
 
@@ -2475,21 +2570,38 @@ def _texto_neutro(que, h, texto, x, st, comp, w, a, z, tx, ty):
     # la distancia a la cámara de un MultiText agranda la letra y la separa del centro; los espacios y renglones vacíos que la
     # persona dejó en el texto lo corren (COMPROBADO contra el crédito del de 30 min de DaVinci: mismo ancho y mismo sitio)
     cerca = float((estilo.get("detalle") or {}).pop("cerca", None) or 1.0)
-    cuerpo = tam * w * z * textos_propios.CUERPO * cerca
+    pack = str(comp._plantilla or "").lower() if not pre else ""
+    suyo = next((dict(v) for k, v in DEL_MOLDE.items() if k in pack), None)
+    crece, cx, cy, lienzo = 1.0, _num(c.get(1), 0.5), _num(c.get(2), 0.5), a
+    if pack:
+        crece, cx, cy = _por_el_titulo(comp, h, cx, cy)
+        caja = next((q for q in comp._her if q._tipo == "Letterbox"), None)
+        if caja is not None and a > w:               # su diseño es 16:9: en un vertical cabe a lo ancho o, en modo llenar, a lo alto
+            lienzo = w * 9.0 / 16.0
+            if int(_num(caja.GetInput("Mode"))) == 1:
+                crece, lienzo = crece * a / lienzo, float(a)
+    fuente, peso = str(en("Font", "Open Sans")), str(en("Style", "Regular"))
+    cuerpo = tam * w * z * crece * (textos_propios.CUERPO * cerca if pre else letra.cuerpo_de(fuente, peso))
     corre_x = 0.13 * cuerpo * ((len(texto) - len(texto.lstrip(" "))) - (len(texto) - len(texto.rstrip(" ")))) if pre else 0.0
     corre_y = 0.664 * cuerpo * (len(texto) - len(texto.rstrip("\n"))) if pre else 0.0
     d = {"id": h._id if hasattr(h, "_id") else "%s-%s" % (x._id[:8], que + h._nombre), "clip": x._id, "desde": x._ini - st,
          "dura": x._dura, "texto": texto.strip("\n") if not pre else texto.strip(),
-         "fuente": str(en("Font", "Open Sans")), "peso": str(en("Style", "Regular")),
-         "tam": round(cuerpo, 2),
+         "fuente": fuente, "peso": peso, "tam": round(cuerpo, 2),
          "color": "#%02X%02X%02X" % tuple(int(round(255 * min(1.0, max(0.0, float(en(k, 1.0)))))) for k in ("Red1", "Green1", "Blue1")),
-         "x": round(0.5 + (float(c.get(1, 0.5)) - 0.5) * z * cerca + (tx + corre_x) / w, 5),
-         "y": round(0.5 - (float(c.get(2, 0.5)) - 0.5) * z * cerca - (ty + corre_y) / a, 5),
+         "x": round(0.5 + (cx - 0.5) * z * cerca + (tx + corre_x) / w, 5),
+         "y": round(0.5 - (cy - 0.5) * z * cerca * lienzo / a - (ty + corre_y) / a + (0.0 if pre else letra.cae(fuente, peso) * cuerpo / a), 5),
          "entra": x._fundidos["FadeIn"], "sale": x._fundidos["FadeOut"]}
-    if (estilo.get("detalle") or {}).get("agranda"):
-        d["tam"] = round(d["tam"] * estilo["detalle"].pop("agranda"), 2)
+    (estilo.get("detalle") or {}).pop("agranda", None)       # (lo que esa letra salía de más ya va en su cuerpo: letra_cabe.cuerpo_de)
     d.update(estilo)
-    d["tam"] = max(d["tam"], round(textos_propios.MINIMO.get(d["estilo"], (0, 0))[1 if a > w else 0] * w, 2))
+    if suyo:
+        d.update(estilo="titulo", entra=d["entra"] or 1, sale=d["sale"] or 1,
+                 detalle=dict(d.get("detalle") or {}, aparece=suyo["aparece"], letras=suyo["letras"]))
+        return d
+    menor = textos_propios.MINIMO.get(d["estilo"], (0, 0))[1 if a > w else 0] * w
+    if d["tam"] < menor:                             # más grande para que se lea, pero sin pasarse del ancho (25-dic, un lugar largo: 116 %)
+        det = d.get("detalle") or {}
+        lleno = letra.cuerpos(d["texto"], fuente, peso, max(det.get("espacio") or [1.0])) * menor / w
+        d["tam"] = round(max(d["tam"], menor * min(1.0, letra.TOPE / max(1e-6, lleno * float(det.get("crece") or 1.0)))), 2)
     return d
 
 
@@ -2620,13 +2732,20 @@ def _clip_neutro(out, x, np, st, w, a, fps):
                     i["x"], d_["x"] = round(i["x"] - falta / 2.0 / w, 5), round(d_["x"] + falta / 2.0 / w, 5)
             tit, sub = ([q for q in suyos if q["estilo"] == e] for e in ("escritura", "subtitulo"))
             if tit and sub:                          # el subtítulo, a su distancia de la letra (en 9:16 quedaba suelto, muy abajo)
-                sub[0]["y"] = round(min(sub[0]["y"], tit[0]["y"] + 0.86 * tit[0]["tam"] * (1 + tit[0]["texto"].count("\n") * 0.5) / a), 5)
+                sub[0]["y"] = round(min(sub[0]["y"], tit[0]["y"] + (0.86 * tit[0]["tam"] * (1 + tit[0]["texto"].count("\n") * 0.75)
+                                                                   + 0.62 * sub[0]["tam"] * sub[0]["texto"].count("\n")) / a), 5)
             out["textos"] += suyos
             velo = _velo_de(comp)
             if velo:
+                f = velo.get("forma")
+                if f:                                # (25-dic, MEDIDO en el dron de la boda 62) va dentro del clip: se corre y se agranda con él
+                    f.update(ancho=f["ancho"] * zx, alto=f["alto"] * zx, suave=f["suave"] * zx, x=round(0.5 + (f["x"] - 0.5) * zx + pan / w, 5),
+                             y=round(0.5 + (f["y"] - 0.5) * zx - tilt / a, 5))
                 d["efectos"] = [velo]
             return
         velo = _velo_de(comp) if comp is not None else None
+        if velo and x._nombre.strip().upper() == "VELO PLANTILLA" and not VELO_PLANTILLA_SE_VE:
+            return
         if velo:                                     # solo un velo oscuro bajo los textos de la plantilla
             d.update(tipo="color", color=velo["color"], ruta="", opacidad=round(op * velo["fuerza"], 4))
             if velo.get("forma"):
@@ -2712,7 +2831,13 @@ def _clip_neutro(out, x, np, st, w, a, fps):
             efectos.append({"tipo": "relleno_lados"})
     if x.GetProperty("DynamicZoomEnabled"):
         efectos.append({"tipo": "zoom_lento"})
-    if ps:
+    suyas = getattr(x, "_claves", None)              # (2959) ya vienen en la forma de la línea: zoom, x, y con sus claves (un proyecto
+    if suyas:                                        # guardado de antes no trae este dato)
+        d.update(ajuste=suyas["ajuste"])
+        edita = tuple(suyas[q] for q in ("zoom", "x", "y")) + edita[3:]
+        if suyas["claves"]:
+            d["claves"] = list(suyas["claves"])
+    elif ps:
         k_comp = 1.0 if foto else x._mpi._fps() * x._vel / fps       # cuadros del comp por cuadro de la línea
         serie = []
         for f in range(x._dura):
@@ -2737,6 +2862,9 @@ def _clip_neutro(out, x, np, st, w, a, fps):
 
 
 BARRAS_CINE = 0.128            # cada franja negra del «Cine Bars» del molde (2,39:1 dentro de 16:9), del alto
+# (25-dic, MEDIDO en la boda 62, horizontal y vertical) el velo del 30 % bajo los títulos de la plantilla (build_trailers.velos_plantilla) está
+# puesto en DaVinci pero allí no oscurece nada: 0 %. Sin DaVinci tampoco, hasta que la persona diga si lo quiere
+VELO_PLANTILLA_SE_VE = False
 
 
 def _velo_de(comp):

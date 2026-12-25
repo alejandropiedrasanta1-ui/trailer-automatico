@@ -49,14 +49,6 @@ Paso "Icono"
 python "$icono\icono.py" "$icono\icono.ico"
 python "$prog\herramientas\hacer_portada.py"      # recursos\portada.bmp: lo que se ve al instante al abrir el programa
 
-# (2-dic) las IAs solo de ESTA PC (ia_local.py): su motor no va en el instalador, pero el programa instalado aqui lo
-# busca en DATOS\ia_local; se deja la copia al dia solo si esta PC tiene ese Python (en otra PC no pasa nada)
-$iaLocal = Join-Path $env:LOCALAPPDATA "TrailerAutomatico\ia_local"
-if (Test-Path (Join-Path $iaLocal "venv")) {
-    Copy-Item (Join-Path $prog "analisis\motor_local.py") (Join-Path $iaLocal "motor_local.py") -Force
-    Paso "Motor de las IAs de esta PC al dia en $iaLocal"
-}
-
 # (8-dic, mejora 97, la persona: «aplica el 97») TODAS las plantillas en seco con el evento analizado de esta PC: los
 # videos del programa (1, 3, 15 y 30 min y el vertical), cada plantilla preparada y las automáticas. Sin DaVinci ni
 # tarjeta, ~3,5 min. Un ERROR para el compilado (los avisos no); sin evento analizado no prueba nada y sigue.
@@ -78,6 +70,7 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller fallo" }
 $app = Join-Path $dist "TrailerAutomatico"
 Paso "El compilado lleva todo el programa"
 python "$prog\herramientas\revisar_compilado.py" despues $app
+if ($LASTEXITCODE -eq 3) { throw "El programa compilado lleva algo que no puede ir en un programa que se vende (lista arriba)" }
 if ($LASTEXITCODE -ne 0) { throw "Al programa compilado le faltan archivos (lista arriba)" }
 
 Paso "Autoprueba del .exe"
@@ -95,14 +88,14 @@ $zpy = Join-Path $trabajo "zipear.py"
 @"
 import os, sys, zipfile
 app, zipr = sys.argv[1], sys.argv[2]
-publico = len(sys.argv) > 3 and sys.argv[3] == 'publico'      # sin musica, SFX ni fuente con licencia (actualizaciones publicas)
+publico = len(sys.argv) > 3 and sys.argv[3] == 'publico'      # sin musica ni SFX (actualizaciones publicas)
 guardar = ('.mp3', '.png', '.jpg', '.drp', '.zip', '.pyd', '.dll')
 with zipfile.ZipFile(zipr, 'w') as z:
     for raiz, _, fs in os.walk(app):
         for f in fs:
             p = os.path.join(raiz, f)
             rel = os.path.relpath(p, app).replace(os.sep, '/')
-            if publico and ('/recursos/audio/' in '/' + rel or f in ('FogtwoNo5.ttf', 'LEMONMILK-Light.otf', 'LEMONMILK-Bold.otf')
+            if publico and ('/recursos/audio/' in '/' + rel
                             or ('/recursos/musica/' in '/' + rel and ' - ' in f)   # (1.8.7) canciones con derechos
                             or '/recursos/plantillas_ref/' in '/' + rel       # (26-nov) plantillas de fabrica: su musica tiene dueño
                             or '/recursos/musica/TU MUSICA/' in '/' + rel):   # (1.8.9) Tu música
@@ -155,7 +148,7 @@ Get-ChildItem $salida -Filter "Instalar Trailer automatico *" |
     Where-Object { $_.FullName -ne $final -and $_.FullName -ne $final_dat } | Remove-Item -Force
 Paso ("Listo: {0} ({1:N1} MB) + {2} ({3:N0} MB)" -f $final, ((Get-Item $final).Length / 1MB),
       (Split-Path $final_dat -Leaf), ((Get-Item $final_dat).Length / 1MB))
-# la de las actualizaciones publicas (sin musica, SFX ni fuente con licencia): la sube herramientas\publicar_version.ps1
+# la de las actualizaciones publicas (sin musica ni SFX): la sube herramientas\publicar_version.ps1
 $pub_dir = Join-Path $prog "datos\publicar"
 New-Item -ItemType Directory -Force $pub_dir | Out-Null
 $publico = Join-Path $pub_dir ("Actualizar_Trailer_automatico_{0}.exe" -f $ver)

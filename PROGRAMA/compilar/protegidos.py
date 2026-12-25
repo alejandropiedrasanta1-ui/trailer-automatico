@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-protegidos.py - La musica, los SFX, las fuentes con licencia y las plantillas de fabrica van CIFRADOS en el repositorio
+protegidos.py - La musica, los SFX y las plantillas de fabrica van CIFRADOS en el repositorio
 publico (no se redistribuyen): AES-256-GCM con una clave que vive solo en tu PC (PROGRAMA/datos/clave_recursos.txt) y en
 el secreto TRAILER_CLAVE de GitHub. Dos paquetes, cada uno en partes de < 90 MB en recursos_protegidos/:
 
-  protegidos.bin.parteNN   recursos/audio/* + FogtwoNo5 + canciones con dueño
-  fuentes.bin.parte01      las otras fuentes con licencia (LEMON MILK del credito de la intro)
+  protegidos.bin.parteNN   recursos/audio/* + canciones con dueño
   plantillas.bin.parteNN   recursos/plantillas_ref/** (2-dic: las plantillas de fabrica en el .dmg de Mac; sus videos
                            llevan musica con dueño: fuera de git y de la actualizacion publica, como en Windows)
 
@@ -25,16 +24,14 @@ PROG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RECURSOS = os.path.join(PROG, "recursos")
 SALIDA = os.path.join(PROG, "recursos_protegidos")
 CLAVE_LOCAL = os.path.join(PROG, "datos", "clave_recursos.txt")
-FUENTES_CON_LICENCIA = ("FogtwoNo5.ttf", "LEMONMILK-Light.otf", "LEMONMILK-Bold.otf")      # = rutas.FUENTES_LICENCIA
 TROZO = 90 * 1024 * 1024
 HUELLAS = os.path.join(SALIDA, "huellas.json")       # paquete -> huella de lo cifrado (para no repetir)
 AAD = b"trailer-automatico"
 
 
-FUENTES_EN_PROTEGIDOS = ("FogtwoNo5.ttf",)       # (2-dic) las LEMON MILK van en su paquete chico («fuentes»)
-
-
-def _protegidos():
+def _protegidos(antes=False):
+    """antes=True: como se cifro hasta el 25-dic, con FogtwoNo5 dentro. Es OFL y ya va normal en el repositorio, pero sacarla del paquete
+    obligaria a volver a subir 634 MB: la copia de dentro (identica) se va sola cuando cambie la musica."""
     out = []
     # (5-dic) con sus subcarpetas: recursos/audio/SFX/<TIPO>/ es el banco de SFX reales (armado/banco_sfx.py)
     base = os.path.join(RECURSOS, "audio")
@@ -43,17 +40,9 @@ def _protegidos():
         for f in sorted(fs):
             if f.lower() != "desktop.ini" and not f.startswith("."):
                 out.append(os.path.relpath(os.path.join(raiz, f), RECURSOS))
-    for f in FUENTES_EN_PROTEGIDOS:
-        if os.path.exists(os.path.join(RECURSOS, "fuentes", f)):
-            out.append(os.path.join("fuentes", f))
+    if antes and os.path.exists(os.path.join(RECURSOS, "fuentes", "FogtwoNo5.ttf")):
+        out.append(os.path.join("fuentes", "FogtwoNo5.ttf"))
     return out + musica_con_licencia()
-
-
-def _fuentes():
-    """(2-dic) Las fuentes con licencia que no estaban en el paquete grande (LEMON MILK, del credito de la intro: sin
-    ellas el render falla al 4 %). Aparte para no volver a subir los 634 MB de musica por dos archivos de 60 KB."""
-    return [os.path.join("fuentes", f) for f in FUENTES_CON_LICENCIA
-            if f not in FUENTES_EN_PROTEGIDOS and os.path.exists(os.path.join(RECURSOS, "fuentes", f))]
 
 
 def musica_con_licencia():
@@ -82,7 +71,14 @@ def _plantillas():
     return sorted(out)
 
 
-PAQUETES = {"protegidos": _protegidos, "fuentes": _fuentes, "plantillas": _plantillas}
+PAQUETES = {"protegidos": _protegidos, "plantillas": _plantillas}
+
+
+def huellas_de(paquete):
+    """Las huellas que valen para lo cifrado de ese paquete: la de ahora y, si no es esa, la de «antes» (ver _protegidos)."""
+    yield _huella(PAQUETES[paquete]())
+    if paquete == "protegidos":
+        yield _huella(_protegidos(antes=True))
 
 
 def _clave():
@@ -159,9 +155,9 @@ def cifrar(solo=None):
             print("%s: nada que cifrar" % paquete)
             continue
         huella = _huella(archivos)
-        if _partes(paquete) and (huellas.get(paquete) == huella or
-                                 (paquete not in huellas and _igual_a_lo_cifrado(paquete, archivos, clave))):
-            huellas[paquete] = huella
+        igual = bool(_partes(paquete)) and huellas.get(paquete) in huellas_de(paquete)
+        if igual or (_partes(paquete) and paquete not in huellas and _igual_a_lo_cifrado(paquete, archivos, clave)):
+            huellas[paquete] = huellas.get(paquete) or huella
             print("%s: sin cambios (%d archivos): no se vuelve a cifrar" % (paquete, len(archivos)))
             continue
         buf = io.BytesIO()

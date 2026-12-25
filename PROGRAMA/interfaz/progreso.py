@@ -34,7 +34,7 @@ _RENDER = re.compile(r"^\s*(?:\d+ s\s+)?(.+?) (\w+) (\d+)%\s*$")                
 _ESTADOS_RENDER = ("Rendering", "Complete", "Ready", "Queued", "Failed", "Cancelled")
 _FONDO_LISTO = re.compile(r" Ready for background render( \d+%)\s*$", re.I)       # DaVinci 21: en la cola de fondo
 _FONDO_ESTADO = re.compile(r" Background Render (\w+)( \d+%)\s*$", re.I)        # «… Background Render Cancelled 0%»
-_FASE = re.compile(r"^\s*@fase (.*?) \| (.*)$")                                   # (2826) build_trailers: lo que empieza a hacer DaVinci
+_FASE = re.compile(r"^\s*@fase (.*?) \|\s?(.*)$")                                 # (2826) build_trailers: lo que empieza a hacer DaVinci
 _FASE_FIN = re.compile(r"^\s*\S.*?: (.+) en \d+:\d\d\.$")
 _OTRA_VEZ = ("Material YA ANALIZADO", "Recuperé el análisis", "== Analizando material", "Clasificacion automatica", "Momento de cada archivo",
              "Viendo cada toma con la IA", "== Plan previo", "== Formato vertical", "== Conectando con DaVinci", "Abriendo el proyecto",

@@ -15,9 +15,13 @@ procesador. Los tramos quedan en DATOS/editor_propio/tramos/<huella de la línea
 al volver solo se hacen los que faltan. Lo que se está haciendo (el cuadro, la toma, lo que falta) queda en ahora.json y
 ahora.jpg para la ventana (Ahora). Al final se unen sin recodificar, con la mezcla del sonido (voz, música, efectos y
 ambiente con sus volúmenes, bajadas y fundidos). El -14 LUFS lo pone después masterizar, como siempre.
+
+SI LA TARJETA FALLA A MEDIAS (se queda sin memoria, se traba o saca mal la imagen), hacer() sigue con menos tramos a la vez y, si vuelve
+a fallar, rehace el video con el procesador: solo queda dicho en el registro. Se prueba con herramientas/probar_motor_propio.py --mini.
 """
 import bisect
 import collections
+import contextlib
 import hashlib
 import json
 import math
@@ -31,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import rutas
 
-VERSION = 3                    # cambia la huella de los tramos guardados: súbela si cambia lo que se ve
+VERSION = 4                    # cambia la huella de los tramos guardados: súbela si cambia lo que se ve
 TRAMO_S = 10.0
 SR = 48000
 NADA = getattr(rutas, "SIN_VENTANA", 0)
@@ -54,8 +58,40 @@ class SinCodificador(RuntimeError):
     """El codificador se cayó (no la toma ni la línea)."""
 
 
+class Trabado(SinCodificador):
+    """Ni acaba ni falla: con este ya no se vuelve a probar."""
+
+
+# ------------------------------------------------------------------ ningún ffmpeg espera para siempre
+TRABADO_S = 120.0              # un controlador de video roto no falla: se queda quieto. Pasado esto sin moverse, se corta
+RESPIRO_S = 2.0                # lo que se espera antes de repetir un tramo que la tarjeta no pudo (que otro programa la suelte)
+_ESPERAS, _VIGIA = {}, {}
+
+
+def _vigilar():
+    while True:
+        time.sleep(min(1.0, TRABADO_S / 4.0))
+        for p, t in list(_ESPERAS.items()):
+            if time.monotonic() - t > TRABADO_S and p.poll() is None:
+                p.trabado = True
+                p.kill()
+
+
+@contextlib.contextmanager
+def _esperando(p):
+    """Mientras se espera a ese ffmpeg (que dé un cuadro, que lo tome o que acabe)."""
+    if not _VIGIA:
+        _VIGIA["hilo"] = threading.Thread(target=_vigilar, daemon=True, name="ffmpeg trabado")
+        _VIGIA["hilo"].start()
+    _ESPERAS[p] = time.monotonic()
+    try:
+        yield
+    finally:
+        _ESPERAS.pop(p, None)
+
+
 # ------------------------------------------------------------------ con qué se codifica
-_COD = {"n": None, "args": None}
+_COD = {"n": None, "args": None, "visto": set(), "fallos": 0}
 # de cada codificador, varias maneras de pedirle lo mismo: las opciones cambian de nombre entre versiones de ffmpeg (la 9 solo
 # entiende «-spatial-aq»; las de antes, «-spatial_aq») y entre tarjetas. Se queda la primera que codifica de verdad
 _NV = ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-maxrate", "45M", "-bufsize", "90M"]
@@ -63,9 +99,11 @@ _MANERAS = {
     "hevc_nvenc": [_NV + ["-spatial-aq", "1", "-aq-strength", "8", "-rc-lookahead", "16", "-bf", "0"],
                    _NV + ["-spatial_aq", "1", "-aq-strength", "8", "-rc-lookahead", "16", "-bf", "0"],
                    _NV, ["-rc", "vbr", "-cq", "20", "-b:v", "0"]],
-    "hevc_qsv": [["-preset", "slow", "-global_quality", "20", "-bf", "0"], ["-global_quality", "20"]],
+    # (Intel: calidad pareja, calidad fija y, en los chips que no saben ninguna de las dos, por peso)
+    "hevc_qsv": [["-preset", "slow", "-global_quality", "20", "-bf", "0"], ["-global_quality", "20", "-bf", "0"], ["-q:v", "21", "-bf", "0"],
+                 ["-b:v", "18M", "-maxrate", "36M"], ["-b:v", "18M"]],
     "hevc_amf": [["-quality", "quality", "-rc", "cqp", "-qp_i", "19", "-qp_p", "21"], ["-rc", "cqp", "-qp_i", "19", "-qp_p", "21"],
-                 ["-b:v", "16M"]],
+                 ["-b:v", "18M", "-maxrate", "36M"], ["-b:v", "18M"]],
     "hevc_videotoolbox": [["-q:v", "66", "-allow_sw", "1"], ["-b:v", "16M", "-allow_sw", "1"]],
 }
 
@@ -143,7 +181,7 @@ def _serie(c, prop, k, base):
             lo = m
         else:
             hi = m
-    (a, va, cu), (b, vb, _x) = ks[lo], ks[hi]
+    (a, va, cu), (b, vb) = ks[lo], ks[hi][:2]
     if cu == "fija":
         return va
     u = (k - a) / float(b - a)
@@ -361,7 +399,8 @@ class Fuente:
             a = np.empty((self.h, self.w, 3), np.uint8)
             v, n = memoryview(a).cast("B"), 0
             while n < len(v):
-                x = self.p.stdout.readinto(v[n:])
+                with _esperando(self.p):
+                    x = self.p.stdout.readinto(v[n:])
                 if not x:
                     self.acabo = True
                     break
@@ -610,6 +649,12 @@ class Foto:
 
 
 # ------------------------------------------------------------------ el tramo: todas las capas de cada cuadro
+LADOS_QUITA, LADOS_DESENFOQUE = 0.05, 6.0 / 1080.0
+# el «Cine Bars» del molde: el alto de cada barra en un cuadro de 1080, cada 3 cuadros de sus 76. MEDIDO en dos renders de DaVinci (los
+# tres primeros valores, supuestos: ahí lo tapa la intro)
+TELON = (540, 539, 536, 530, 520, 507, 489, 468, 443, 415, 383, 347, 308, 264, 222, 184, 148, 117, 90, 66, 46, 29, 16, 7, 1, 0)
+
+
 class Montaje:
     """La línea lista para pintar: qué capas hay en cada cuadro y cómo se ve cada una."""
 
@@ -798,12 +843,35 @@ class Montaje:
                                  flags=cv2.INTER_CUBIC if s.sx > 0.999 else cv2.INTER_LINEAR, borderMode=borde)
         return self._efectos(c, k, 0, 0, out)
 
+    def _estirada(self, k, s, im):
+        """La toma entera (vertical en un video horizontal) y los lados llenos con ella misma estirada: el «Blanking Fill» de DaVinci.
+        MEDIDO en 5 tomas del de 30 min de la boda 62 (error 1,4 de 255): le quita un 5 % a cada lado, estira lo que queda hasta llenar
+        el cuadro, con su misma luz, y desenfoca 6 px (en 1080) antes de estirar."""
+        cv2 = _cv2()
+        W, H = self.W, self.H
+        M = s.geo.matriz(k, s.origen, s.sx, s.sy)
+        h, w = im.shape[:2]
+        x0, y0, x1, y1 = M[0, 2], M[1, 2], M[0, 2] + M[0, 0] * w, M[1, 2] + M[1, 1] * h
+        qx, qy = (LADOS_QUITA, 0.0) if x1 - x0 < W - 1 else (0.0, LADOS_QUITA)         # a los lados, o arriba y abajo
+        trozo = im[int(round(h * qy)):int(round(h * (1 - qy))), int(round(w * qx)):int(round(w * (1 - qx)))]
+        chico = 1.0 / 3.0                            # (desenfocado se hace en pequeño: se ve igual y cuesta diez veces menos)
+        ch = cv2.resize(trozo, (max(8, int((x1 - x0) * (1 - 2 * qx) * chico)), max(8, int((y1 - y0) * (1 - 2 * qy) * chico))),
+                        interpolation=cv2.INTER_AREA)
+        ch = cv2.GaussianBlur(ch, (0, 0), LADOS_DESENFOQUE * min(W, H) * chico, borderType=cv2.BORDER_REPLICATE)
+        out = cv2.resize(ch, (W, H), interpolation=cv2.INTER_CUBIC)
+        fr = cv2.warpAffine(im, M, (W, H), flags=cv2.INTER_AREA if abs(M[0, 0]) < 0.6 else cv2.INTER_LINEAR)
+        a, b = max(0, int(math.ceil(x0 + (x1 - x0) * qx))), min(W, int(x1 - (x1 - x0) * qx))
+        c, d = max(0, int(math.ceil(y0 + (y1 - y0) * qy))), min(H, int(y1 - (y1 - y0) * qy))
+        out[c:d, a:b] = fr[c:d, a:b]
+        return 0, 0, out
+
     def _con_fondo(self, c, k, s, im):
-        """La toma entera (vertical en un video horizontal, o los novios lejos uno del otro) y, detrás, ella misma grande,
-        desenfocada y más oscura."""
+        """La toma achicada (los novios lejos uno del otro) y, detrás, ella misma grande, desenfocada y más oscura."""
         cv2 = _cv2()
         W, H = self.W, self.H
         e = next(e for e in c["efectos"] if e["tipo"] in ("relleno_lados", "fondo_borroso"))
+        if e["tipo"] == "relleno_lados":
+            return self._estirada(k, s, im)
         h, w = im.shape[:2]
         z = max(W / float(w), H / float(h)) * 1.12
         f = max(1.0, min(w, h) / 200.0)
@@ -814,12 +882,10 @@ class Montaje:
         M = np.float32([[z / sx, 0, W / 2.0 - z * w / 2.0], [0, z / sy, H / 2.0 - z * h / 2.0]])
         out = cv2.warpAffine(ch, M, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         out = cv2.convertScaleAbs(out, alpha=float(e.get("luz") or 0.62))
-        if e["tipo"] == "fondo_borroso":             # el frente, achicado: su escala y su sitio vienen con el efecto
-            base = max(W / s.geo.fw, H / s.geo.fh) * float(e.get("zoom") or 1.0)
-            cx, cy = W / 2.0 + float(e.get("x") or 0) * self.S, H / 2.0 - float(e.get("y") or 0) * self.S
-            M = np.float32([[base / s.sx, 0, cx - base * s.geo.fw / 2.0], [0, base / s.sy, cy - base * s.geo.fh / 2.0]])
-        else:
-            M = s.geo.matriz(k, s.origen, s.sx, s.sy)
+        # el frente, achicado: su escala y su sitio vienen con el efecto
+        base = max(W / s.geo.fw, H / s.geo.fh) * float(e.get("zoom") or 1.0)
+        cx, cy = W / 2.0 + float(e.get("x") or 0) * self.S, H / 2.0 - float(e.get("y") or 0) * self.S
+        M = np.float32([[base / s.sx, 0, cx - base * s.geo.fw / 2.0], [0, base / s.sy, cy - base * s.geo.fh / 2.0]])
         fr = cv2.warpAffine(im, M, (W, H), flags=cv2.INTER_AREA if abs(M[0, 0]) < 0.6 else cv2.INTER_LINEAR)
         x0, y0 = max(0, int(math.ceil(M[0, 2]))), max(0, int(math.ceil(M[1, 2])))
         x1, y1 = min(W, int(M[0, 2] + M[0, 0] * w)), min(H, int(M[1, 2] + M[1, 1] * h))
@@ -938,10 +1004,8 @@ class Montaje:
         W, H = self.W, self.H
         ef = c.get("efectos") or []
         barras = next((e for e in ef if e["tipo"] == "barras"), None)
-        if barras:
-            d = int(c["dura"])
-            u = _suave(min(1.0, (k + 1) / (0.4 * self.fps))) * _suave(min(1.0, (d - k) / (0.4 * self.fps)))
-            n = int(round(barras["alto"] * H * u))
+        if barras:                                   # se abren como un telón, de cerradas a nada (en proporción a lo que dura el clip)
+            n = int(round(float(np.interp(k * 76.0 / max(1, int(c["dura"])), range(0, 76, 3), TELON)) / 1080.0 * H))
             if n:
                 lienzo[:n] = 0
                 lienzo[H - n:] = 0
@@ -1142,17 +1206,19 @@ def _directo(m, c, a, b, ruta, cod, paso, cancelado, ahora=None):
         h = threading.Thread(target=lambda p=p, err=err: err.append(p.stderr.read()), daemon=True)
         h.start()
         try:
-            for x in p.stdout:
-                if cancelado():
-                    raise Cortado()
-                if x.startswith(b"frame="):
-                    q = min(n, int(x[6:].strip() or 0))
-                    if q > hechos:
-                        paso(q - hechos)
-                        hechos = q
-                        if ahora is not None:
-                            ahora.cuadro((a, b), a + q - 1, None)
-            p.wait(900)
+            with _esperando(p):
+                for x in p.stdout:
+                    if cancelado():
+                        raise Cortado()
+                    if x.startswith(b"frame="):
+                        q = min(n, int(x[6:].strip() or 0))
+                        if q > hechos:
+                            _ESPERAS[p] = time.monotonic()
+                            paso(q - hechos)
+                            hechos = q
+                            if ahora is not None:
+                                ahora.cuadro((a, b), a + q - 1, None)
+                p.wait(900)
             h.join(5)
         finally:
             if p.poll() is None:
@@ -1164,7 +1230,23 @@ def _directo(m, c, a, b, ruta, cod, paso, cancelado, ahora=None):
         paso(-hechos)
         if lee and not hechos:
             LECTOR["no"].add((d.get("codec"), d.get("pix")))
+    if getattr(p, "trabado", False) and cod != "libx265":
+        raise Trabado("se quedó trabado")
     raise RuntimeError("ffmpeg no la pudo hacer de un tirón (%s)" % b"".join(q for q in err if q).decode("utf-8", "replace")[-200:].strip())
+
+
+def _se_ve(ruta, k, im):
+    """¿El cuadro k de ese tramo es el que se compuso? (algunos controladores codifican sin quejarse y sale verde, corrido o en negro)"""
+    import numpy as np
+    cv2 = _cv2()
+    w, h = 160, max(2, int(round(160.0 * im.shape[0] / im.shape[1])) // 2 * 2)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", ruta, "-vf", "select='eq(n\\,%d)',scale=%d:%d:flags=area+accurate_rnd:"
+                        "in_color_matrix=bt709:out_range=pc,format=bgr24" % (k, w, h), "-frames:v", "1", "-f", "rawvideo", "-"],
+                       capture_output=True, timeout=300, creationflags=NADA)
+    if len(r.stdout) != w * h * 3:
+        return False
+    x = np.frombuffer(r.stdout, np.uint8).reshape(h, w, 3).astype(np.float32)
+    return float(np.abs(x - cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)).mean()) < 9.0
 
 
 def _hacer_tramo(m, a, b, ruta, cod, paso, cancelado, ahora=None):
@@ -1174,9 +1256,23 @@ def _hacer_tramo(m, a, b, ruta, cod, paso, cancelado, ahora=None):
            "-", "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709:flags=bicubic+accurate_rnd,%s" % (
                _FINAL % ("yuv420p" if cod == "libx265" else "nv12"))] + _args_cod(cod, m.fps, _liviano()) + _MARCAS_COD + [tmp]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NADA)
-    err = []
+    err, mira = [], None                             # (lo primero que hace una tarjeta se comprueba que se vea)
+    mide = cod != "libx265" and (cod, m.W, m.H) not in _COD["visto"]
     h = threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True)
     h.start()
+
+    def con_el(hace):
+        """Lo que se le pide al codificador; si se cae o se traba en eso, SinCodificador."""
+        try:
+            with _esperando(p):
+                return hace()
+        except OSError as ex:                        # (el tubo roto: ya no está)
+            p.kill()
+            h.join(5)
+            raise SinCodificador("el codificador se cortó: %s" % (b"".join(x for x in err if x).decode("utf-8", "replace")[-300:].strip() or ex))
+        finally:
+            if getattr(p, "trabado", False):
+                raise Trabado("se quedó trabado")
     try:
         for f in range(a, b):
             if cancelado():
@@ -1186,22 +1282,25 @@ def _hacer_tramo(m, a, b, ruta, cod, paso, cancelado, ahora=None):
                 im = im.copy()
             if ahora is not None:
                 ahora.cuadro((a, b), f, im)
-            p.stdin.write(memoryview(im).cast("B"))
+            if mide and f == (a + b) // 2:
+                mira = im.copy()
+            con_el(lambda im=im: p.stdin.write(memoryview(im).cast("B")))
             fu.soltar(f)
             paso(1)
-        p.stdin.close()
-        p.wait(900)
+        con_el(p.stdin.close)
+        con_el(lambda: p.wait(900))
         h.join(5)
         if p.returncode != 0:
             raise SinCodificador("no se pudo codificar (%s)" % b"".join(x for x in err if x).decode("utf-8", "replace")[-300:].strip())
-    except (BrokenPipeError, OSError) as ex:
-        p.kill()
-        h.join(5)
-        raise SinCodificador("el codificador se cortó: %s" % (b"".join(x for x in err if x).decode("utf-8", "replace")[-300:].strip() or ex))
     finally:
         fu.cerrar()
         if p.poll() is None:
             p.kill()
+    if mira is not None and _bien(tmp, b - a):
+        if not _se_ve(tmp, (a + b) // 2 - a, mira):
+            raise Trabado("la imagen que saca no es la del video")
+        if float(mira[::16, ::16].mean()) > 20:      # (en un cuadro casi negro no se nota: se mira otro)
+            _COD["visto"].add((cod, m.W, m.H))
     os.replace(tmp, ruta)
 
 
@@ -1209,15 +1308,15 @@ def _hacer_tramo(m, a, b, ruta, cod, paso, cancelado, ahora=None):
 def _cadena_audio(c, canales):
     """Los filtros de una pista. La voz limpia (lo que en Studio hace Voice Isolation): MEDIDO en las dos voces de la plantilla de la
     boda 62 contra el render de DaVinci, al 60 % lo que hace es quitar los graves del lugar; con solo un paso alto en 100 Hz
-    quedan iguales graves, medios y agudos. Un quitarruido más fuerte le comía 8 dB de agudos a la voz (sonaba apagada)."""
+    quedan iguales graves, medios y agudos. Un quitarruido más fuerte le comía 8 dB de agudos a la voz (sonaba apagada). Su
+    nivelador de diálogo («pareja») no pide nada: con las dos mezclas YA masterizadas, la voz queda a -1,6 y +1,0 dB de la suya (los
+    +3 dB que llevó unas horas salieron de comparar la mía sin masterizar)."""
     f = []
     if canales == 1:
         f.append("pan=stereo|c0=0.7071*c0|c1=0.7071*c0")
     lim = float(c.get("limpia") or 0)
     if lim > 0:
         f.append("highpass=f=100")
-    if c.get("pareja"):                              # el nivelador de diálogo de DaVinci sube la voz: MEDIDO en esas dos, +1,9 y +5,5 dB
-        f.append("volume=3dB")
     if lim >= 70:                                    # en los largos el aislamiento va más fuerte (se colaba el DJ)
         f.append("afftdn=nr=5:nf=-50")
     v = float(c.get("velocidad") or 1.0)
@@ -1321,7 +1420,7 @@ def mezclar(linea, a, b, ruta, log=None, cancelado=lambda: False):
                 if log:
                     log("Aviso: un sonido no entró en la mezcla (%s)" % str(e)[:160])
     mezcla.flush()
-    del mezcla
+    mezcla = None                                    # (suelta el archivo)
     if grave is not None:                            # (sin su música o su voz no se entrega)
         raise RuntimeError("no se pudo leer un sonido: %s" % str(grave)[:200])
     return ruta
@@ -1335,8 +1434,9 @@ class Ahora:
     """Cada AHORA_S, en DATOS/editor_propio: ahora.json y ahora.jpg (el cuadro que se está haciendo). Su forma, en docs/LINEA.md
     («El avance»). La ventana solo los lee. Nunca falla hacia afuera."""
 
-    def __init__(self, linea, m, salida, tramos, a, b, cual=(1, 1)):
+    def __init__(self, linea, m, salida, tramos, a, b, cual=(1, 1), piso=0.0, suelo=0.0):
         self.l, self.m, self.a, self.b, self.t0 = linea, m, a, b, time.time()
+        self.piso, self.suelo = piso, suelo          # (al volver a empezar con el procesador, el % sigue desde donde iba)
         self.d = {"v": 1, "evento": linea.get("evento") or "", "linea": linea.get("nombre") or "", "video": os.path.basename(salida),
                   "cual": cual[0], "cuantos": cual[1], "paso": "tomas", "seg": round(a / m.fps, 2), "toma": "", "ruta": ""}
         self.tramos = {t: 0 for t in tramos}
@@ -1380,7 +1480,7 @@ class Ahora:
                     f = None
             va, total = time.time() - self.t0, float(self.b - self.a)
             nuevos = hechos - self.de_antes
-            d = dict(self.d, pct=round(100.0 * hechos / total, 1), hecho_s=round(hechos / self.m.fps, 1), tramos=tramos,
+            d = dict(self.d, pct=round(max(self.suelo, self.piso + (100.0 - self.piso) * hechos / total), 1), hecho_s=round(hechos / self.m.fps, 1), tramos=tramos,
                      total_s=round(total / self.m.fps, 1), hora=round(time.time(), 1),
                      falta_s=0 if self.d["paso"] in ("listo", "cortado", "fallo") else
                      round((total - hechos) * va / nuevos + 3.0) if va > 4 and nuevos > 24 else None)
@@ -1414,7 +1514,8 @@ class Ahora:
         self.hilo.join(2)
         if error:
             self.d["error"] = str(error)[:300]
-        self.paso(que)
+        if que:
+            self.paso(que)
 
 
 # ------------------------------------------------------------------ todo junto
@@ -1474,15 +1575,33 @@ def hacer(linea, salida, avance=None, cancelado=None, log=None, cual=(1, 1)):
     if faltan:
         raise RuntimeError("no encuentro %d archivo%s del material: %s" % (len(faltan), "" if len(faltan) == 1 else "s",
                                                                          ", ".join(os.path.basename(f) for f in faltan[:3])))
+    va = [0.0]                                       # lo que ya marca la barra: aunque haya que volver a empezar, nunca retrocede
+
+    def anda(p, piso=0.0):
+        va[0] = max(va[0], piso + (100.0 - piso) * p / 100.0)
+        if avance:
+            avance(va[0])
     cod = codificador()
-    try:
-        return _con(cod, linea, salida, a, b, avance, cancelado, log, cual)
-    except SinCodificador as ex:                     # la tarjeta falló a medias (memoria, el controlador, otro programa): el procesador
-        if cod == "libx265":
-            raise
-        log("Aviso: %s no pudo con el video (%s): lo hago con el procesador, tarda más." % (cod, str(ex)[:200]))
+    if cod == "libx265":
+        return _con(cod, linea, salida, a, b, anda, cancelado, log, cual)
+    # la tarjeta puede fallar a medias (se llenó su memoria, no deja más codificadores a la vez, la usa otro programa): lo que falta, con la
+    # mitad de tramos a la vez y luego de uno en uno; y si tampoco, todo con el procesador (los tramos de uno y otro no se pueden unir)
+    hilos = _hilos(_lector(cod))
+    for hilos in (hilos, max(1, hilos // 2), 1) if hilos > 1 else (1, 1):
+        try:
+            return _con(cod, linea, salida, a, b, anda, cancelado, log, cual, hilos, suelo=va[0])
+        except SinCodificador as ex:
+            porque = ex
+            log("Aviso: %s falló con %d a la vez (%s)." % (cod, hilos, str(ex)[:200]))
+            if isinstance(ex, Trabado):
+                break
+    log("Aviso: %s no pudo con el video: lo hago con el procesador, tarda más." % cod)
+    shutil.rmtree(porque.carpeta, ignore_errors=True)
+    _COD["fallos"] += 2 if isinstance(porque, Trabado) else 1
+    if _COD["fallos"] > 1:                           # (una vez pudo ser la memoria: el video siguiente la prueba de nuevo)
         _COD["n"] = "libx265"
-        return _con("libx265", linea, salida, a, b, avance, cancelado, log, cual)
+    piso = va[0]
+    return _con("libx265", linea, salida, a, b, lambda p: anda(p, piso), cancelado, log, cual, piso=piso, suelo=piso)
 
 
 VIEJOS_DIAS = 10
@@ -1523,9 +1642,9 @@ def _sitio_tramos(huella, salida, segundos):
     return c
 
 
-def _con(cod, linea, salida, a, b, avance, cancelado, log, cual):
+def _con(cod, linea, salida, a, b, avance, cancelado, log, cual, hilos=None, piso=0.0, suelo=0.0):
     lee = _lector(cod)
-    hilos = _hilos(lee)
+    hilos = hilos or _hilos(lee)
     m = Montaje(linea, hilos_dec=max(2, (os.cpu_count() or 4) // (hilos + 1)), lee=lee)
     t0 = time.time()
     _limpiar_viejos()
@@ -1535,11 +1654,15 @@ def _con(cod, linea, salida, a, b, avance, cancelado, log, cual):
     log("Editor propio: %d x %d, %d cuadros en %d tramos (%d %% de un tirón), %d a la vez, con %s; las tomas las lee %s." % (
         m.W, m.H, b - a, len(tramos), round(100.0 * solos / (b - a)), hilos, cod, {"": "el procesador"}.get(m.lee, "la tarjeta (%s)" % m.lee)))
     hechos, can, fallo = {"n": 0}, threading.Lock(), []
-    ahora = Ahora(linea, m, salida, [(x, y) for x, y, _q in tramos], a, b, cual)
+    ahora = Ahora(linea, m, salida, [(x, y) for x, y, _q in tramos], a, b, cual, piso, suelo)
     try:
         return _hacer(linea, salida, m, tramos, a, b, cod, hilos, carpeta, ahora, hechos, can, fallo, avance, cancelado, log, t0)
     except (Cortado, KeyboardInterrupt, SystemExit):
         ahora.acabar("cortado")
+        raise
+    except SinCodificador as ex:
+        ex.carpeta = carpeta
+        ahora.acabar(*(("fallo", ex) if cod == "libx265" else (None,)))          # (con la tarjeta, hacer() sigue de otra manera)
         raise
     except BaseException as ex:
         ahora.acabar("fallo", ex)
@@ -1579,22 +1702,33 @@ def _hacer(linea, salida, m, tramos, a, b, cod, hilos, carpeta, ahora, hechos, c
                     _hacer_tramo(m, x, y, r, cod, suma, lambda: cancelado() or bool(fallo), ahora)
                 sellos[r] = _bien(r, y - x)
                 if not sellos[r]:
-                    raise RuntimeError("salió incompleto")
+                    raise (RuntimeError if como == "directo" or cod == "libx265" else SinCodificador)("salió incompleto")
                 ahora.tramo_hecho((x, y))
                 return r
-            except Cortado:
+            except (Cortado, Trabado):
                 raise
             except Exception as ex:
                 paso(-mio[0])
                 if como == "otra vez":
                     raise
                 if como != "directo":
-                    time.sleep(2.0 if isinstance(ex, SinCodificador) else 0.2)       # (que otro suelte la tarjeta)
+                    time.sleep(RESPIRO_S if isinstance(ex, SinCodificador) else 0.2)
                 log("Aviso: el tramo %.1f-%.1f s falló (%s): lo intento %s." % (
                     x / m.fps, y / m.fps, str(ex)[:200], "cuadro a cuadro" if como == "directo" else "otra vez"))
     audio = os.path.join(carpeta, "mezcla_%d_%d.f32" % (a, b))
+    listo = os.path.splitext(audio)[0] + ".m4a"
+
+    def sonar():
+        """La mezcla, y de una vez codificada mientras se hacen los tramos (en un video de 30 min eran 40 s al final, esperándola)."""
+        if not mezclar(linea, a, b, audio, log, cancelado):
+            return None
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", audio, "-c:a", "aac", "-b:a",
+                            "320k", listo], stdin=subprocess.DEVNULL, capture_output=True, timeout=1800, creationflags=NADA)
+        if r.returncode:
+            raise RuntimeError(r.stderr.decode("utf-8", "replace")[-200:])
+        return listo
     with ThreadPoolExecutor(hilos + 1, thread_name_prefix="tramo") as ex:
-        fa = ex.submit(mezclar, linea, a, b, audio, log, cancelado)
+        fa = ex.submit(sonar)
         # primero lo que más tarda (lo compuesto, lo más largo): que al final no se quede uno solo trabajando
         fus = {ex.submit(uno, x, y, q): (x, y, q) for x, y, q in sorted(tramos, key=lambda z: ((z[1] - z[0]) * (0.25 if z[2] else 1.0)),
                                                                         reverse=True)}
@@ -1610,17 +1744,19 @@ def _hacer(linea, salida, m, tramos, a, b, cod, hilos, carpeta, ahora, hechos, c
         except Exception as exx:                     # (un video sin sonido no se entrega: otra vez y, si no, falla)
             if not (fallo or cancelado()):
                 log("Aviso: la mezcla del sonido falló (%s): la hago otra vez." % exx)
-                con_audio = mezclar(linea, a, b, audio, log, cancelado)
+                con_audio = sonar()
     if cancelado():
         raise Cortado()
     if fallo:
-        raise next((x for x in fallo if not isinstance(x, Cortado)), fallo[0])
+        raise min(fallo, key=lambda x: (isinstance(x, Cortado), not isinstance(x, Trabado), not isinstance(x, SinCodificador)))
     if len(set(sellos.values())) > 1:                # uno de un tirón salió codificado distinto: se rehace compuesto, como los demás
         bueno = next((sellos[r] for (_x, _y, q), r in rutas_t if not q), None) or collections.Counter(sellos.values()).most_common(1)[0][0]
         for k, ((x, y, q), r) in enumerate(rutas_t):
             if sellos[r] != bueno:
                 log("Aviso: el tramo %.1f-%.1f s salió con otra codificación: lo rehago." % (x / m.fps, y / m.fps))
                 rutas_t[k] = ((x, y, q), uno(x, y, q, True))
+        if len(set(sellos.values())) > 1:            # (unidos así, unos se verían y otros no)
+            raise (RuntimeError if cod == "libx265" else Trabado)("cada tramo sale con otra codificación")
     t1 = time.time()
     ahora.paso("uniendo")
     lista = os.path.join(carpeta, "lista.txt")
@@ -1631,7 +1767,7 @@ def _hacer(linea, salida, m, tramos, a, b, cod, hilos, carpeta, ahora, hechos, c
     tmp = os.path.splitext(salida)[0] + ".haciendo" + ext
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lista]
     if con_audio:
-        cmd += ["-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", audio, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "320k"]
+        cmd += ["-i", con_audio, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"]
     cmd += ["-c:v", "copy", "-tag:v", "hvc1", "-movflags", "+faststart", tmp]
     r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800, creationflags=NADA)
     if r.returncode != 0:

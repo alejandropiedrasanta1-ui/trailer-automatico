@@ -39,6 +39,9 @@ import time
 if "--completo" not in sys.argv:      # (23-dic) «sin tarjeta» de verdad: las caras y las huellas se iban a ella si estaba libre
     for _k, _v in (("CUDA_VISIBLE_DEVICES", "-1"), ("TRAILER_DML", "0"), ("TRAILER_ACEL_CUDA", "0")):
         os.environ.setdefault(_k, _v)
+# (25-dic, MEDIDO: el de 3 min con el evento del programa instalado, 352 s de procesador con los 24 hilos de numpy y 42 con uno; el plan, el
+# mismo) numpy con un solo hilo: los suyos giran en vacío mientras se esperan y, con el equipo cargado, se lo comían entero
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROG = os.path.dirname(AQUI)

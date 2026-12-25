@@ -257,6 +257,9 @@ nota "$(echo "$MINI" | head -1)"
 [ -n "$REAL" ] && [ "$DICE" = "$REAL" ] && ok "dice que sirve desde macOS $DICE, y es verdad" \
     || falla "dice que sirve desde macOS $DICE y pide el $REAL:$(echo "$MINI" | sed -n '2,4p' | tr -s ' \n' ' ')"
 
+PIEZAS="$(python3 "$(dirname "$0")/piezas_mac.py" "$APP" 2>&1)" && ok "sus $(echo "$PIEZAS" | head -1 | cut -c1-90)" \
+    || falla "le faltan librerias: $(echo "$PIEZAS" | sed -n '2,5p' | tr -s ' \n' ' ' | cut -c1-260)"
+
 # ---- 3. primer arranque: lo que hacia el instalador lo hace el programa
 for i in $(seq 1 120); do [ "$(cat "$DATOS/instalado.txt" 2>/dev/null)" = "$VN" ] && break; sleep 2; done
 sleep 4

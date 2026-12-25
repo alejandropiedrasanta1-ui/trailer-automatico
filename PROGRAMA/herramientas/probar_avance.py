@@ -147,8 +147,28 @@ def analizar_junto():
     assert r["analizar"] == 300 and r["ia"] == 3302 and r["ia_juez"] == 2000 and r["ia_voces"] == 259, r
 
 
+def paso_acabado():
+    """(25-dic, VISTO en la boda 62: dos minutos con «guardando el proyecto», que son 0,03 s) Lo último que hizo DaVinci con un video no se
+    queda puesto cuando ya empezó el que sigue."""
+    print("\n=== Un paso que acabó no se queda puesto ===")
+    cinco = [x for x in PASOS if x[0] != "ia"]
+    pg = progreso.Progreso(cinco, ETAPAS, {k: 100 for k, _n in cinco}, ["1min", "VERTICAL 1min"], 0.0)
+    for t, m in ((1, "== Conectando con DaVinci Resolve =="), (2, "== Armando timelines =="),
+                 (3, "  @fase %s - VIDEO FINAL HORIZONTAL 1 MIN | poniendo efectos de sonido y luces" % EV),
+                 (9, "%s - VIDEO FINAL HORIZONTAL 1 MIN lista: 39 clips, 0 igualados en color" % EV),
+                 (9, "  @fase %s - VIDEO FINAL HORIZONTAL 1 MIN | guardando el proyecto" % EV)):
+        pg.linea(m, t)
+    assert "guardando" in pg.estado(9)["ahora"], pg.estado(9)["ahora"]
+    pg.linea("  @fase %s - VIDEO FINAL HORIZONTAL 1 MIN |" % EV, 10)       # (la línea llega sin el espacio del final)
+    pg.linea("== Formato vertical (9:16): lo vertical y lo horizontal recortado a lo importante ==", 10)
+    pg.linea("== Analizando material ==", 11)
+    ver(pg, 60, "ya hace el vertical")
+    assert "guardando" not in pg.estado(60)["ahora"], pg.estado(60)["ahora"]
+
+
 editado()
 armado_continuado()
+paso_acabado()
 PASOS = [x for x in PASOS if x[0] != "ia"]          # las dos corridas otra vez, con «Analizar» en un solo paso (2820)
 print("\n########## con «Analizar» en un solo paso")
 armado_continuado()
