@@ -193,8 +193,13 @@ def _arroba(destino, dia, de, an):
         pon(rev[min(bisect.bisect_left(ks, va * rev[-1][2] / float(total)), len(rev) - 1)][1], da.anotar_mirada, i)
     # las caras: las huellas y los recortes que dejó (cuadros/_caras)
     try:
-        with open(os.path.join(an, "caras.json"), encoding="utf-8") as f:
-            huellas = json.load(f)["huellas"]
+        import caras
+        # (25-dic, mejora 3071) cada huella en su archivo: la de ahora y, si ese evento no la tiene, la de antes
+        f3 = os.path.join(an, "caras_v3.json")
+        with open(f3 if os.path.isfile(f3) else os.path.join(an, "caras.json"), encoding="utf-8") as f:
+            j = json.load(f)
+        version, medias = j.get("version"), j.get("personas") or {}
+        huellas = {k: [caras._DeAntes(c, medias) if isinstance(c, dict) else c for c in h] for k, h in j["huellas"].items()}
         cambios, por_h, van = da.cambios_de_nombre(an), {}, []
         de_nombre = {}
         for k in huellas:
@@ -218,8 +223,7 @@ def _arroba(destino, dia, de, an):
         if cs and por_h:
             for q, (n, j) in enumerate(van):
                 caras_l.append((cs[0] + (cs[-1] - cs[0]) * q / float(max(1, len(van) - 1)), da._linea("cara", n, j)))
-            import caras
-            todas, de_g, _c, nombre = caras._grupos(por_h)
+            todas, de_g, _c, nombre = caras._grupos(por_h, version)
             pon(cs[-1] + 1, da.anotar_personas, por_h, todas, de_g, nombre, a=caras_l)
     except (OSError, ValueError, KeyError) as e:
         print("sin caras: %r" % e)
