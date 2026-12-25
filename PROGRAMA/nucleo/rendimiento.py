@@ -716,6 +716,7 @@ def proveedores_onnx():
                 os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() != "-1":
             try:
                 import onnxruntime as ort
+                ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
                 if "DmlExecutionProvider" in ort.get_available_providers():
                     p.insert(0, "DmlExecutionProvider")
             except Exception:
@@ -781,6 +782,7 @@ def sesion_onnx(ruta, hilos=1, paralelo=1):
     usarian a la vez en el procesador (las caras, 8): con formas fijas se mide una vez y DirectML se queda solo si da al
     menos 0,8 veces lo que darian esos hilos (una tarjeta integrada muy chica puede ir peor)."""
     import onnxruntime as ort
+    ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
 
     def nueva(provs):
         op = ort.SessionOptions()
@@ -837,6 +839,7 @@ def _decision_ruta():
 def _decision_clave(ruta, hilos, paralelo):
     try:
         import onnxruntime as ort
+        ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
         st = os.stat(ruta)
         return "|".join(str(x) for x in (os.path.normcase(os.path.abspath(ruta)), st.st_size, int(st.st_mtime), hilos,
                                          paralelo, ort.__version__, round(vram_gb(), 1), os.cpu_count()))

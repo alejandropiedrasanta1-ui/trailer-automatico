@@ -97,6 +97,7 @@ def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0, otra=True):
     import torch
     try:
         import onnxruntime as ort
+        ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
     except ImportError:
         return None
     ruta = os.path.join(carpeta, nombre + ".onnx")

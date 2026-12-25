@@ -62,6 +62,7 @@ def _red(nombre):
                 _redes[nombre] = np.load(ruta).astype(np.float64)
             else:
                 import onnxruntime as ort
+                ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
                 op = ort.SessionOptions()
                 op.log_severity_level, op.intra_op_num_threads, op.inter_op_num_threads = 3, 1, 1
                 with open(ruta, "rb") as f:                      # por bytes: una ruta con acentos no siempre la abre

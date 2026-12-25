@@ -1076,6 +1076,7 @@ def _sesion_caras():
         if _yunet["s"] is None and not _yunet["falla"]:
             try:
                 import onnxruntime as ort
+                ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
                 op = ort.SessionOptions()
                 op.log_severity_level = 3
                 op.intra_op_num_threads = 1

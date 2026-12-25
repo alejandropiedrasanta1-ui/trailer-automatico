@@ -65,6 +65,7 @@ def _sesion_ia(vertical=False, procesador=False):
                 s = None
         if s is None:
             import onnxruntime as ort
+            ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
             op = ort.SessionOptions()
             op.log_severity_level = 3
             op.intra_op_num_threads = hilos

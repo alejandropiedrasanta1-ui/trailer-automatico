@@ -657,6 +657,7 @@ class _Novios(threading.Thread):
             import types
             import caras
             import onnxruntime as ort
+            ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
             op = ort.SessionOptions()
             op.log_severity_level, op.intra_op_num_threads, op.inter_op_num_threads = 3, 1, 1
             ses = ort.InferenceSession(caras._ruta("face_detection_yunet_2023mar.onnx"), op, providers=["CPUExecutionProvider"])
