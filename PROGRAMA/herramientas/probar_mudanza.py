@@ -604,7 +604,6 @@ def p26_despistes(aqui, lejos):
     u, casa = Usuario(aqui), os.path.join(lejos, "casa")
     u.correr(casa)
     limpiar(os.path.join(casa, "Proxies"))
-    fuera = aqui + " fuera"
     c, fin, _ = u.correr(casa, "liberar", antes="d0 = os.path.isdir\nos.path.isdir = lambda p: False if str(p).lower().startswith(%r) else d0(p)" % os.path.normcase(aqui))
     ver(len(json.loads(fin.split(" ", 1)[1])[1]) == 5, "sin conectar: no se olvida de nada", fin)
     c, fin, err = u.correr(casa, "liberar")

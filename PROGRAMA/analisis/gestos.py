@@ -73,15 +73,6 @@ def _angulos(m):
             math.degrees(math.atan2(r[2][1], r[2][2])))
 
 
-def _giro(m):
-    """Grados de giro (izquierda-derecha) e inclinacion (arriba-abajo) de la cabeza por su matriz 4x4."""
-    try:
-        g, c = _angulos(m)
-        return max(abs(g), abs(c))
-    except Exception:
-        return None
-
-
 def _foco(gris):
     """Foco de un recorte en gris (array 0-255): varianza del laplaciano x1000 (como la nitidez de las fotos)."""
     import numpy as np

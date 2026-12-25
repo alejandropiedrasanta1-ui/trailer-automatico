@@ -13,7 +13,7 @@ import shutil
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QMimeData, QObject, QPointF, Qt, QThread, QTimer, QUrl
+from PySide6.QtCore import QEvent, QMimeData, QPointF, Qt, QThread, QTimer, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QKeyEvent
 from PySide6.QtWidgets import QApplication
 

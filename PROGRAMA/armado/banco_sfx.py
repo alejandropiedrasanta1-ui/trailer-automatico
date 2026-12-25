@@ -280,12 +280,6 @@ def _motivo_forma(m, pista):
         sube, baja)
 
 
-def descartes():
-    """(21-dic, mejora 2495) [(ruta, motivo)] de cada sonido del banco que NO se usa, tal como salió de banco()."""
-    banco()
-    return list(_MEDIDAS.get("_fuera") or [])
-
-
 def hay():
     b = banco()
     return bool(b.get("whoosh")) and bool(b.get("golpe"))

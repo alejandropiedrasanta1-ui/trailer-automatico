@@ -31,8 +31,6 @@ import piezas
 from piezas import px
 
 _sonando = {"n": 0, "proc": None, "hasta": 0.0, "cola": None, "candado": threading.Lock()}
-PAPELES = {"INTRO": "apertura (con las fotos)", "ROMANTICA": "romántica (maquillaje, iglesia)", "FIESTA": "fiesta",
-           "EPICA": "épica (final)"}
 
 
 def _mci(orden):
@@ -157,14 +155,6 @@ def _tocar(abierto, ruta, desde, seg, turno):
             winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
     except Exception:
         pass
-
-
-def _papel(nombre):
-    base = os.path.splitext(nombre)[0].upper()
-    for k, v in PAPELES.items():
-        if k in base:
-            return v
-    return ""
 
 
 PAPEL_TXT = {"apertura": "Apertura", "romantica": "Romántica", "fiesta": "Fiesta", "epica": "Épica"}
@@ -657,17 +647,6 @@ def _aparecer(w):
             pass
     a.finished.connect(fin)
     a.start(a.DeletionPolicy.DeleteWhenStopped)
-
-
-class ListaCanciones(CancionesEstilo):
-    """(compatibilidad) La lista de antes: un estilo por su carpeta."""
-
-    def __init__(self, carpeta, parent=None):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("musica_propia", rutas.codigo("musica_propia.py"))
-        mp = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mp)
-        super().__init__(os.path.basename(carpeta), mp, None, parent)
 
 
 _FOTOS_INTRO = {}               # (1.9.0) ruta -> QImage ya leida (1280 px): otra intro con las mismas fotos no relee

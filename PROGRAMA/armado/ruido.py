@@ -39,7 +39,6 @@ RUTA_DRX_INFO = os.path.join(DIR_DAVINCI, "ruido.json")
 # «Quitar ruido») y en el 2 este, tal cual (drx_nodos copia su nodo 2). capturar_nodo2() lo guarda del clip de DaVinci.
 RUTA_NODO2 = os.path.join(DIR_DAVINCI, "nodo2.drx")
 RUTA_NODO2_INFO = os.path.join(DIR_DAVINCI, "nodo2.json")
-ETIQUETA_DAVINCI = "RUIDO DE DAVINCI"
 # medida de ruido_tomas x1000 -> de N1 a N5. Con ruido puesto a proposito: 0.8/255 da 5 a 6; 1.5/255, 9 a 11;
 # 3.1/255, 16 a 20; 5.6/255, 28 a 36. Una toma limpia da de 2.5 a 3.6.
 UMBRALES = (5.0, 9.0, 16.0, 28.0)
@@ -990,11 +989,6 @@ def _nitidez_donde_hace_falta(g, n2, blanda):
         g.SetNodeLabel(2, ETIQUETA_SIN_NITIDEZ)
     except Exception:
         pass
-
-
-def aplicar_a_item(item, intensidad, medida=None):
-    """Como aplicar(), solo con el filtro del programa. Devuelve True si se pudo."""
-    return aplicar(item, intensidad, medida) is not None
 
 
 def resumen(cuenta):

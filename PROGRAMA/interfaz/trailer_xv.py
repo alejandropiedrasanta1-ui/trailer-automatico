@@ -110,19 +110,6 @@ def _cuantos(n, tipo):
     return "%d %s" % (n, nombre[0] if n == 1 else nombre[1])
 
 
-def _fecha_bonita(iso):
-    """'2026-11-07' -> 'sábado 7 de noviembre'."""
-    import datetime
-    try:
-        f = datetime.date.fromisoformat(str(iso))
-    except (ValueError, TypeError):
-        return str(iso or "otra fecha")
-    dias = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
-    meses = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
-             "noviembre", "diciembre")
-    return "%s %d de %s" % (dias[f.weekday()], f.day, meses[f.month - 1])
-
-
 ESTILO_DEFECTO = "EMOTIVO"       # (1.8.5) la musica de fabrica, hasta que la persona elija otra
 
 
@@ -760,7 +747,7 @@ def app():
     from PySide6.QtGui import (QColor, QIcon, QPainter, QPixmap, QPen, QBrush, QFont, QPainterPath,
                                QRadialGradient, QLinearGradient, QImageReader, QRegion)
     from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame,
-                                   QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
+                                   QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
                                    QPushButton, QSizeGrip, QSlider, QStackedWidget, QVBoxLayout, QWidget, QScrollArea, QSizePolicy,
                                    QButtonGroup)
     import qt_kit
@@ -2387,7 +2374,7 @@ def app():
             # el astrolabio va en un hueco que toma el espacio libre y NO esta en el layout: asi su tamano fijo no impide
             # achicar la ventana (en una laptop de 768 px de alto no cabia); _centrar_boton lo pone en medio.
             # (1.6.0) Es la imagen del astrolabio de la maqueta (Higgsfield); trabajando, el de la ventana verde con el
-            # avance real encima. Misma API que boton_go.BotonGo.
+            # avance real encima.
             self.hueco_boton = QWidget()
             self.hueco_boton.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             self.hueco_boton.setMinimumHeight(160)
@@ -11272,25 +11259,6 @@ def app():
             qt_kit.correr_en_hilo(self, lambda: orden_apagar(True), listo, baja=True)
             self._avisar("Apagando la PC en 1 minuto…", "warn", ("No apagar", self._no_apagar))
 
-        def _indexar_fondo(self):
-            """Al final y sin esperar: IntelliSearch (Better, con rostros) para buscar en DaVinci por lo que se ve o por
-            persona. Va de un video a la vez y cede el paso si se pulsa ▶ otra vez."""
-            if self.trabajo is not None or getattr(self, "indexando", False):
-                return
-            import indexar
-            self.indexando = True
-            self._avisar("DaVinci está mirando tus videos (para que puedas buscar por lo que se ve; sigue trabajando).")
-
-            def listo(res, error):
-                self.indexando = False
-                if self.trabajo is not None:
-                    return
-                if error is not None:
-                    self._avisar("IntelliSearch no terminó: %s" % error, "warn")
-                elif res and res.get("intellisearch"):
-                    self._avisar("Listo: ya puedes buscar tus videos en DaVinci (por lo que se ve, «pastel», «anillos», o por persona).")
-            qt_kit.correr_en_hilo(self, lambda: indexar.indexar(registro.info, intellisearch=True), listo)
-
         def _fallo(self, texto):
             if getattr(self, "_reinicio_auto", False):     # (2-dic) lo cortó _revisar_senal: sigue solo, sin error
                 self._reinicio_auto = False
@@ -12023,7 +11991,7 @@ def app():
     # Mientras esa lista se arma (0,2 s), aqui se hace lo que no necesita letras: cargar el codigo de la escena de
     # Inicio y de las paginas (0,1 s de puro Python). Despues el estilo ya pide fuentes y esperaria igual.
     try:
-        import escena_go, linea_dia, piezas, animacion  # noqa: F401   (1.6.0: boton_go ya no se usa)
+        import escena_go, linea_dia, piezas, animacion  # noqa: F401
         # (1.9.32) las mascaras de los iconos, leidas en su hilo mientras se arma la ventana
         threading.Thread(target=piezas.precargar_mascaras, name="iconos", daemon=True).start()
     except Exception:

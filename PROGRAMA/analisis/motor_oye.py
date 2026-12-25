@@ -22,7 +22,6 @@ import re
 import subprocess
 import sys
 import threading
-import time
 
 os.environ.setdefault("USE_HUB_KERNELS", "0")            # ver ia_propia: sin esto transformers 5.27 no carga nada
 os.environ["TRANSFORMERS_VERBOSITY"] = "error"

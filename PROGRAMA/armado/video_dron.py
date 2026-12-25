@@ -105,11 +105,6 @@ def tomas(items):
     return [i for i in items or [] if i.get("tipo") == "dron" and not i.get("descartar") and i.get("ruta")]
 
 
-def util_s(plan, drones):
-    """Segundos de dron que se ven bien (Planificador.utiles), para el registro."""
-    return sum(b - a for v in drones for a, b in plan.utiles(v))
-
-
 # ------------------------------------------------------------------------------------------------- las tomas
 def _mov(v, x, largo, paso=0.5):
     """Cuánto se mueve la imagen (px por cuadro, la «vista» de cada medio segundo) en ese tramo, o None. La media de

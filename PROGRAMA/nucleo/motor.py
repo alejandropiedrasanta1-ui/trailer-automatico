@@ -750,19 +750,6 @@ def _entrega_vertical(version):
         guardar_estado(est)
 
 
-def _guardar_proyecto(log=print):
-    """Guarda el proyecto de DaVinci abierto (el del evento) para que lo armado sobreviva a un apagón."""
-    try:
-        with CANDADO:
-            r = conectar_resolve(log)
-            pm = r.GetProjectManager()
-            p = pm.GetCurrentProject()
-            if p is not None and not _sin_titulo(p.GetName()):
-                rutas.guardar_proyecto(pm)
-    except Exception as ex:
-        log("Aviso: no se pudo guardar el proyecto de DaVinci (%s)" % ex)
-
-
 HOJA_DESDE_S = 600.0         # (1.9.34) solo los videos de 10 min o mas (15 y 30)
 HILOS_HOJAS = 2               # (4-dic) hojas a la vez (la tarjeta lee los cuadros clave)
 HOJA_CUADROS = 240           # como mucho estos cuadros por hoja (8 por fila)

@@ -312,7 +312,7 @@ class Estilo:
     pal = ('#7DFFB2', '#4FFFB0', '#4FD8FF', '#FFFFFF', '#B7FFE0', '#FFD166', '#B388FF', '#FF7BD5', '#FFB35C', '#E6C9FF', '#FFC857', '#FFE3A3')
     modo = 'espiral'                     # cómo se mueven las motas de la escena (EscenaGo._posiciones_particulas)
     perfiles = True                      # las motas usan los perfiles por fase de GO (EscenaGo.PERFIL)
-    ensambla = True                      # el astrolabio entra pieza a pieza: BotonGo no lo hace crecer
+    ensambla = True                      # el astrolabio entra pieza a pieza: el botón no lo hace crecer
     pasos_lista = True                   # la lista de pasos de la escena (Proceso pone sus tarjetas)
     cometas = True                       # los cometas que llevan cada paso a su etiqueta
 
@@ -1397,7 +1397,6 @@ class Proceso(Estilo):
 
 # --------------------------------------------------------------------------------------------------- registro
 ESTILOS = {c.clave: c for c in (Nebulosa, Astrolabio, Proceso)}
-ORDEN = tuple(ESTILOS.keys())
 POR_DEFECTO = 'astrolabio'               # v5.49: la propuesta B (el usuario: «deja por defecto la opción B»)
 
 

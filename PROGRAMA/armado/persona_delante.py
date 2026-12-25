@@ -27,7 +27,6 @@ import rutas
 PISTA = "PERSONA"
 TITULOS = ("TEXTO NOMBRE",)                     # los titulos que van detras de la persona
 EXT_MATERIAL = (".mp4", ".mov", ".mts", ".m4v", ".avi", ".mxf", ".jpg", ".jpeg")
-MIN_CENTRO, MAX_CENTRO = 0.04, 0.70
 
 
 def activo():

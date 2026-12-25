@@ -19,7 +19,6 @@ sin efectos de opacidad). Abierto, mira cada 3 s la cuenta de errores (sin disco
 Colores: negro y dorado del programa.
 """
 import math
-import os
 import time
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QVariantAnimation
@@ -30,7 +29,6 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPus
 import piezas
 import qt_kit
 import registro
-import rutas
 
 px = piezas.px
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")

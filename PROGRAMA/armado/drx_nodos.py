@@ -144,14 +144,6 @@ def cuantos(ruta_drx):
         return 0
 
 
-def _hace_nodo(ruta_drx, k):
-    """El campo 9 (TODO lo que hace) del nodo k (0 = el primero) de un .drx."""
-    _, _, pb = _cuerpo(open(ruta_drx, encoding="utf-8").read())
-    grafo = _leer(next(v for f, w, v in _leer(pb) if f == 1 and w == 2))
-    _, idx = _nodos(grafo)
-    return next((v for f, w, v in _leer(grafo[idx[k]][2]) if f == 9 and w == 2), b"")
-
-
 def _poner_9(nodo_pb, hace):
     nodo = [c for c in _leer(nodo_pb) if c[0] != 9]
     # el 9 va donde estaba (antes del 10): el orden de los campos como lo escribe DaVinci

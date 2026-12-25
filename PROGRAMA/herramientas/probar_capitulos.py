@@ -5,7 +5,6 @@ material. Dice «bien» o «MAL» de cada regla de derivados._subs_con_testigos 
 
     python PROGRAMA/herramientas/probar_capitulos.py
 """
-import datetime
 import os
 import sys
 import tempfile

@@ -179,10 +179,6 @@ def carpeta(nombre):
     return os.path.join(plantilla_ref.carpeta(), nombre)
 
 
-def es_automatica(info):
-    return bool((info or {}).get("automatico"))
-
-
 # --------------------------------------------------------------------------------------------- de dónde sale la música
 def _bases_verticales():
     """Las plantillas VERTICALES de fábrica (las que trae el programa), de la más larga a la más corta y con canciones

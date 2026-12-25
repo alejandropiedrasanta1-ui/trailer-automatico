@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """qt_kit.py - Lo minimo del kit de interfaz de CineCaptions que usa la escena de Inicio (escena_go, estilos_inicio,
-orbe_mecanica, boton_go): fuentes en pixeles, trabajo en un hilo e iconos de linea."""
+orbe_mecanica): fuentes en pixeles, trabajo en un hilo e iconos de linea."""
 import threading
 
 from PySide6.QtCore import QObject, Signal, Slot

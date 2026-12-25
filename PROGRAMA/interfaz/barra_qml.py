@@ -13,7 +13,6 @@ import sys
 import time
 
 from PySide6.QtCore import Qt, QUrl, QTimer, QPoint
-from PySide6.QtGui import QDesktopServices
 
 import rutas
 import piezas

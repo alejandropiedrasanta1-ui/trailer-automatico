@@ -43,7 +43,6 @@ SKILL_DIR = rutas.PROGRAMA
 #      efecto raro, las transiciones se ven feo»: doble imagen a cada rato): dentro de cada momento se corta al ritmo
 #      y el encadenado va solo donde ayuda: al entrar o salir de una camara lenta o una foto, y entre dos planos con
 #      un salto fuerte de luz (transiciones()). suaves_en queda vacio (se puede volver a poner por momento).
-ZONAS_TODAS = ["MAQUILLAJE", "IGLESIA", "FIESTA"]
 VERSIONES = [
     {"plantilla": "TRAILER XV - 1min", "sufijo": "1min", "seg": 60, "corte": (1.0, 2.2), "apertura": (0.6, 1.2),
      "grupo": "XV 1min - COLOR", "tr": {"zona": 14, "suave": 7, "suaves_en": (), "apertura": 3, "final": 30}},
@@ -101,7 +100,6 @@ INTROS = {"rampa": [5] * 8,                      # pareja: una foto cada 5 cuadr
           # Lo de cada foto va en su comp (_intro_comp); los destellos, en un overlay sobre la intro (overlays.intro)
           "destello": [7, 6, 5, 5, 5, 4, 4, 4],
           "byn": [9, 7, 6, 5, 4, 4, 3, 2]}
-INTRO_NOMBRES = {"byn": "B/N a color"}    # el nombre en la ventana (si no, la clave con mayuscula)
 INTRO_TIPO = "zoom"
 try:
     import motor as _motor_intro
@@ -1178,7 +1176,6 @@ CARPETAS_MOMENTO = {"MAQUILLAJE": "01 MAQUILLAJE", "IGLESIA": "02 IGLESIA", "FIE
                     "DESCARTADOS": "99 DESCARTADOS"}
 # Color y ruido por separado (universal): ruido en el nodo de cada clip, correccion en el nodo PRE-CLIP del
 # grupo de color de la version y el LOOK (LUT) en el nodo POST-CLIP. Cada uno se apaga por separado.
-DCTL_RUIDO = "MCP/XV_REDUCCION_RUIDO.dctl"
 DCTL_COLOR = "MCP/XV_CORRECCION_COLOR.dctl"
 DIR_LUT = rutas.DIR_LUT
 ACTIVAR_LUT = False               # (1.9.28, 1-dic, propuesta «2 NATURAL LIMPIO» elegida por la persona) sin look: el nodo
@@ -14834,10 +14831,6 @@ def _tamano_intro(tipo, f, dur):
     return ini + (1.0 - ini) * u
 
 
-def _zoom_rapido(item, dur):
-    return _intro_comp(item, dur, "zoom")
-
-
 def _intro_comp(item, dur, tipo="zoom"):
     comp = item.GetFusionCompByIndex(1) if item.GetFusionCompCount() else None
     comp = comp or item.AddFusionComp()
@@ -16175,7 +16168,6 @@ def elegir_ambientes(items, sufijo, zonas, fps, voces=(), excluir=()):
 
 # (3-dic, la persona: «las tomas de b-roll —el pastel, las mesas, las tomas cortas— no deben tener audio; todo sin audio.
 # Los videos largos con sonido —bailes, votos, el pastor, la mamá o el papá hablando, un discurso— van en video largo»)
-SONIDO_VIVO_CLAVES = ("vals", "baile", "votos", "discurso")
 EN_VIVO_MUDO_MAX_S = 45.0     # una toma de apoyo larga (sin razón para sonar) entra hasta esto, sin su audio
 EN_VIVO_QUIETA_MAX_S = 15.0   # (mejora 2651) ... y hasta esto si no cambia nada en ella (Planificador._no_cambia)
 QUIETA_CLIP = 0.885
@@ -16190,7 +16182,6 @@ DE_PIE_CUENTA_S = 20.0        # (mejora 2657) lo que una toma de pie en la que n
 IMPORTANTE_PARTE = 0.85       # (mejora 2650) lo que va en vivo cabe en esta parte de su capítulo (EN_VIVO)
 BAILE_CLIP_MIN = 0.21         # CLIP: «people dancing at a party» desde aquí (fotos de la boda 14-nov: baile 0,20-0,23,
 #                               lo común 0,13)
-SONIDO_VIVO_HABLA = ("VOTOS", "DECLARACION", "DISCURSO", "PASTOR", "BRINDIS")
 # (4-dic, la persona: «en tomas del pastel se escucha la voz de la gente; en tomas del vestido, el ruido del ambiente; no
 # debe agarrar el audio original de los B-rolls: el análisis debe detectar que es un B-roll») VISTO en el de 30 min de la
 # boda 14-nov: 071 (entrada de la novia, vestido), 081 (los novios posan en el jardín) y 087 («Decoración de mesa con
@@ -17632,7 +17623,7 @@ TEXTOS_LARGOS = {"capitulo": 7.5, "frase": 9.0, "gracias": 8.5, "separacion": 30
 CAPITULOS_EN_VIDEO = False
 TEXTO_PLANTILLA_S = 6.0                                  # hasta aqui se alargan titulo y actos (lo que el titulo de)
 LARGO_DESDE_SEG = 600                                     # versiones de 10 min o mas: las de 15 y 30
-CALIDAD_KBPS = 25000      # (1.9.28) YA NO SE USA: VideoQuality por la API no funciona en DaVinci 21.2; la calidad la pone el preajuste (entrega/preajuste.py, 25 Mb/s)
+# (1.9.28) la calidad la pone el preajuste (entrega/preajuste.py, 25 Mb/s): VideoQuality por la API no funciona en DaVinci 21.2
 TRAS_CORTE_S = 0.3                                        # el texto entra un poco despues del corte, no con el
 
 

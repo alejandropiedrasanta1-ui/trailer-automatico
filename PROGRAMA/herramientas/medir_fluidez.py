@@ -31,13 +31,6 @@ import collections
 from PySide6.QtCore import QTimer, Qt, QObject, QEvent
 
 
-def _corta(pila):
-    out = []
-    for x in reversed(pila):
-        out.append("%s:%d %s" % (os.path.basename(x.filename), x.lineno, x.name))
-    return " <- ".join(out)
-
-
 class _Pinta(QObject):
     """(1.9.12) Quien pinta: cada paintEvent por pieza (con su area) y cada recomposicion de la ventana entera."""
 

@@ -7,7 +7,7 @@ de la ventana / 2048): px(36) es «36 px de la maqueta».
   icono(tipo, color, lado) / qicono(...)   iconos de trazo dibujados (Segoe UI no trae ✓ ☰ ✎ ▶)
   Astrolabio      el boton GO: el astrolabio de la maqueta VIVO (videos de Higgsfield en recursos/animaciones: reposo,
                   despertar, trabajo, hecho, dormir) con el avance real dibujado encima; sin videos, la imagen quieta
-                  (recursos/astrolabio_*.png). Misma API que boton_go.BotonGo (poner_estado, poner_progreso...)
+                  (recursos/astrolabio_*.png). Su API: poner_estado, poner_progreso...
   Titulo, Adorno, Chip, Segmentado, Pasos, Versiones, Pila, VistaTitulo, BarraUso, Interruptor, BotonIcono, tarjeta()
 
 Solo PySide6: nada pesado al abrir (regla de arranque).
@@ -567,46 +567,6 @@ def icono(tipo, color, lado=16, grosor=None):
     return pm
 
 
-_ICONOS_IMG = {}
-_CANDADO_IMG = __import__("threading").Lock()
-
-
-def icono_imagen(tipo, color, lado=16, grosor=None):
-    """(1.9.37, la persona: «sigue puliendo trabones de la interfaz»; MEDIDO con medir_fluidez: al armar cada pagina QML
-    sus iconos se hacian en el hilo de la ventana, 50-350 ms de congelon) El mismo icono que icono() pero como QImage,
-    que se puede hacer FUERA del hilo de la ventana: el proveedor de QML (barra_qml) lo pide en su propio hilo."""
-    clave = (tipo, QColor(color).name(QColor.HexArgb), int(round(lado * 4)), grosor)
-    with _CANDADO_IMG:
-        im = _ICONOS_IMG.get(clave)
-    if im is not None:
-        return im
-    k = 4
-    T = max(4, int(round(lado * k)))
-    m = _mascara(tipo)
-    out = QImage(T, T, QImage.Format_ARGB32_Premultiplied)
-    out.fill(Qt.transparent)
-    p = QPainter(out)
-    if m is not None:
-        chica = m.scaled(T, T, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        p.drawImage(QPointF((T - chica.width()) / 2.0, (T - chica.height()) / 2.0), chica)
-        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
-        c = QColor(color)
-        g = QLinearGradient(0, 0, 0, T)
-        g.setColorAt(0.0, c.lighter(118))
-        g.setColorAt(0.55, c)
-        g.setColorAt(1.0, c.darker(110))
-        p.fillRect(QRectF(0, 0, T, T), g)
-    else:
-        p.setRenderHint(QPainter.Antialiasing)
-        p.scale(k, k)
-        _dibujar(p, tipo, QColor(color), float(lado), grosor)
-    p.end()
-    out.setDevicePixelRatio(k)
-    with _CANDADO_IMG:
-        if len(_ICONOS_IMG) > 600:
-            _ICONOS_IMG.clear()
-        _ICONOS_IMG[clave] = out
-    return out
 
 
 def qicono(tipo, color, lado=16):
@@ -772,13 +732,6 @@ def sin_recorte(botones):
         gruesa.setWeight(QFont.Bold)
         extra = QFontMetricsF(gruesa).horizontalAdvance(b.text()) - QFontMetricsF(normal).horizontalAdvance(b.text())
         b.setMinimumWidth(b.sizeHint().width() + max(0, int(math.ceil(extra))) + 2)
-
-
-def separador_v(alto=60):
-    s = QFrame()
-    s.setFixedSize(1, px(alto))
-    s.setStyleSheet("background: rgba(255,255,255,0.14);")
-    return s
 
 
 def separador_h():
@@ -2532,7 +2485,7 @@ class Astrolabio(QWidget):
     """El boton GO de la maqueta, vivo: los videos de Higgsfield (recursos/animaciones, animacion.Pelicula) del
     astrolabio en reposo (bucle), despertando al empezar, trabajando (bucle, con el avance real encima: arco verde y
     «62%»), celebrando al terminar y volviendo a dormir; al apretar, una onda y chispas. Sin ffmpeg o sin los videos
-    queda la imagen quieta (recursos/astrolabio_*.png) con la esmeralda que respira. Misma API que boton_go.BotonGo."""
+    queda la imagen quieta (recursos/astrolabio_*.png) con la esmeralda que respira."""
     clicked = Signal()
     # en astrolabio_trabajo.png: centro de la ventana verde y radio del arco (medidos sobre la imagen)
     CENTRO_T, RADIO_T = (0.523, 0.466), 0.178
@@ -2575,7 +2528,7 @@ class Astrolabio(QWidget):
         if self._peli is not None:                    # (1.9.12) otra pestaña: el video (y su ffmpeg) en pausa ya
             self._peli.pausar(True)
 
-    # ---- la API de boton_go.BotonGo que usa la ventana
+    # ---- la API que usa la ventana
     def poner_estado(self, estado, centro=None, tono=None):
         antes = self.estado
         self.estado = estado or "reposo"

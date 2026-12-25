@@ -27,8 +27,6 @@ TRANSICIONES = {
     "negro": ["mWedding 2 Transition Dim"],
     "desaturar": ["mWedding 2 Transition Desaturation"],
 }
-# (de la medida de la referencia: plantilla_ref) como cambia la imagen en el corte -> el rol de la transicion
-ROL_DE_CAMBIO = {"fundido": "suave", "destello": "luz", "negro": "negro", "desenfoque": "suave", "gris": "desaturar"}
 _CACHE = {"drfx": None, "n": {}}
 
 

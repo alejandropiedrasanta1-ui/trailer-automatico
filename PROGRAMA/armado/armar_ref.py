@@ -29,7 +29,6 @@ FUNDIDO_F = 10                         # cuadros del Cross Dissolve
 # fundido de la referencia (hasta 2,5 s) tapa casi todo un plano corto: tope en segundos y en parte de la toma
 PACK_SUAVE_MAX_S = 0.5
 PACK_SUAVE_MAX_TOMA = 0.3
-MARGEN_S = 0.4                         # material de sobra a cada lado de la toma (para el fundido)
 DCTL_COLOR = "MCP/XV_CORRECCION_COLOR.dctl"
 LOOK = "MCP/XV_1min_CINE_TEAL_ORANGE_REC709.cube"
 
@@ -1866,7 +1865,6 @@ def el_juez_repasa(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico=F
     que la IA dio por malo y la toma entera desmintió: juez_plan.desmentidos) lo mira además la IA GRANDE en dos
     cuadros frescos si cabe en la tarjeta (juez_plan._Fresco; en seco, no)."""
     import collections
-    import copy
     import juez_plan
     r = {"vistos": 0, "malos": 0, "trozo": 0, "toma": 0, "sigue": 0, "quedan": 0, "barridos": 0, "grande": 0,
          "motivos": collections.Counter()}
@@ -2833,7 +2831,6 @@ def _puntos_clip(hc, plan, item, ini, dur):
 
 
 CALCAR_MIN = 0.72                      # (30-nov) coseno de CLIP desde el que un instante del evento «es» ese plano
-CALCAR_MEJORA = 0.03                   # y cuanto tiene que ganarle a la toma que ya estaba
 CALCAR_SEPARACION = 0.6                # s entre dos usos de la misma toma
 CALCAR_FINO_S = 2.5                    # (30-nov, 2.a vuelta) alrededor del mejor cuadro cada 2 s se busca a 4 c/s...
 CALCAR_FINO_FPS = 4.0
@@ -5238,52 +5235,6 @@ def plan_ventana(analisis, info, tipo_evento="xv"):
                        "t": round(float(info["planos"][-1]["fin"]) if info["planos"] else 0, 1), "momento": "INTRO",
                        "id": "", "dur": round(float(info["final"]), 1)})
     return planos
-
-
-def _elegir_tomas_antes(analisis, info, tipo_evento, log=print):
-    """(la de antes: planos del plan alargados al hueco; se queda solo como referencia)"""
-    import importlib.util
-    s = importlib.util.spec_from_file_location("receta", rutas.codigo("receta.py"))
-    receta = importlib.util.module_from_spec(s)
-    s.loader.exec_module(receta)
-    g = receta._planes(analisis, tipo_evento, "vertical" if info.get("vertical", True) else "horizontal")
-    huecos = [p for p in info["planos"]]
-    planes = []
-    for ver, _tpl, _intro, zonas in g.get("PLANES") or []:
-        # (visto en la boda) sin la APERTURA: es un resumen que mezcla momentos y la plantilla volvia al maquillaje
-        # despues de la fiesta. Solo las zonas del dia, en su orden.
-        piezas = [p for z, _a, _b, ps in zonas if z != "APERTURA" for p in ps if p.get("tipo") != "foto"]
-        planes.append((ver.get("seg", 0), piezas))
-    planes.sort(key=lambda x: x[0])
-    piezas = next((ps for _s, ps in planes if len(ps) >= len(huecos)), planes[-1][1] if planes else [])
-    if not piezas:
-        raise RuntimeError("no hay tomas buenas para la plantilla")
-    # repartidas a lo largo del dia: se toman a saltos parejos (sin repetir la misma toma seguida)
-    n = len(huecos)
-    paso = len(piezas) / float(n)
-    elegidas, ultima = [], None
-    for k in range(n):
-        i = min(len(piezas) - 1, int(k * paso))
-        p = piezas[i]
-        if ultima is not None and (p.get("item") or {}).get("nombre") == ultima and i + 1 < len(piezas):
-            p = piezas[i + 1]
-        ultima = (p.get("item") or {}).get("nombre")
-        item = p.get("item") or {}
-        dur = float(huecos[k]["dur"])
-        ini = float(p.get("ini") or 0.0)
-        largo = float(item.get("dur") or 0.0)
-        if largo > 0:
-            # (visto) un fundido sin material de sobra a los lados pasaba por negro: MARGEN_S antes y despues
-            ini = max(min(MARGEN_S, max(0.0, largo - dur) / 2.0), min(ini, largo - dur - MARGEN_S))
-        elegidas.append((item, ini, dur))
-    final = None
-    for ver, _tpl, _intro, zonas in sorted(g.get("PLANES") or [], key=lambda x: -x[0].get("seg", 0)):
-        if zonas and zonas[-1][3]:                   # el final de siempre: la mejor foto de la persona (o su plano)
-            final = zonas[-1][3][-1]
-            break
-    log("  plantilla: %d huecos con %d tomas distintas (de un plan de %d planos)." % (
-        n, len({e[0].get("nombre") for e in elegidas}), len(piezas)))
-    return elegidas, final
 
 
 def _temblor_del_analisis(it, a, l):

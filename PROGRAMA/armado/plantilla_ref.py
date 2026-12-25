@@ -1930,7 +1930,6 @@ def _orden_natural(nombre):
 
 
 if __name__ == "__main__":                      # python plantilla_ref.py video1.mov [video2.mov ...]: solo detectar
-    import sys
     for r in sys.argv[1:]:
         d = detectar(r)
         print("== %s: %.1f s, %d planos, final %.1f s" % (os.path.basename(r), d["dur"], len(d["planos"]), d["final"]))

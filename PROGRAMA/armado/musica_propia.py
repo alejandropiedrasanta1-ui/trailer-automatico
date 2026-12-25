@@ -245,22 +245,6 @@ def baja_pico(ruta, ganancia_db=None, tope=-1.0):
         return 0.0
 
 
-def sin_letra(ruta):
-    """(mejora 2492) True si se SABE que la canción no lleva letra: una pista original del programa (instrumentales
-    por encargo: están en recursos/musica/<estilo> y no llevan « - » en el nombre), o lo dice su nombre («(PIANO)»,
-    «INSTRUMENTAL»…) o suena a piano solo (musica_ficha.letra). False = no se sabe (trátala como cantada)."""
-    if not _mejora(2492):
-        return False
-    try:
-        if not con_derechos(ruta) and os.path.normcase(os.path.abspath(ruta)).startswith(
-                os.path.normcase(os.path.abspath(CARPETA)) + os.sep) and BIBLIOTECA not in ruta:
-            return True
-        import musica_ficha
-        return musica_ficha.letra(ruta) == "no"
-    except Exception:
-        return False
-
-
 def _choque(previa, r):
     """(mejora 2490) 0 si `r` combina con la canción que suena antes (mismo tono, su relativo o uno vecino en el
     círculo de quintas), 1 si choca. 0 también sin canción previa, sin medida o con la mejora apagada: solo desempata."""
@@ -467,40 +451,6 @@ def biblioteca():
     return out
 
 
-INTRO_MAX_S = 45.0               # (21-dic) una canción así de corta, sin papel en el nombre, va de INTRO
-
-
-def papel_sugerido(ruta, medir=False):
-    """El papel mas probable de una cancion nueva, por su nombre y su carpeta (la persona lo cambia si no). medir
-    (21-dic): mide su largo si aún no está en musica_ficha (ffmpeg: NUNCA desde el hilo de la ventana, que lo llama
-    sin medir y usa solo lo ya medido)."""
-    import re
-    n = (ruta or "").upper().replace("\\", "/")
-    if papel_archivo(os.path.basename(n)):
-        return papel_archivo(os.path.basename(n))
-    if re.search(r"\b(FORZA|TIME|EPIC|EPICA|CAROL OF THE BELLS|POTTER)\b", n):
-        return "epica"
-    if "/FIESTA/" in n or any(p in n for p in ("DANCE", "MACARENA", "CALMA", "PALETA", "AFTERMOVIE")):
-        return "fiesta"
-    # (21-dic, la persona: «mejora la música cristiana») las palabras de las canciones cristianas: la adoración que sube
-    # es la épica, la alabanza alegre la fiesta, el himno y el piano lo suave (preparativos y ceremonia)
-    if re.search(r"ADORACI|WORSHIP|MAJEST|PODEROS|GLORIA|\bSANTO\b|ESP[IÍ]RITU|AVIVAMIENTO", n):
-        return "epica"
-    if re.search(r"HIMNO|HYMN|ORACI[OÓ]N|\bPAZ\b|PIANO|INSTRUMENTAL|VALS|BENDICI", n):
-        return "romantica"
-    if re.search(r"ALABANZA|PRAISE|CELEBRA|J[UÚ]BILO|GOZO|DANZA|ALEGR|FIESTA|CUMBIA", n):
-        return "fiesta"
-    # sin nada en el nombre: una canción de 45 s o menos es una INTRO (MEDIDO: las del programa duran 20-35 s y las
-    # demás 60 s o más); la energía y el tempo NO separan una romántica de una de fiesta (medido con las 40: se solapan)
-    try:
-        import musica_ficha
-        if 3.0 < float(musica_ficha.ficha(ruta, medir_si_falta=medir).get("dur") or 0) <= INTRO_MAX_S:
-            return "apertura"
-    except Exception:
-        pass
-    return "romantica"
-
-
 def agregar(estilo, origen, papel):
     """Copia `origen` a DATOS/musica/<estilo>/ con el papel en el nombre («02 ROMANTICA - Titulo.mp3»). La ruta nueva."""
     import re
@@ -533,11 +483,6 @@ def quitar(estilo, pista):
         shutil.move(pista["ruta"], destino)
         return
     _marcar_quitada(estilo, pista["nombre"], True)
-
-
-def devolver(estilo, nombre):
-    """Vuelve a poner una del programa que se habia quitado."""
-    _marcar_quitada(estilo, nombre, False)
 
 
 def _marcar_quitada(estilo, nombre, si):

@@ -24,7 +24,6 @@ CRUCE_S = 0.04                    # cruce de cada empalme (sin clic)
 ANTES_DEL_GOLPE_S = 0.02          # el empalme, justo antes del golpe del compás
 FUNDIDO_S = 2.5                   # el final: la canción se apaga así al acabar el video
 FRASES = (16, 12, 8, 4)           # largo de lo que se repite, en compases (de más a menos musical)
-PARECIDO_MIN = 0.80
 
 
 def _audio(ruta, hasta):
@@ -33,26 +32,6 @@ def _audio(ruta, hasta):
                         "s16le", "-"], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
     y = np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768.0
     return y.reshape(-1, 2)
-
-
-def _rasgos(ruta, compases, hasta):
-    """Un vector por compás: el mel (de musica_ia) de ese compás en 16 trozos, normalizado."""
-    import numpy as np
-    import musica_ia
-    esp = musica_ia.espectro(musica_ia._audio(ruta, 0.0, hasta))       # (cuadros, 128) a musica_ia.FPS
-    fps = float(musica_ia.FPS)
-    out = []
-    for a, b in zip(compases[:-1], compases[1:]):
-        ia, ib = int(a * fps), max(int(a * fps) + 2, int(b * fps))
-        trozo = esp[ia:ib]
-        if len(trozo) < 2:
-            out.append(None)
-            continue
-        idx = np.linspace(0, len(trozo) - 1, 16).astype(int)
-        v = trozo[idx].reshape(-1)
-        v = v - v.mean()
-        out.append(v / (np.linalg.norm(v) + 1e-9))
-    return out
 
 
 VENTANA_GOLPES = 8                # se comparan 8 golpes desde cada punto
@@ -95,26 +74,6 @@ def _empalme_por_golpes(rasgos, golpes, partes):
             puntos = p + PESO_LARGO * (j - i) / float(n) + (0.03 if i in inicios else 0.0)
             if mejor is None or puntos > mejor[3]:
                 mejor = (i, j, p, puntos)
-    return mejor[:3] if mejor else None
-
-
-def _mejor_empalme(rasgos, ultimo):
-    """(i, j, parecido): repetir los compases [i, j) y volver de j a i. j lo más tarde posible (hasta «ultimo»)."""
-    mejor = None
-    for frase in FRASES:
-        for j in range(ultimo, frase, -1):
-            i = j - frase
-            if j + 1 >= len(rasgos) or rasgos[i] is None or rasgos[j] is None:
-                continue
-            # lo que suena desde j (lo que se deja) contra lo que suena desde i (por donde se vuelve): 2 compases
-            p = float(rasgos[i] @ rasgos[j])
-            if rasgos[i + 1] is not None and rasgos[j + 1] is not None:
-                p = 0.5 * (p + float(rasgos[i + 1] @ rasgos[j + 1]))
-            puntos = p + 0.002 * j                    # a igual parecido, el más tardío (más canción antes del bucle)
-            if mejor is None or puntos > mejor[3]:
-                mejor = (i, j, p, puntos)
-        if mejor and mejor[2] >= PARECIDO_MIN:
-            break                                     # la frase más larga que empalma bien
     return mejor[:3] if mejor else None
 
 

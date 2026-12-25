@@ -37,8 +37,6 @@ import re
 import sys
 
 PASO = 0.5                    # s de cada casilla del mapa de la vista (build_trailers.PASO_CALIDAD)
-DUROS = ("al piso o sin gente", "grabada sin querer", "acomodando la cámara", "arranque malo", "final malo",
-         "mala de principio a fin", "algo delante", "ya la vio mal el juez")
 PARTE_MALA = 0.5              # con esta parte del plano en lo malo de un juez, ese juez lo da por malo
 PARTE_DURA = 0.3              # ...o con esta en lo que no admite duda (al piso, grabada sin querer, acomodando)
 PARTE_DUDA = 0.2              # con esta el juez DUDA: hacen falta dos que duden (o el cuadro fresco) para cambiarlo
@@ -2679,7 +2677,6 @@ def de_pie(trozos, items=(), tipo="xv", log=None):
 LENTO_CADA_S = 0.5            # lo que va en cámara lenta se mira cada medio segundo de la toma…
 LENTO_RADIO_S = 0.3           # …y cada cuadro mirado responde de lo que tiene a esta distancia
 LENTO_RESTO_S = 0.15          # lo que quede de un tramo de la revisión vieja con menos que esto no cuenta
-FINAL_CADA_S = 1.0            # el plano que cierra el video a su velocidad: cada segundo
 CARA_CUADROS = 5              # (mejora 2771) en cuántos cuadros de un trozo se busca SU cara…
 CARA_MIN_ALTO = 0.05          # …desde este alto (parte del cuadro): más chica no se la reconoce ni se la ve
 CARA_LLENA = 0.12             # con este alto cuenta entera; más chica, en proporción

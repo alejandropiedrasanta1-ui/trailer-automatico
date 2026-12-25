@@ -136,13 +136,6 @@ def _med(v):
     return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
 
 
-def _pct(v, p):
-    v = sorted(x for x in v if x is not None)
-    if not v:
-        return None
-    return v[min(len(v) - 1, int(round(p * (len(v) - 1))))]
-
-
 def _tramos(marcas, paso=PASO, min_s=1.0, pegar_s=0.5):
     """[True/False por muestra] -> [[a, b] en s], pegando huecos cortos y quitando los tramos de menos de min_s."""
     out, ini = [], None

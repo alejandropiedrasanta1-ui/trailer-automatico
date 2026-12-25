@@ -34,7 +34,6 @@ import rutas
 # (1.9.28: 15 -> 40 s; MEDIDO: al cargar o guardar un proyecto grande —las plantillas .drp, abrir el del primer video—
 # la ventana no contesta mas de 15 s con poco procesador (disco) y el vigia cerraba DaVinci sin estar trabado. El cuelgue
 # de verdad del 18-nov duro 10 min: a los 40 s se corta igual)
-CONGELADO_S = float(os.environ.get("TRAILER_CONGELADO_S", 40))
 TOPE_S = 60.0
 ARRANQUE_S = 60.0        # DaVinci contesta a los 15-37 s de abrir (medido 4 veces el 18-nov)
 MIRAR_S = 1.0

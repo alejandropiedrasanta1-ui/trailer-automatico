@@ -339,17 +339,6 @@ class Capitulo:
                     u = self.usos()
         return df
 
-    def cabe_en_los_demas(self, u, sin):
-        """Cuadros que los demás planos aún pueden crecer (por arriba)."""
-        s = 0
-        for p in self.ps:
-            if p is not sin and self.suelto(p):
-                a, b = self._tramo(p)
-                h = next(((x, y) for x, y in self.libre(p["item"], u, p) if x <= a + 0.3 and b - 0.3 <= y), None)
-                if h:
-                    s += max(0, min(int((h[1] - h[0] - 2 * BORDE_S) * self.fps), int(self.tope_s(p) * self.fps)) - p["dur_f"])
-        return s
-
     # ---- todo junto
     def _copia(self):
         return self.g["_estado_plan"](self.plan), [(p, dict(p)) for p in self.ps]

@@ -80,11 +80,6 @@ def _seg(t):
     return (t - datetime.datetime(2000, 1, 1)).total_seconds()
 
 
-def _hms(s):
-    s = int(round(abs(s)))
-    return "%d:%02d:%02d" % (s // 3600, s % 3600 // 60, s % 60)
-
-
 def _nombre(i):
     """El nombre con que llegó. El programa renombra los archivos al armar: antes es su nombre; después, nombre_original (sin
     esto la sala de espera y el armado firmaban distinto lo mismo y se volvía a escuchar todo, hasta 70 tomas)."""

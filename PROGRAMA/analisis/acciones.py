@@ -13,7 +13,6 @@ sumar los que CLIP no vio (la entrada, un discurso). Sin el modelo o en el modo 
 TRAILER_ACCIONES=0 lo apaga.
 """
 import base64
-import io
 import os
 import subprocess
 

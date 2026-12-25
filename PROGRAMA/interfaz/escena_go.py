@@ -19,9 +19,9 @@ El fondo vivo de la pantalla de Inicio, a pantalla completa y DEBAJO del botón 
 Cómo se dibuja (sin web ni OpenGL, para que el instalador siga pesando lo mismo y funcione en cualquier equipo):
 las partículas se proyectan con numpy, se acumulan en un búfer de luz a menor resolución, se les saca un resplandor (bloom)
 con desenfoques de caja, se colorean con una tabla de color (azul → cian → blanco al cargarse) y se suman sobre el fondo con
-CompositionMode_Plus. Encima, QPainter dibuja lo vectorial (objetos absorbidos, cometas, ondas de choque, etiquetas).
+CompositionMode_Plus. Encima, QPainter dibuja lo vectorial (cometas, ondas de choque, etiquetas).
 Mide su propio tiempo por cuadro y baja la calidad sola si el equipo va justo. Con «Reducir animaciones» queda casi quieta.
-Los sonidos del impacto y de la explosión son sintéticos (numpy) y muy suaves; se apagan con la preferencia go_sonidos.
+No suena (pedido de la persona).
 """
 import math
 import random
@@ -31,8 +31,8 @@ import numpy as np
 
 import ritmo_ui
 from PySide6.QtCore import QEvent, QLineF, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
-                           QRadialGradient, QTransform)
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF,
+                           QRadialGradient)
 from PySide6.QtWidgets import QWidget
 
 import qt_kit as ui
@@ -52,255 +52,7 @@ def _col(hexa, alfa=255):
     return c
 
 
-# --------------------------------------------------------------------------------------------- color y bloom
-def _tabla_color(hot):
-    """LUT 256x3 uint8: negro → azul marino → azul → cian → blanco. hot=1 empuja todo hacia blanco/violeta (carga máxima)."""
-    paradas = np.array([0.0, 0.22, 0.45, 0.72, 1.0])
-    base = np.array([[0, 0, 0], [4, 26, 96], [12, 110, 255], [96, 214, 255], [255, 255, 255]], dtype=np.float32)
-    calor = np.array([[0, 0, 0], [24, 40, 150], [90, 150, 255], [210, 235, 255], [255, 255, 255]], dtype=np.float32)
-    x = np.linspace(0, 1, 256)
-    a = np.stack([np.interp(x, paradas, base[:, i]) for i in range(3)], axis=1)
-    b = np.stack([np.interp(x, paradas, calor[:, i]) for i in range(3)], axis=1)
-    return (a * (1.0 - hot) + b * hot).astype(np.uint8)
-
-
-def _tabla_roja():
-    """LUT para el error: la esfera se pone roja."""
-    paradas = np.array([0.0, 0.25, 0.55, 0.8, 1.0])
-    col = np.array([[0, 0, 0], [70, 8, 14], [230, 40, 60], [255, 130, 130], [255, 235, 235]], dtype=np.float32)
-    x = np.linspace(0, 1, 256)
-    return np.stack([np.interp(x, paradas, col[:, i]) for i in range(3)], axis=1).astype(np.uint8)
-
-
-def _caja(a, r, eje):
-    """Desenfoque de caja de radio r a lo largo de un eje (con sumas acumuladas: O(n))."""
-    if r < 1:
-        return a
-    k = 2 * r + 1
-    if a.shape[eje] <= k + 1:
-        return a
-    c = np.cumsum(a, axis=eje, dtype=np.float32)
-    salida = np.zeros_like(a)
-    if eje == 1:
-        salida[:, r:-r] = (c[:, k - 1:] - np.concatenate([np.zeros((a.shape[0], 1), np.float32), c[:, :-k]], axis=1)) / k
-    else:
-        salida[r:-r, :] = (c[k - 1:, :] - np.concatenate([np.zeros((1, a.shape[1]), np.float32), c[:-k, :]], axis=0)) / k
-    return salida
-
-
-# --------------------------------------------------------------------------------------------- sonidos sintéticos
-def _sonido(nombre):
-    """Sonidos del impacto, la absorción y la explosión, generados con numpy (muy suaves)."""
-    sr = 44100
-    rng = np.random.default_rng(7)
-    if nombre == 'impacto':
-        n = int(sr * 0.32)
-        t = np.arange(n) / sr
-        f = 120.0 * np.exp(-t * 14) + 48.0
-        tono = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-t * 11)
-        ruido = rng.standard_normal(n) * np.exp(-t * 60) * 0.35
-        x = (tono + ruido) * 0.34
-    elif nombre == 'whoosh':
-        n = int(sr * 0.55)
-        t = np.arange(n) / sr
-        env = np.sin(np.pi * np.clip(t / 0.55, 0, 1)) ** 2
-        r = rng.standard_normal(n)
-        r = np.convolve(r, np.ones(40) / 40, mode='same')
-        x = r * env * 0.22 * (1 + 2 * t)
-    else:                                              # boom
-        n = int(sr * 1.5)
-        t = np.arange(n) / sr
-        f = 70.0 * np.exp(-t * 2.2) + 32.0
-        tono = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-t * 2.6)
-        r = rng.standard_normal(n)
-        r = np.convolve(r, np.ones(24) / 24, mode='same') * np.exp(-t * 4.5) * 0.9
-        x = (tono * 0.95 + r * 0.55) * 0.5
-    x = np.clip(x, -1, 1).astype(np.float32)
-    paso = min(len(x) // 2, 200)
-    x[:paso] *= np.linspace(0, 1, paso, dtype=np.float32)
-    x[-paso:] *= np.linspace(1, 0, paso, dtype=np.float32)
-    return x
-
-
-# --------------------------------------------------------------------------------------------- dibujos vectoriales
-def _neon(p, color, escala, dibujar, brillo=1.0):
-    """Un trazo con resplandor: tres pasadas (ancha tenue → fina brillante)."""
-    for ancho, alfa in ((0.30, 26), (0.15, 70), (0.055, 255)):
-        p.setPen(QPen(_col(color, alfa * brillo), max(0.9, escala * ancho), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                      Qt.PenJoinStyle.RoundJoin))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        dibujar()
-
-
-def _dib_camara(p, color, s, brillo=1.0):
-    def forma():
-        p.drawRoundedRect(QRectF(-0.85 * s, -0.30 * s, 1.30 * s, 0.85 * s), 0.12 * s, 0.12 * s)
-        p.drawPolygon(QPolygonF([QPointF(0.45 * s, -0.12 * s), QPointF(0.98 * s, -0.40 * s), QPointF(0.98 * s, 0.62 * s), QPointF(0.45 * s, 0.38 * s)]))
-        p.drawEllipse(QPointF(-0.50 * s, -0.62 * s), 0.30 * s, 0.30 * s)
-        p.drawEllipse(QPointF(0.02 * s, -0.62 * s), 0.30 * s, 0.30 * s)
-    _neon(p, color, s, forma, brillo)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(_col(color, 90 * brillo))
-    p.drawEllipse(QPointF(0.72 * s, 0.12 * s), 0.13 * s, 0.13 * s)
-
-
-def _dib_lente(p, color, s, brillo=1.0):
-    def forma():
-        p.drawEllipse(QPointF(0, 0), s, s)
-        p.drawEllipse(QPointF(0, 0), 0.66 * s, 0.66 * s)
-        p.drawEllipse(QPointF(0, 0), 0.30 * s, 0.30 * s)
-        p.drawArc(QRectF(-0.82 * s, -0.82 * s, 1.64 * s, 1.64 * s), 40 * 16, 70 * 16)
-    _neon(p, color, s, forma, brillo)
-
-
-def _dib_estrella(p, color, s, brillo=1.0):
-    pts = [(0, -1), (0.2, -0.2), (1, 0), (0.2, 0.2), (0, 1), (-0.2, 0.2), (-1, 0), (-0.2, -0.2)]
-    poli = QPolygonF([QPointF(x * s, y * s) for x, y in pts])
-    g = QRadialGradient(QPointF(0, 0), s * 1.7)
-    g.setColorAt(0.0, _col(color, 110 * brillo))
-    g.setColorAt(1.0, _col(color, 0))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(g)
-    p.drawEllipse(QPointF(0, 0), s * 1.7, s * 1.7)
-    p.setBrush(_col('#FFFFFF', 255 * brillo))
-    p.drawPolygon(poli)
-
-
-def _dib_volumen(p, color, s, brillo=1.0):
-    def forma():
-        p.drawPolygon(QPolygonF([QPointF(-0.9 * s, -0.28 * s), QPointF(-0.45 * s, -0.28 * s), QPointF(0.05 * s, -0.7 * s),
-                                 QPointF(0.05 * s, 0.7 * s), QPointF(-0.45 * s, 0.28 * s), QPointF(-0.9 * s, 0.28 * s)]))
-        for k in range(2):
-            r = (0.4 + 0.34 * k) * s
-            p.drawArc(QRectF(0.1 * s - r * 0.35, -r, r * 1.4, 2 * r), -50 * 16, 100 * 16)
-    _neon(p, color, s, forma, brillo)
-
-
-def _dib_nota(p, color, s, brillo=1.0, doble=False):
-    def forma():
-        p.drawEllipse(QPointF(-0.32 * s, 0.62 * s), 0.34 * s, 0.25 * s)
-        p.drawLine(QPointF(0.0, 0.58 * s), QPointF(0.0, -0.85 * s))
-        ruta = QPainterPath(QPointF(0.0, -0.85 * s))
-        ruta.cubicTo(QPointF(0.2 * s, -0.7 * s), QPointF(0.55 * s, -0.55 * s), QPointF(0.5 * s, -0.1 * s))
-        p.drawPath(ruta)
-        if doble:
-            p.drawEllipse(QPointF(0.62 * s, 0.38 * s), 0.34 * s, 0.25 * s)
-    _neon(p, color, s, forma, brillo)
-
-
-def _dib_onda(p, color, s, brillo=1.0, t=0.0):
-    def forma():
-        for i, h in enumerate((0.35, 0.8, 0.55, 1.0, 0.45, 0.7, 0.3)):
-            hh = h * (0.7 + 0.3 * math.sin(t * 9 + i * 1.3))
-            x = (-0.9 + i * 0.3) * s
-            p.drawLine(QPointF(x, -hh * s), QPointF(x, hh * s))
-    _neon(p, color, s, forma, brillo)
-
-
-def _dib_texto(p, color, s, texto, brillo=1.0):
-    f = QFont(ui.fuente(10, peso='extra'))
-    f.setPixelSize(max(8, int(s * 0.9)))
-    ruta = QPainterPath()
-    ruta.addText(0, 0, f, texto)
-    caja = ruta.boundingRect()
-    ruta.translate(-caja.center().x(), -caja.center().y())
-    for ancho, alfa in ((0.5, 24), (0.26, 70)):
-        p.setPen(QPen(_col(color, alfa * brillo), max(1.2, s * ancho * 0.22), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(ruta)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(_col('#FFFFFF', 255 * brillo))
-    p.drawPath(ruta)
-    p.setPen(QPen(_col(color, 255 * brillo), 1.1))
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawPath(ruta)
-
-
-def _dib_emoji(p, color, s, texto, brillo=1.0):
-    f = QFont('Segoe UI Emoji')
-    f.setPixelSize(max(10, int(s * 1.5)))
-    p.setFont(f)
-    p.setPen(_col('#FFFFFF', 255 * brillo))
-    p.drawText(QRectF(-s * 1.2, -s * 1.2, s * 2.4, s * 2.4), int(Qt.AlignmentFlag.AlignCenter), texto)
-
-
-_SPRITES = {}
-
-
-def _sprite(tipo, color, texto, dpr):
-    """El dibujo de un objeto UNA sola vez (con resplandor), listo para girarlo en 3D cuadro a cuadro: (pixmap, ancho, alto)."""
-    clave = (tipo, color, texto, round(dpr, 1))
-    hecho = _SPRITES.get(clave)
-    if hecho is not None:
-        return hecho
-    S = 34.0
-    if tipo == 'texto':
-        f = QFont(ui.fuente(10, peso='extra'))
-        f.setPixelSize(max(8, int(S * 0.9)))
-        w, h = int(QFontMetricsF(f).horizontalAdvance(texto) + 2.2 * S), int(3.0 * S)
-    else:
-        w = h = int(3.6 * S)
-    pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
-    pm.setDevicePixelRatio(dpr)
-    pm.fill(Qt.GlobalColor.transparent)
-    q = QPainter(pm)
-    q.setRenderHint(QPainter.RenderHint.Antialiasing)
-    q.translate(w / 2.0, h / 2.0)
-    if tipo == 'camara':
-        _dib_camara(q, color, S)
-    elif tipo == 'lente':
-        _dib_lente(q, color, S)
-    elif tipo == 'estrella':
-        _dib_estrella(q, color, S)
-    elif tipo == 'volumen':
-        _dib_volumen(q, color, S)
-    elif tipo == 'nota':
-        _dib_nota(q, color, S)
-    elif tipo == 'nota2':
-        _dib_nota(q, color, S, doble=True)
-    elif tipo == 'onda':
-        _dib_onda(q, color, S, t=0.8)
-    elif tipo == 'emoji':
-        _dib_emoji(q, color, S, texto)
-    else:
-        _dib_texto(q, color, S, texto or 'GO')
-    q.end()
-    if len(_SPRITES) > 400:
-        _SPRITES.clear()
-    _SPRITES[clave] = (pm, w, h)
-    return _SPRITES[clave]
-
-
-EMOJIS_FIN = ('🎬', '💍', '🎶', '✨', '🎉', '💐', '🥂')
-PALABRAS = ('TRÁILER', 'XV', 'BODA', 'DRON', 'RITMO', 'COLOR', 'SFX', 'TEXTOS', 'CINE', 'MÚSICA', 'TIMELINE')
-EMOJIS = ('🎬', '💍', '✨', '👑', '🎶', '💐', '🥂', '⭐')
 COLORES = ('#4FD8FF', '#4589FF', '#B388FF', '#FF7BD5', '#7DFFB2', '#FFD166')
-FASES = {
-    'timeline': ('camara', 'lente', 'estrella', 'texto'),
-    'voz': ('texto', 'onda', 'volumen', 'estrella', 'texto'),
-    'ia': ('estrella', 'emoji', 'texto', 'estrella', 'emoji'),
-    'diseno': ('texto', 'estrella', 'camara', 'texto'),
-    'sfx': ('nota', 'volumen', 'onda', 'nota2', 'estrella', 'nota'),
-    'resolve': ('estrella', 'lente', 'camara'),
-}
-
-
-class _Objeto:
-    """Un objeto 3D que cae en espiral hacia la esfera (gravedad: acelera al acercarse)."""
-    __slots__ = ('tipo', 't0', 'dur', 'th0', 'r0', 'giro', 'esc', 'color', 'texto', 'rot')
-
-    def __init__(self, tipo, t0, dur, th0, r0, giro, esc, color, texto, rot):
-        self.tipo, self.t0, self.dur, self.th0, self.r0, self.giro, self.esc, self.color, self.texto, self.rot = \
-            tipo, t0, dur, th0, r0, giro, esc, color, texto, rot
-
-    def u(self, ahora):
-        return (ahora - self.t0) / self.dur
-
-    def pos(self, u, c):
-        e = max(0.0, min(1.0, u)) ** 2.2
-        r = self.r0 * (1.0 - e)
-        th = self.th0 + self.giro * e
-        return QPointF(c.x() + r * math.cos(th), c.y() + r * 0.82 * math.sin(th)), e
 
 
 class _Cometa:
@@ -333,8 +85,6 @@ class EscenaGo(QWidget):
         self._rng = np.random.default_rng(3)
         self.calidad = 1.0
         self._quieto = _quieto()
-        self._n = 7000
-        self._armar_esfera()
         self._armar_polvo(260)
         self._t = 0.0                           # reloj de la escena (s)
         self._ult = time.perf_counter()
@@ -347,7 +97,6 @@ class EscenaGo(QWidget):
         self.reaparecer = 1.0
         self.destello = 0.0
         self._luego = None
-        self._objetos = []
         self.al_tic = []                        # funciones que avanzan con el reloj de la escena (el botón GO)
         self.al_pulso = None                    # () -> None: un destello en el orbe (llega una chispa de un paso terminado)
         self.datos_barra = None                 # v5.22: () -> dict | None (PanelGo._datos_barra): la barra de progreso de abajo
@@ -385,11 +134,6 @@ class EscenaGo(QWidget):
         self._sacudida = 0.0
         self._fin_pendiente = None
         self._post = False                      # después de la explosión: sigue colocando en Resolve
-        self._cache_fondo = None
-        self._buf = None
-        self._luts = (_tabla_color(0.0), _tabla_color(1.0))
-        self._lut_e = -1.0
-        self._lut = self._luts[0]
         self._ms_cuadro = 12.0
         self._dt_med = 0.016               # v5.5.8: el intervalo REAL entre cuadros (si no llega a 60 fps, 30 parejos: se ven mejor que 40 a saltos)
         self._lento_hasta = 0.0
@@ -407,9 +151,6 @@ class EscenaGo(QWidget):
         self._calmado = False
         self._tic_par = False
         self._rafaga_hasta = -1.0               # hasta cuándo hay chispas de una ráfaga en el aire
-        self._sonidos = {}
-        self._rep = None
-        self.sonido = True
         self._reloj = ritmo_ui.RelojPantalla(self)     # v5.49: a 60/30 fps late con el refresco del monitor (antes un QTimer de 16 ms: 62,5 Hz)
         self._reloj.pantalla = self._ventana_hwnd
         self._reloj.timeout.connect(self._tic)
@@ -417,24 +158,12 @@ class EscenaGo(QWidget):
         # nadie y en el portátil de un cliente esa lectura dejó el arranque 46 s parado («El programa lleva 46 s abriendo…»)
 
     # ------------------------------------------------------------------ preparación
-    def _armar_esfera(self):
-        n = int(self._n)
-        i = np.arange(n, dtype=np.float32) + 0.5
-        phi = np.arccos(1.0 - 2.0 * i / n)
-        th = np.pi * (1.0 + 5.0 ** 0.5) * i
-        self._th = (th % (2 * np.pi)).astype(np.float32)
-        self._phi = phi.astype(np.float32)
-        self._bx = (np.cos(th) * np.sin(phi)).astype(np.float32)
-        self._by = (np.sin(th) * np.sin(phi)).astype(np.float32)
-        self._bz = np.cos(phi).astype(np.float32)
-        self._azar = self._rng.random(n).astype(np.float32)
 
     def _armar_polvo(self, n):
         self._px = (self._rng.random(n) * 1.0).astype(np.float32)        # 0..1 de la pantalla
         self._py = (self._rng.random(n) * 1.0).astype(np.float32)
         self._pvx = ((self._rng.random(n) - 0.5) * 0.01).astype(np.float32)
         self._pvy = ((self._rng.random(n) - 0.5) * 0.01).astype(np.float32)
-        self._pb = (0.25 + self._rng.random(n) * 0.75).astype(np.float32)
 
     # ------------------------------------------------------------------ API para el panel
     def activar(self, si):
@@ -492,7 +221,6 @@ class EscenaGo(QWidget):
         self.expl = 0.0
         self.t_expl = None
         self.reaparecer = 1.0
-        self._objetos.clear()
         self._cometas.clear()
         self._impactos.clear()
         self._t_ocultar = None
@@ -519,11 +247,6 @@ class EscenaGo(QWidget):
         if self._estado == 'trabajando':
             self.meta = max(self.meta, 0.08 + 0.80 * max(0.0, min(1.0, float(f))))
 
-    def ocultar_etiquetas(self):
-        """Las etiquetas de los pasos se retiran ya (en vez de esperar unos segundos)."""
-        if self._t_ocultar is not None:
-            self._t_ocultar = self._t
-
     def poner_fase(self, clave):
         if clave != self._fase:
             self._fase = clave
@@ -540,7 +263,6 @@ class EscenaGo(QWidget):
             self._fase = clave
             if clave == 'sfx':
                 self.meta = max(self.meta, 0.94)
-                self._sonar('whoosh')
             if p['aterrizo'] is None and p['estado'] != 'cayendo':
                 p['estado'] = 'cayendo'
                 self._lanzar_cometa(i)
@@ -563,7 +285,6 @@ class EscenaGo(QWidget):
         self.t_expl = self._t
         self.meta = 1.0
         self._luego = luego
-        self._sonar('boom')
         # v5.26 (GO se quedó 8 min parado con CineCaptions minimizado): la colocación en Resolve NUNCA espera a la animación. Minimizada u
         # oculta, la escena no avanza (_tic) y el pico no llegaba: ahora sale ya, y si se ve, como mucho 0,6 s después aunque el reloj vaya lento
         if luego is not None:
@@ -595,7 +316,6 @@ class EscenaGo(QWidget):
         self.gravedad = 0.0
         self._fin_pendiente = None
         self._t_ocultar = self._t + (7.0 if ok else 12.0)
-        self._objetos.clear()
         if ok and not self._quieto:
             # 1.er tiempo: el orbe se carga (las partículas se aceleran hacia él); 2.º: el destello y el festejo
             self._carga_final = True
@@ -645,25 +365,6 @@ class EscenaGo(QWidget):
         self._rafaga_hasta = max(self._rafaga_hasta, self._t + vida[1])
 
     # ------------------------------------------------------------------ efectos
-    def _sonar(self, nombre):
-        return                              # Inicio no suena (pedido del usuario)
-        if not self.sonido or self._quieto:
-            return
-        try:
-            import ajustes_ui
-            if ajustes_ui.leer_prefs().get('go_sonidos', True) is False:
-                return
-        except Exception:
-            pass
-        try:
-            import sfx_audio
-            if self._rep is None:
-                self._rep = sfx_audio.Reproductor()
-            if nombre not in self._sonidos:
-                self._sonidos[nombre] = _sonido(nombre)
-            self._rep.reproducir(self._sonidos[nombre])
-        except Exception:
-            pass
 
     def _geometria(self):
         W, H = float(self.width()), float(self.height())
@@ -724,32 +425,6 @@ class EscenaGo(QWidget):
         color = COLORES[i % len(COLORES)]
         self._cometas.append(_Cometa(i, self._t, 0.95, x1 + random.uniform(-140, 140), x1, y1, color))
 
-    def _soltar_objeto(self):
-        c, r, _rect = self._geometria()
-        fase = (FASES.get(self._fase) or ('estrella', 'texto', 'camara')) + ('emoji', 'nota', 'nota2', 'estrella', 'volumen')
-        tipo = random.choice(fase)
-        W, H = float(self.width()), float(self.height())
-        r0 = max(W, H) * random.uniform(0.42, 0.62)
-        th0 = random.uniform(0, math.tau)
-        giro = random.choice((-1, 1)) * random.uniform(2.2, 4.2)
-        esc = random.uniform(64, 100) * (max(0.7, min(1.5, r / 230.0)))
-        color = random.choice(COLORES)
-        texto = ''
-        if tipo == 'texto':
-            texto = random.choice(PALABRAS)
-            esc *= 0.9
-        elif tipo == 'emoji':
-            texto = random.choice(EMOJIS)
-        elif tipo in ('nota', 'nota2', 'volumen', 'onda'):
-            color = random.choice(('#FF7BD5', '#B388FF', '#4FD8FF'))
-        elif tipo == 'camara':
-            color = '#4FD8FF'
-        self._objetos.append(_Objeto(tipo, self._t, random.uniform(1.5, 2.2), th0, r0, giro, esc, color, texto, random.uniform(-0.5, 0.5)))
-
-    def _absorbido(self, o):
-        self.meta = min(1.0, self.meta + 0.006)
-        self.energia = min(1.0, self.energia + 0.004)
-
     # ------------------------------------------------------------------ reloj
     def _tic(self):
         ahora = time.perf_counter()
@@ -779,7 +454,7 @@ class EscenaGo(QWidget):
         # v5.49 (el usuario: «la animación de Inicio se traba demasiado»; medido a 3440x1440 al 150 %: cada cuadro repintaba la ventana
         # entera, ~16 ms en el hilo de la interfaz, 95 % ocupado; no cabía en 60 fps y bailaba 60↔30 con huecos de 20-40 ms). En calma
         # (reposo o terminado, sin nada rápido en pantalla) el fondo, las motas y el HUD giran despacio: la escena se dibuja a 30 fps y el
-        # orbe (BotonGo, encima) sigue a 60. Para que los dos tics cuesten lo mismo, uno PREPARA el cuadro fuera de pantalla y el siguiente
+        # orbe (encima) sigue a 60. Para que los dos tics cuesten lo mismo, uno PREPARA el cuadro fuera de pantalla y el siguiente
         # solo lo enseña (un repintado entero); en el de preparar Qt solo repinta el rectángulo del orbe.
         self._calmado = self._calma()
         if self._calmado:
@@ -803,7 +478,7 @@ class EscenaGo(QWidget):
         return (self._ms_reloj == 16 and self._estado in ('reposo', 'hecho') and not self._carga_final and self._t_final is None
                 and self.expl <= 0.0 and self._sacudida <= 0.0 and self.destello <= 0.01 and self._barra_a < 0.01
                 and self._t >= self._rafaga_hasta and self.width() >= 10 and self.height() >= 10
-                and not (self._ondas or self._cometas or self._impactos or self._objetos or self._chispas_paso or self._salida))
+                and not (self._ondas or self._cometas or self._impactos or self._chispas_paso or self._salida))
 
     def _clave_cuadro(self):
         return (self.width(), self.height(), round(self.devicePixelRatioF(), 3), round(self._esc_cuadro, 2))
@@ -929,13 +604,6 @@ class EscenaGo(QWidget):
         if not self._quieto:
             self._avanzar_particulas(dt, self._estado == 'trabajando' or self._carga_final,
                                      self._estado in ('reposo', 'hecho') and not self._carga_final and self.modo == 'completo')
-        vivos = []
-        for o in self._objetos:
-            if o.u(self._t) >= 1.0:
-                self._absorbido(o)
-            else:
-                vivos.append(o)
-        self._objetos = vivos
         # cometas → impactos
         vivos = []
         for k in self._cometas:
@@ -949,7 +617,6 @@ class EscenaGo(QWidget):
                 p['pend'] = None
                 self._impactos.append(_Impacto(k.x1, k.y1, self._t, k.color))
                 self._ondas.append((self._t, QPointF(k.x1, k.y1), k.color, 0.45, True))
-                self._sonar('impacto')
                 self._sacudida = max(self._sacudida, 0.16)
             else:
                 vivos.append(k)
@@ -1147,102 +814,6 @@ class EscenaGo(QWidget):
         self._pvy += (np.cos(self._t * 0.35 + self._px * 7.0) * 0.0006).astype(np.float32)
 
     # ------------------------------------------------------------------ la esfera con numpy
-    def _luz_esfera(self, Ws, Hs, cx, cy, Rs):
-        """El búfer de luz (float32 Hs x Ws) con la esfera + el polvo, y su bloom."""
-        t = self._t
-        e = self.energia
-        g = self.gravedad
-        # ondas orgánicas: patrón de pétalos que gira + respiración
-        amp = 0.016 + 0.030 * e + 0.006 * np.sin(t * 0.7)
-        lobulos = 6.0 + (2.0 if e > 0.6 else 0.0)
-        onda_a = np.sin(lobulos * self._th + 0.55 * t) * np.sin(5.0 * self._phi - 0.8 * t)
-        onda_b = np.sin(3.0 * self._phi + 1.1 * t + self._th * 2.0)
-        d = amp * (onda_a + 0.55 * onda_b)
-        d += 0.008 * np.sin(31.0 * self._th + 9.0 * t) * e
-        # el dibujo de la esfera: anillos que viajan por los polos y pétalos que giran (como en la imagen de referencia)
-        anillos = np.sin(15.0 * self._phi - 2.2 * t + 2.2 * np.sin(2.0 * self._th + 0.7 * t))
-        petalos = np.sin(lobulos * 1.5 * self._th + 0.9 * t) * np.sin(7.0 * self._phi - 1.1 * t)
-        patron = np.clip(0.55 * anillos + 0.45 * petalos, 0.0, 1.0) ** 1.6
-        radio = 1.0 + d
-        # explosión: las partículas salen despedidas
-        u = self.expl
-        if u > 0:
-            radio = radio * (1.0 + 7.5 * (u ** 1.6) * (0.4 + self._azar))
-        escala_vida = 1.0
-        if self.reaparecer < 1.0 and u == 0:
-            escala_vida = 0.2 + 0.8 * (1.0 - (1.0 - self.reaparecer) ** 3)
-        x, y, z = self._bx * radio, self._by * radio, self._bz * radio
-        # giro: más rápido con la gravedad y la energía
-        ay = t * (0.18 + 1.5 * g + 1.2 * e)
-        ax = 0.30 + 0.07 * math.sin(t * 0.21)
-        cay, say = math.cos(ay), math.sin(ay)
-        x1 = x * cay + z * say
-        z1 = -x * say + z * cay
-        cax, sax = math.cos(ax), math.sin(ax)
-        y1 = y * cax - z1 * sax
-        z2 = y * sax + z1 * cax
-        persp = 1.0 / (1.0 - 0.22 * z2)
-        pulso = 1.0 + 0.03 * math.sin(t * 22.0) * e * e
-        sx = cx + Rs * escala_vida * pulso * x1 * persp
-        sy = cy - Rs * escala_vida * pulso * y1 * persp
-        # brillo: cara delantera, borde (efecto vidrio), crestas de la onda
-        frente = 0.5 + 0.5 * z2
-        borde = (1.0 - np.abs(z2)) ** 2
-        inten = (0.07 + 0.13 * frente + 0.55 * borde + 0.62 * patron * (0.5 + 0.5 * frente)) * (0.75 + 0.45 * e)
-        if u > 0:
-            inten = inten * max(0.0, 1.0 - u * 0.9)
-        inten = inten * (0.55 + 0.45 * self.reaparecer if self._estado in ('hecho', 'reposo') else 1.0)
-        # el polvo
-        W = Ws
-        H = Hs
-        sx_p = self._px * W
-        sy_p = self._py * H
-        inten_p = self._pb * (0.18 + 0.5 * g + 0.25 * e)
-        X = np.concatenate([sx, sx_p])
-        Y = np.concatenate([sy, sy_p])
-        V = (np.concatenate([inten, inten_p]) * ((Hs / 248.0) ** 2)).astype(np.float32)   # v5.4: misma luz por area a cualquier resolucion
-        # splat bilineal en un búfer plano
-        x0 = np.floor(X).astype(np.int32)
-        y0 = np.floor(Y).astype(np.int32)
-        fx = (X - x0).astype(np.float32)
-        fy = (Y - y0).astype(np.float32)
-        ok = (x0 >= 0) & (x0 < W - 1) & (y0 >= 0) & (y0 < H - 1)
-        x0, y0, fx, fy, V = x0[ok], y0[ok], fx[ok], fy[ok], V[ok]
-        base = y0 * W + x0
-        tam = W * H
-        buf = (np.bincount(base, V * (1 - fx) * (1 - fy), tam) + np.bincount(base + 1, V * fx * (1 - fy), tam)
-               + np.bincount(base + W, V * (1 - fx) * fy, tam) + np.bincount(base + W + 1, V * fx * fy, tam)).astype(np.float32)
-        buf = buf.reshape(H, W)
-        # bloom barato: el resplandor se calcula en 1/4 de resolución y Qt lo agranda suavizado
-        h4, w4 = (H // 4) * 4, (W // 4) * 4
-        tiny = buf[:h4, :w4].reshape(h4 // 4, 4, w4 // 4, 4).sum(axis=(1, 3))
-        glow = _caja(_caja(tiny, 3, 1), 3, 0)
-        glow = _caja(_caja(glow, 3, 1), 3, 0)
-        return buf, glow
-
-    def _tablas(self):
-        """Tablas de color 1024 → RGB (curva suave tipo exposición + color de la energía). Se rehacen si cambia la energía."""
-        e = self.energia
-        err = self._estado == 'error'
-        if abs(e - self._lut_e) > 0.01 or not hasattr(self, '_tab_s') or err != getattr(self, '_lut_err', False):
-            self._lut_e = e
-            self._lut_err = err
-            hot = max(0.0, min(1.0, (e - 0.5) * 2.0))
-            lut = (self._luts[0] * (1 - hot) + self._luts[1] * hot).astype(np.uint8)
-            if err:
-                lut = _tabla_roja()
-            i = np.arange(1024, dtype=np.float32) / 256.0                       # luz 0..4
-            tono_s = (255.0 * (1.0 - np.exp(-i * (0.95 + 0.25 * e)))).astype(np.uint8)
-            tono_g = (255.0 * (1.0 - np.exp(-i * (0.34 + 0.22 * e)))).astype(np.uint8)
-            self._tab_s = lut[tono_s]
-            self._tab_g = lut[tono_g]
-
-    def _a_imagen(self, luz, tabla, escala, nombre):
-        idx = np.minimum(luz * escala, 1023.0).astype(np.int32)
-        rgb = np.ascontiguousarray(tabla[idx])
-        setattr(self, nombre, rgb)
-        h, w = idx.shape
-        return QImage(rgb.data, w, h, w * 3, QImage.Format.Format_RGB888)
 
     # ------------------------------------------------------------------ dibujo
     def paintEvent(self, _e):
@@ -1467,68 +1038,6 @@ class EscenaGo(QWidget):
         self.estilo.fondo(q, W, H, c, e, self._t, self._estado)
         q.end()
         return pm
-
-    def _dibujar_objeto(self, p, o, c):
-        u = o.u(self._t)
-        if u < 0:
-            return
-        pos, e = o.pos(u, c)
-        escala = o.esc * (1.0 - 0.75 * e)
-        alfa = min(1.0, u * 5.0) * (1.0 - e ** 3)
-        if escala < 1.5 or alfa <= 0.02:
-            return
-        # estela
-        for k in range(1, 7):
-            pu = max(0.0, u - k * 0.014)
-            q, _ = o.pos(pu, c)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_col(o.color, 80 * alfa * (1 - k / 7.0)))
-            rad = 3.6 * (1 - k / 7.0) + 0.6
-            p.drawEllipse(q, rad, rad)
-        pm, w, h = _sprite(o.tipo, o.color, o.texto, self.devicePixelRatioF())
-        k = escala / 34.0
-        # 3D: el objeto da vueltas sobre sus ejes y la proyeccion en perspectiva de QTransform lo achica y estira
-        tf = QTransform()
-        tf.translate(pos.x(), pos.y())
-        tf.rotate(math.degrees(o.rot) * 0.5 + u * o.giro * 22.0)
-        tf.rotate(u * o.giro * 150.0 + o.th0 * 25.0, Qt.Axis.YAxis)
-        tf.rotate(24.0 * math.sin(self._t * 2.1 + o.th0), Qt.Axis.XAxis)
-        tf.scale(k, k)
-        p.save()
-        p.setTransform(tf, True)
-        p.setOpacity(alfa)
-        p.drawPixmap(QPointF(-w / 2.0, -h / 2.0), pm)
-        p.restore()
-        p.setOpacity(1.0)
-
-    def _dibujar_salida(self, p):
-        """El final festivo: notas, ondas de sonido y algún emoji salen del orbe, flotan en 3D y se desvanecen."""
-        dpr = self.devicePixelRatioF()
-        for o in self._salida:
-            tt = self._t - o['t0']
-            if tt < 0:
-                continue
-            u = tt / o['dur']
-            f = (1.0 - math.exp(-2.6 * tt)) / 2.6
-            x = o['x0'] + o['vx'] * f
-            y = o['y0'] + o['vy'] * f - 40.0 * tt
-            alfa = min(1.0, tt * 7.0) * (1.0 - max(0.0, (u - 0.55) / 0.45) ** 1.4)
-            if alfa <= 0.02:
-                continue
-            pm, w, h = _sprite(o['tipo'], o['color'], o['texto'], dpr)
-            k = o['esc'] / 34.0 * (0.55 + 0.6 * min(1.0, tt * 3.0))
-            tf = QTransform()
-            tf.translate(x, y)
-            tf.rotate(o['rot'] + tt * 40.0 * o['spin'])
-            tf.rotate(tt * 220.0 * o['spin'], Qt.Axis.YAxis)
-            tf.rotate(18.0 * math.sin(self._t * 2.4 + o['rot']), Qt.Axis.XAxis)
-            tf.scale(k, k)
-            p.save()
-            p.setTransform(tf, True)
-            p.setOpacity(alfa)
-            p.drawPixmap(QPointF(-w / 2.0, -h / 2.0), pm)
-            p.restore()
-        p.setOpacity(1.0)
 
     def _dibujar_chispas(self, p):
         """Las ráfagas de luz: chispas rápidas con estela (tipo 0) y brasas que frenan, suben y se apagan (tipo 1). Todo agrupado por color."""

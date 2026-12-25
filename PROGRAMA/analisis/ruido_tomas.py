@@ -432,8 +432,3 @@ def medir_varios(videos, log=None, hilos=None):
                 if isinstance(m, dict):
                     res[os.path.normcase(ruta)] = m
     return res
-
-
-def de_ruta(ruta, dur=None):
-    """Medida de un solo video (del cache, o midiendolo ahora)."""
-    return medir_varios([(ruta, dur)]).get(os.path.normcase(ruta))

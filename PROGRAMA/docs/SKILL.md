@@ -24,7 +24,6 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
   - `estilos_inicio.py`: estilos Nebulosa, **Astrolabio** (por defecto) y Proceso.
   - `orbe_mecanica.py`: el astrolabio de bronce.
   - `ritmo_ui.py`: un reloj alineado con la pantalla.
-  - `boton_go.py`: `BotonGo`, extraído de `un_clic_ui.py`.
 - Adaptadores de lo que esos módulos tomaban de CineCaptions: `qt_kit.py` (`fuente`, `correr_en_hilo`, `icono_linea`), `i18n.py` (`tr`), `ajustes_ui.py` (`go_estilo` del estado), `efectos_ui.py`, `tema.py`, `sfx_audio.py` (sonidos apagados para no meter QtMultimedia) y `registro.aviso`.
 - Solo se cambiaron textos: `PALABRAS`, `EMOJIS`, `NOMBRES_PASO` (Material, DaVinci, Ritmo, Montaje, Render, Audio) y `FRASE`. Las claves de fase siguen siendo las de CineCaptions (timeline, voz, ia, diseno, sfx, resolve), porque cada una enciende una pieza del astrolabio.
 - Cableado en `trailer_xv.py`, como `PanelGo` en CineCaptions:

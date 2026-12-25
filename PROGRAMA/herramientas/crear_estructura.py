@@ -33,14 +33,6 @@ K = {"woosh": "50 overcrowed", "campanas": "campanas", "chispa": "chispa", "cbig
 
 # (pista, clave, seg_origen, t_ini, t_fin, vol_dB, fade_in_s, fade_out_s)
 # SFX: (clave, pista, t, largo_seg|None, vol_dB)
-V30 = {
-    "nombre": "TRAILER XV - 30s", "seg": 30, "lut": "XV_30s_FIESTA_VIBRANTE.cube", "grupo": "XV 30s - COLOR",
-    "look": "LOOK FIESTA VIBRANTE",
-    "actos": [(15, "ACTO 2 - FIESTA", "Blue")],
-    "musica": [(2, "dua", 10, 14.0, 30.0, -6, 1.0, 2.0)],
-    "sfx": [("woosh", 7, 14.3, 2.5, 0), ("cshort", 8, 18.0, None, -7), ("chispa", 5, 20.0, 6.0, 3),
-            ("cbig", 9, 24.0, 4.0, -7), ("aplauso", 8, 26.5, 3.5, -7)],
-}
 V60 = {
     "nombre": "TRAILER XV - 1min", "seg": 60, "lut": "XV_1min_CINE_TEAL_ORANGE.cube", "grupo": "XV 1min - COLOR",
     "look": "LOOK CINE TEAL ORANGE",

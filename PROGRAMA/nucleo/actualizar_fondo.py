@@ -200,10 +200,6 @@ def notificar(texto, titulo="Tráiler automático"):
         _log("no se pudo avisar: %s" % ex)
 
 
-def _ps(t):
-    return "'" + str(t).replace("'", "''") + "'"
-
-
 # ------------------------------------------------------------------ instalar
 def _instalar_windows(ruta):
     """Lanza el instalador en silencio y vuelve: el instalador cierra esta tarea (se llama igual) y reemplaza el programa."""

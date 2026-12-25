@@ -17,7 +17,6 @@ video más profesional») La línea queda como la deja un editor, al final del a
 Todo por la API (nada de Fusion ni cuadros), en la línea ya asentada; cada paso por separado: si uno falla, los demás
 siguen y se dice en el registro.
 """
-import os
 import re
 
 try:
