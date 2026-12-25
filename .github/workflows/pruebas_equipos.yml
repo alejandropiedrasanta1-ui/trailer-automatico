@@ -8,7 +8,7 @@
 # (25-dic) Y un cliente de ANTES: con una version publicada vieja (desde = 1.9.132) y sus cosas, se actualiza a la ultima, sola y con
 # el boton (compilar/windows/probar_actualizar.ps1; en la Mac, el paso 5 de probar_arrastrar.sh).
 #   solo = actualizar: nada mas eso.   solo = windows | mac: lo publicado, solo ahi (instalar, abrir, cerrar y desinstalar).
-#   macs = ["macos-14"]: en que Mac (de fabrica, 15 y 26); vale para mac, actualizar y estilos.
+#   macs = ["macos-26"]: en que Mac (de fabrica, 15 y 26); vale para mac, actualizar y estilos. macs = [] es ninguna: solo Windows.
 #   compilacion = <numero de una ejecucion de «Instaladores Mac»>: con solo = mac, prueba ESE .dmg, sin publicarlo.
 #   manifiesto = <version.json firmado, en base64>: con solo = actualizar y compilacion, un cliente de antes se actualiza a ESE .dmg, que
 #   se sirve desde el propio equipo (sus direcciones son http://127.0.0.1:8899/...): se prueba la actualizacion ANTES de publicarla. Solo Mac.
@@ -63,7 +63,7 @@ jobs:
           path: prueba/
           retention-days: 5
   mac:
-    if: ${{ inputs.solo == '' || inputs.solo == 'mac' }}
+    if: ${{ (inputs.solo == '' || inputs.solo == 'mac') && inputs.macs != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -110,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [windows-2022, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:
@@ -127,7 +127,7 @@ jobs:
           path: prueba/
           retention-days: 5
   actualizar-mac:
-    if: ${{ inputs.solo == '' || inputs.solo == 'actualizar' }}
+    if: ${{ (inputs.solo == '' || inputs.solo == 'actualizar') && inputs.macs != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -187,7 +187,7 @@ jobs:
           path: prueba/
           retention-days: 5
   estilos-mac:
-    if: ${{ inputs.solo == '' || inputs.solo == 'estilos' }}
+    if: ${{ (inputs.solo == '' || inputs.solo == 'estilos') && inputs.macs != '[]' }}
     strategy:
       fail-fast: false
       matrix:
