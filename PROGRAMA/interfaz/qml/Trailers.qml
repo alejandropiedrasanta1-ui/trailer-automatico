@@ -328,7 +328,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(implicitWidth, raiz.width - raiz.px(160)); elide: Text.ElideRight
             opacity: raiz.sale(0.28); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.28)) }
-            text: qsTr(raiz.actual.titulo || ""); color: "white"
+            text: raiz.actual.auto && raiz.actual.portada ? "" : qsTr(raiz.actual.titulo || "")      // (las automáticas lo llevan escrito en su cartel: no dos veces)
+            color: "white"
             font.family: raiz.familia; font.pixelSize: raiz.px(62); font.weight: Font.Light; font.letterSpacing: raiz.px(1)
         }
         // lo que dura, su ritmo y lo demás, en dibujos
@@ -337,7 +338,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             readonly property var a: raiz.actual
             readonly property bool hay: !!a.dur || tira.hay || a.planos > 0 || a.fotos > 0
-            y: raiz.px(88); height: hay ? raiz.px(48) : 0; spacing: raiz.px(30)
+            y: raiz.px(nombreT.text === "" ? 14 : 88); height: hay ? raiz.px(48) : 0; spacing: raiz.px(30)
             opacity: raiz.sale(0.36); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.36)) }
             Dato { anchors.verticalCenter: parent.verticalCenter; visible: !!datosP.a.dur; icono: "reloj"; texto: datosP.a.dur || ""; tam: raiz.px(32); letra: raiz.familia; vivo: false; peso: Font.Medium }
             // (en oro, las fotos de la intro)
@@ -520,7 +521,7 @@ Item {
                 Rectangle { y: raiz.px(7); width: parent.width; height: raiz.px(4); radius: height / 2; color: "#E2B04F" }
             }
             Text { id: txtC; anchors.verticalCenter: parent.verticalCenter; visible: !cristiana.chica
-                text: qsTr("Música cristiana"); color: intC.v ? "#FFFFFF" : "#D5DDE0"
+                text: qsTr("Cristiana"); color: intC.v ? "#FFFFFF" : "#D5DDE0"
                 Behavior on color { ColorAnimation { duration: 160 } }
                 font.family: raiz.familia; font.pixelSize: raiz.px(22) }
             Interruptor { id: intC; anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala

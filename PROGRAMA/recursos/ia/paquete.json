@@ -11,6 +11,7 @@
       "origen": "https://pytorch.org",
       "cambio": "Sin cambios.",
       "en": [
+        "w4",
         "w6",
         "w10",
         "w12"
@@ -39,29 +40,29 @@
           219385456
         ],
         [
-          "python/Lib/site-packages/nvidia/cusparselt/bin/cusparseLt.dll",
-          201831936
+          "python/Lib/site-packages/nvidia/cu13/bin/x86_64/cusparse64_12.dll",
+          163263600
         ],
         [
           "python/python.exe",
           106208
         ]
       ],
-      "cuantos": 20777,
-      "puesto": 3932354273,
+      "cuantos": 20767,
+      "puesto": 3577431546,
       "piezas": [
         {
-          "n": "motor_cuda.1de2.ea27a2.ia",
-          "tam": 1345250892,
-          "sha256": "ea27a2bcbc3664cd16906c996b563230609f27b88375aa7c67199824ad79c40b"
+          "n": "motor_cuda.1de2.ed1386.ia",
+          "tam": 1359866618,
+          "sha256": "ed138654c7d01e5d9a56c2fb9326b35b765681da9345b134eb5e473bb340e522"
         },
         {
-          "n": "motor_cuda.2de2.193a76.ia",
-          "tam": 765511841,
-          "sha256": "193a76c1d61aa6934b6fe56704f9791c3dae4ac1f7b4b22e495151503978bc2b"
+          "n": "motor_cuda.2de2.8848c1.ia",
+          "tam": 540252840,
+          "sha256": "8848c1cb7ebece9e6fc8d651a08bece4a5a1ae16152e0cc1868dcc1943121338"
         }
       ],
-      "huella": "c6c562e0da91672f714fa7b20b50b02f7f44b14ffeb5a99d661ca590dc2954f1"
+      "huella": "64596ef9ed42aeafe54f62661fa874585134c82bd43fbf9a5c1774b8ed565ff8"
     },
     {
       "id": "motor_cpu",
@@ -138,10 +139,6 @@
           377468208
         ],
         [
-          "python/lib/python3.14/site-packages/cv2/cv2.abi3.so",
-          42303696
-        ],
-        [
           "python/lib/python3.14/site-packages/torch/lib/libtorch_python.dylib",
           31974720
         ],
@@ -154,20 +151,24 @@
           19038912
         ],
         [
-          "python/lib/python3.14/site-packages/cv2/.dylibs/libavcodec.61.19.101.dylib",
-          10298272
+          "python/lib/python3.14/site-packages/tokenizers/tokenizers.abi3.so",
+          9619248
+        ],
+        [
+          "python/lib/python3.14/site-packages/hf_xet/hf_xet.abi3.so",
+          7732000
         ]
       ],
-      "cuantos": 21914,
-      "puesto": 1168821063,
+      "cuantos": 21781,
+      "puesto": 1043862718,
       "piezas": [
         {
-          "n": "motor_mac.1de1.e876c3.ia",
-          "tam": 204212106,
-          "sha256": "e876c39003c4f0a8d3c751e236b3b0fd400ce1222b4ca1117fa88dfbe1fcb613"
+          "n": "motor_mac.1de1.b4456d.ia",
+          "tam": 165214950,
+          "sha256": "b4456d47e96a4bfb071d9b2f56f4a04df67033a007e014e772972e3bc5531b73"
         }
       ],
-      "huella": "aa61a936e06ed2f7bcb356df96b5204d2840545ea14836c658de9784f4c9d917"
+      "huella": "7352ffff424e82b898b135abeb6e10bb038d777a48a427934b6ec931bf396325"
     },
     {
       "id": "motor_voz",
@@ -3353,6 +3354,6 @@
   "firma": {
     "alg": "ed25519",
     "clave": "d02b9e47",
-    "valor": "aEg4z7sa3BUkjt9VlqOErv/PUXgnksjCHZLlYetY5a8fLCUptZLkYy/udEMNZyactTEc0HBAfN1OND8dxLQBAQ=="
+    "valor": "EwVHEFcwMaR5OZpuRMf9UM5BccUE4Y21EAogz1s6G6hEcuTD/tJuW4eoWLxgqUXBMjvFx/soONsqcvZabrtuCg=="
   }
 }

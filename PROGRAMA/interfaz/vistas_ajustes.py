@@ -22,7 +22,7 @@ import threading
 import subprocess
 
 from PySide6.QtCore import Qt, QRectF, QTimer, QSize, QPointF
-from PySide6.QtGui import QColor, QPainter, QPen, QFont, QFontMetricsF, QPainterPath, QImageReader
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QFont, QFontMetricsF, QPainterPath, QImageReader
 from PySide6.QtGui import QLinearGradient, QRadialGradient
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
@@ -200,7 +200,8 @@ class CancionesEstilo(QWidget):
     """(1.8.9, la persona: «si escojo el estilo de música me sale el pop up, pero si agrego otra canción o cambio
     alguna, que se pueda; ya te di las carpetas de música pero no lo veo ahí aún») El popup de un estilo de música:
 
-      En este estilo   cada canción con su ▶ (un trozo), «Cambiar» y «Quitar»; las quitadas, con «Volver a poner»
+      En este estilo   por partes (apertura, romántica…): cada canción con su ▶ (un trozo; mientras suena, sus barras bailan) y, en iconos,
+                       cambiar y quitar; las quitadas, con volver a poner
       Tu música        las carpetas de música de la persona (recursos/musica/TU MUSICA), en grupos que se abren;
                        cada una con «Agregar» (y su parte: apertura, romántica, fiesta o épica) o «Usar esta» al cambiar
       Otra de la PC    cualquier archivo de audio
@@ -321,23 +322,20 @@ class CancionesEstilo(QWidget):
         activas = [p for p in pistas if not p["quitada"]]
         # las que ya estan (por su titulo): en «Tu música» dicen «Ya está» en vez de «Agregar» (no se duplican)
         self._ya = {titulo_cancion(p["nombre"]).lower() for p in activas}
-        lay.addWidget(QLabel("En este estilo  ·  %d canciones" % len(activas), objectName="seccion"))
         foco = None
         orden = {"apertura": 0, "romantica": 1, "fiesta": 2, "epica": 3}
 
         def hacer(p):
-            sub = PAPEL_TXT.get(p["papel"], "")
-            if p["propia"]:
-                sub += "  ·  agregada por ti"
-            if p.get("volvio"):
-                sub += "  ·  vuelve: es la única de su parte"
+            # (25-dic, la persona: «menos texto») su parte del video va UNA vez, encima de las suyas; cambiar y quitar, en iconos
+            if isinstance(p, str):
+                return QLabel(p, objectName="seccion")
             if p["quitada"]:
-                return self._fila(titulo_cancion(p["nombre"]), "Quitada  ·  " + sub, p["ruta"],
-                                  [("Volver a poner", "accion", lambda _=False, n=p["nombre"]: self._devolver(n))],
+                return self._fila(titulo_cancion(p["nombre"]), "", p["ruta"],
+                                  [("Volver a poner", "accion", lambda _=False, n=p["nombre"]: self._devolver(n), "refrescar")],
                                   estado="quitada")
-            return self._fila(titulo_cancion(p["nombre"]), sub, p["ruta"],
-                              [("Cambiar", "accion", lambda _=False, x=p: self._modo_cambio(x)),
-                               ("Quitar", "accion", lambda _=False, x=p: self._quitar(x))],
+            return self._fila(titulo_cancion(p["nombre"]), "Vuelve: es la única de su parte" if p.get("volvio") else "", p["ruta"],
+                              [("Cambiar", "accion", lambda _=False, x=p: self._modo_cambio(x), "refrescar"),
+                               ("Quitar", "accion", lambda _=False, x=p: self._quitar(x), "papelera")],
                               estado="cambiando" if self._cambiando and self._cambiando["ruta"] == p["ruta"] else "")
 
         # (29-nov, MEDIDO: abrir este cuadro congelaba la ventana ~110 ms; 36 eran crear TODAS las filas y otros 45
@@ -345,10 +343,18 @@ class CancionesEstilo(QWidget):
         # dos por cuadro con el cuadro ya a la vista. Al rehacer la lista con algo que enfocar, todas de una vez.
         self._gen = getattr(self, "_gen", 0) + 1
         ordenadas = sorted(pistas, key=lambda x: (x["quitada"], orden.get(x["papel"], 9), titulo_cancion(x["nombre"])))
+        seguidas, parte = [], None
+        for p in ordenadas:
+            suya = "Quitadas" if p["quitada"] else PAPEL_TXT.get(p["papel"], "")
+            if suya and suya != parte:
+                seguidas.append(suya)
+            parte = suya
+            seguidas.append(p)
+        ordenadas = seguidas
         ahora = len(ordenadas) if (enfocar or self.isVisible()) else FILAS_AL_ABRIR
         for p in ordenadas[:ahora]:
             fila = hacer(p)
-            if enfocar and p["ruta"] == enfocar:
+            if enfocar and not isinstance(p, str) and p["ruta"] == enfocar:
                 foco = fila
             lay.addWidget(fila)
         resto, sitio, gen = ordenadas[ahora:], [lay.count()], self._gen
@@ -385,10 +391,8 @@ class CancionesEstilo(QWidget):
         h.setContentsMargins(px(16), px(10), px(16), px(10))
         h.setSpacing(px(18))
         if ruta:
-            oir = QPushButton(objectName="oir", checkable=True)
+            oir = _BotonOir(self.isla)
             oir.setCursor(Qt.PointingHandCursor)
-            oir.setIcon(_icono_play(self.isla))
-            oir.setIconSize(QSize(px(26), px(26)))
             oir.setFixedSize(px(58), px(58))          # (el estilo general de los botones lo estiraba a lo ancho)
             oir.setToolTip("Oír un trozo")
             oir.toggled.connect(lambda si, b=oir, r=ruta: self._oir(b, r, si))
@@ -416,8 +420,12 @@ class CancionesEstilo(QWidget):
             w = fila._botones.takeAt(0).widget()
             if w is not None:
                 w.deleteLater()
-        for texto, nombre, fn in botones:
-            b = QPushButton(texto, objectName=nombre)
+        for texto, nombre, fn, *icono in botones:
+            b = QPushButton("" if icono else texto, objectName=nombre)
+            if icono:                                  # (25-dic) el dibujo lo dice; el nombre queda para el lector de pantalla
+                b.setIcon(piezas.qicono(icono[0], "#E8ECEE", px(30)))
+                b.setIconSize(QSize(px(30), px(30)))
+                b.setAccessibleName(texto)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(fn)
             fila._botones.addWidget(b)
@@ -441,8 +449,7 @@ class CancionesEstilo(QWidget):
         v.addWidget(cont)
 
         def texto():
-            b.setText("   %s  ·  %d canciones%s" % (nombre, len(rutas_g),
-                                                    "  ·  ocultar" if grupo in self._abiertos else "  ·  ver"))
+            b.setText("   %s  ·  %d" % (nombre, len(rutas_g)))
 
         def abrir(animar=True):
             if not cont.property("lleno"):
@@ -605,6 +612,52 @@ class CancionesEstilo(QWidget):
 
 
 _PLAY = {}
+
+
+class _BotonOir(QPushButton):
+    """(25-dic, la persona: «más motions») El ▶ de una canción: mientras suena, cuatro barras que bailan; tocarlo otra vez la calla. El reloj
+    corre SOLO con la canción sonando y el botón a la vista."""
+
+    def __init__(self, isla=False):
+        super().__init__(objectName="oir", checkable=True)
+        self._isla, self._t0 = isla, 0.0
+        self.setIcon(_icono_play(isla))
+        self.setIconSize(QSize(px(26), px(26)))
+        self._reloj = QTimer(self, interval=piezas.CUADRO_MS)
+        self._reloj.setTimerType(Qt.PreciseTimer)
+        self._reloj.timeout.connect(self._cuadro)
+        self.toggled.connect(self._cambia)
+
+    def _cambia(self, si):
+        self._t0 = time.perf_counter()
+        self.setIcon(QIcon() if si else _icono_play(self._isla))
+        self._reloj.start() if si else self._reloj.stop()
+        self.update()
+
+    def _cuadro(self):
+        if not self.isVisible():
+            return
+        if time.perf_counter() - self._t0 > 26.0:      # (se toca un trozo de 25 s: al acabar vuelve su ▶)
+            self.setChecked(False)
+            return
+        self.update()
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        if not self.isChecked():
+            return
+        import math
+        t = time.perf_counter() - self._t0
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#FFFFFF"))
+        an, hueco, alto = max(2.0, self.width() * 0.075), self.width() * 0.055, self.height() * 0.46
+        x = (self.width() - 4 * an - 3 * hueco) / 2.0
+        entra = min(1.0, t / 0.25)
+        for i, (v, f) in enumerate(((7.3, 0.0), (9.1, 1.7), (6.2, 3.1), (8.4, 4.6))):
+            h = alto * (0.24 + 0.76 * entra * abs(math.sin(t * v * 0.62 + f) * math.cos(t * 1.9 + f * 0.7)))
+            p.drawRoundedRect(QRectF(x + i * (an + hueco), (self.height() - h) / 2.0, an, h), an / 2.0, an / 2.0)
 
 
 def _icono_play(isla=False):

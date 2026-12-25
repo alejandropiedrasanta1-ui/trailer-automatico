@@ -8,9 +8,10 @@ PyTorch · hace andar a las demás
 De: PyTorch, NVIDIA, Hugging Face y otros · Licencia: BSD-3-Clause
 Origen: https://pytorch.org
 Dentro: Python (PSF-2.0); PyTorch y torchvision (BSD-3-Clause); transformers, accelerate, tokenizers, safetensors y huggingface_hub
-(Apache-2.0); OpenCV (Apache-2.0, con un FFmpeg LGPL-2.1 en un archivo suelto que se puede cambiar); SciPy y NumPy (BSD-3-Clause);
+(Apache-2.0); OpenCV (Apache-2.0, sin su FFmpeg); SciPy y NumPy (BSD-3-Clause);
 soxr (LGPL-2.1-or-later, suelto); earshot, de Leon Lin (MIT). Las demás, con su texto en su carpeta «.dist-info». Con NVIDIA, sus
-bibliotecas CUDA y cuDNN, que su contrato deja repartir dentro de un programa: https://docs.nvidia.com/cuda/eula/index.html
+bibliotecas CUDA y cuDNN: su contrato deja repartirlas dentro de un programa que haga algo más que ellas y que sea el único que las
+use (CUDA EULA, 1.1.2 y Attachment A: https://docs.nvidia.com/cuda/eula/index.html; cuDNN, 1.2 y 2). Su texto va con cada una.
 ======================================================================================================================
 faster-whisper · hace andar a las que oyen
 De: SYSTRAN y OpenNMT · Licencia: MIT

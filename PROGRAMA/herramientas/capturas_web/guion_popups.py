@@ -29,18 +29,18 @@ class Guion:
             ("aviso", lambda: w._popup("Ya puedes armar cuando quieras.", titulo="Listo: material analizado")),
             ("pregunta", lambda: w._preguntar_ya_armado("Ana y José")),
             ("error", lambda: w._popup("DaVinci se cerró solo a mitad del render. Vuelve a abrirlo y pulsa Continuar: lo armado no se "
-                                       "pierde. (Error -1072896713 en la cola, trabajo 2 de 4)", ("Continuar el armado", "Ver el registro",
-                                                                                                "Entendido"), "error", "Hubo un error")),
-            ("disco", lambda: w._si("Quedan 3.1 GB y hacen falta 12.0.", "Armar sin renderizar", "Cancelar", "aviso",
-                                    titulo="Disco lleno", icono="disco", aro=3.1 / 12)),
+                                       "pierde. (Error -1072896713 en la cola, trabajo 2 de 4)", ("Continuar", "Ver el registro", "Entendido"),
+                                       "error", "Hubo un error", escena={"es": "corte", "mal": True, "sigue": True, "parte": 0.7})),
+            ("continuar", lambda: w._si("Ya hay 2 videos terminados.", "Continuar", "Ahora no", "pregunta", titulo="¿Sigo con «Ana y José»?", mas="Iba en el render.",
+                                        escena={"es": "corte", "sigue": True, "parte": 0.5})),
+            ("disco", lambda: w._si("", "Armar sin renderizar", "Cancelar", "aviso", titulo="Disco lleno", escena={"es": "lleno", "libre": 3.1, "necesita": 12.0})),
             ("liberar", self.liberar),
             ("permisos", lambda: w._pedir_permisos(faltan)),
-            ("actualizar", lambda: w._popup("Se instala sola y se vuelve a abrir.", ("Actualizar", "Más tarde"), "info", "Versión 1.9.150",
-                                            icono="descarga", mas="Elige dónde se instala todo · Prueba gratis de 3 días")),
-            ("cancelar", lambda: w._si("Lo ya armado se queda en DaVinci.", "Cancelar el trabajo", "Seguir", "aviso",
-                                       "¿Cancelar el trabajo?")),
+            ("actualizar", lambda: w._popup("", ("Actualizar", "Más tarde"), "info", "Versión 1.9.150",
+                                            icono="descarga", mas="Se instala sola y se vuelve a abrir.\n\nElige dónde se instala todo · Prueba gratis de 3 días")),
+            ("cancelar", lambda: w._si("", "Sí, cancelar", "Seguir", "aviso", "¿Cancelar?", escena={"es": "cancela", "parte": 0.6}, mas="Lo ya armado se queda en DaVinci.")),
             # (25-dic, «agrega más motion graphics») los que faltaban para ver el gesto de cada emblema (IslaGestoEmblema.qml)
-            ("cache", lambda: w._si("Tus videos y tu material no se tocan.", "Borrar", "Cancelar", titulo="¿Liberar 7.5 GB?", icono="papelera")),
+            ("cache", lambda: w._si("", "Borrar", "Cancelar", titulo="¿Liberar 7.5 GB?", escena={"es": "borra"}, mas="Tus videos y tu material no se tocan.")),
             ("celular", lambda: w._popup("Abre ntfy y suscríbete a tu código.", ("Enviar una prueba", "Listo"), "info", "Aviso al celular", icono="celular")),
             ("antivirus", lambda: w._popup("Déjame pasar y vuelve a intentarlo.", ("Entendido",), "aviso", "Tu antivirus me está bloqueando", icono="candado")),
             ("largo", lambda: w._popup(largo, ("Abrir la carpeta", "Ver en DaVinci", "Cerrar"), titulo="Videos listos")),
@@ -50,9 +50,9 @@ class Guion:
             ("intros", w._mas_intros), ("finales", w._mas_finales),      # (22-dic, mejora 2546)
             # (25-dic) las formas que faltaban, con datos de mentira
             ("nombre", lambda: self.forma("nombre", "¿De quién es?", ("Guardar", "Evento nuevo", "Cancelar"))),
-            ("trailer", lambda: self.forma("trailer", "¿Qué tráiler horizontal sale?", ("Listo",))),
+            ("trailer", lambda: self.forma("trailer", "Horizontal", ("Listo",))),
             ("videos", lambda: self.forma("videos", "Plantillas de Ana y José", ("Abrir en DaVinci", "Renderizar", "Cancelar"))),
-            ("portadas", lambda: self.forma("portadas", "¿Qué plantillas salen?", ("Listo", "Agregar otra", "Cancelar"), "pregunta")),
+            ("portadas", lambda: self.forma("portadas", "Plantillas", ("Listo", "Agregar otra", "Cancelar"), "pregunta")),
             ("preparando", lambda: self.forma("preparando", "Preparando tu plantilla", ("Seguir en segundo plano",))),
             ("preparada", lambda: self.forma("preparando", "Preparando tu plantilla", ("Seguir en segundo plano",), fin=True, actual=5)),
             ("preparando_v", lambda: self.forma("preparando", "Preparando tu plantilla", ("Seguir en segundo plano",), vertical=True, actual=1, detalle="")),
@@ -160,7 +160,7 @@ class Guion:
         fotos = [QUrl.fromLocalFile(os.path.join(rec, f)).toString() for f in sorted(os.listdir(rec)) if f.startswith("boda_")][:9] if os.path.isdir(rec) else []
         if os.environ.get("CAP_PASO"):                        # empezar por ese paso (1, 2…)
             d["pasos"] = d.get("pasos", [])[int(os.environ["CAP_PASO"]) - 1:]
-        self.w.popup_qml.preguntar(titulo, texto, botones, "info", 0, 0, "editor", dict({"fase": "pasos", "menu": ["Espacio de trabajo", "Scripts"], "fotos": fotos}, **d))
+        self.w._popup_qml_al_momento().preguntar(titulo, texto, botones, "info", 0, 0, "editor", dict({"fase": "pasos", "menu": ["Espacio de trabajo", "Scripts"], "fotos": fotos}, **d))
 
     def licencia(self, modo, motivo="", **d):
         """Solo se dibuja: ni la licencia ni la prueba del equipo se tocan (guion_licencia hace el recorrido entero)."""
@@ -244,6 +244,8 @@ class Guion:
         lista, t0 = [], time.perf_counter()
 
         def otra():
+            if len(lista) == n // 2 and os.environ.get("CAP_CLIC"):       # (25-dic) a la mitad, ese botón: la escena hace lo elegido
+                self.w.popup_qml.raiz.pulsar(int(os.environ["CAP_CLIC"]))
             lista.append((int(1000 * (time.perf_counter() - t0)), self.w.grab().toImage().scaledToWidth(ancho, Qt.SmoothTransformation)))
             if len(lista) < n:
                 QTimer.singleShot(max(0, int(len(lista) * dura / (n - 1) - 1000 * (time.perf_counter() - t0))), otra)

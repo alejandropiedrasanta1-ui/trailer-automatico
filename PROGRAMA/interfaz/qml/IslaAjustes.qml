@@ -18,9 +18,9 @@ IslaPagina {
     function enFila(f) { var n = casillas.count, b = Math.floor(n / 3); return n >= 13 && n <= 15 ? 5 : Math.max(1, b + (f >= 3 - n % 3 ? 1 : 0)) }
     function sitio(j) { var f = 0, fin = j === casillas.count - 1; while (f < 2 && j >= enFila(f)) { j -= enFila(f); f++ } var c = 1240 / enFila(f); return [f, j, j * c, (fin ? 1240 - j * c : c) - 12] }      // fila, columna, dónde empieza y su ancho
     // el nombre corto y el dibujo de cada uno (los de fábrica son largos)
-    readonly property var nombres: ({ igualar: [qsTr("Igualar luz"), "sol"], ruido: [qsTr("Quitar ruido"), "ruido"], nitidez: [qsTr("Nitidez"), "enfoque"], vert: [qsTr("Videos verticales"), "pie"], datos: [qsTr("Estrellas"), "marcada"],
-        rescate: [qsTr("Rescatar movidas"), "estable"], flujo: ["Optical Flow", "cuadros"], "super": ["Super Scale x2", "pantalla4k"], proxies: ["Proxies", "proxies"], cache: [qsTr("Caché de render"), "cache"], api: ["API · MCP", "api"],
-        celular: [qsTr("Aviso al celular"), "suena"], quieto: [qsTr("Menos movimiento"), "calma"], ingles: ["English", "idioma"], liberar: [qsTr("Cerrar lo pesado"), "rayo"] })
+    readonly property var nombres: ({ igualar: [qsTr("Luz"), "sol"], ruido: [qsTr("Sin ruido"), "ruido"], nitidez: [qsTr("Nitidez"), "enfoque"], vert: [qsTr("Verticales"), "pie"], datos: [qsTr("Estrellas"), "marcada"],
+        rescate: [qsTr("Rescate"), "estable"], flujo: ["Optical Flow", "cuadros"], "super": ["Super Scale", "pantalla4k"], proxies: ["Proxies", "proxies"], cache: [qsTr("Caché"), "cache"], api: ["API", "api"],
+        celular: [qsTr("Celular"), "suena"], quieto: [qsTr("Quieto"), "calma"], ingles: ["English", "idioma"], liberar: [qsTr("Liberar"), "rayo"] })
     // los interruptores por su clave: la lista solo se rehace si cambia CUÁLES hay (con la lista entera de modelo, tocar uno rehacía los quince y ninguno llegaba a moverse)
     readonly property var lista: (d.interruptores || []).concat(d.rendimiento || [])
     readonly property string claves: lista.map(function (x) { return x.clave }).join(",")

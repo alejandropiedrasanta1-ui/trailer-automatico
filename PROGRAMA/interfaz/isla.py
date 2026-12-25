@@ -11,6 +11,7 @@ Los puntos de unión en trailer_xv.py: _poner_estilo, _isla_puesta, dragEnterEve
 _cuenta_atras (cuenta) y _pedir_licencia (sitio_prueba). El teclado, en `Teclado`: vale para cualquier .qml que diga su Accessible.
 Lo que recibe Isla.qml en `e`: _estado (cola = los que esperan, copia = se puede cancelar, faltan = de lo que no hay, analiza = 0-1 o -1).
 Se prueba entero con capturas_web/capturar.py isla_uso."""
+import math
 import os
 import time
 
@@ -19,7 +20,7 @@ import piezas
 import registro
 import rutas
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, QUrl
-from PySide6.QtGui import QAccessible, QColor, QLinearGradient, QPainter
+from PySide6.QtGui import QAccessible, QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 CLAVE = "estilo_ventana"
@@ -39,17 +40,96 @@ def corta(seg):
     return str(int(m)) if m and abs(seg - 60 * m) <= 3 else "%d:%02d" % (int(seg) // 60, int(seg) % 60)
 
 
-def forma_cola(tipos, puesto):
-    """(cuadro, leer) de «Otro evento a la cola» con Isla: el tipo en pastillas, como al ponerle nombre a uno, y el nombre."""
+class EscenaCola(QWidget):
+    """(25-dic, la persona: «menos texto y más motions») OTRO EVENTO A LA COLA, sin contarlo: el que se está armando, con su aro andando, y la
+    carpeta nueva que llega, se forma detrás y late. Si no hay ninguno armándose, el aro va quieto. A los 12 s se queda parada."""
+
+    def __init__(self, isla=True, arma=True):
+        super().__init__()
+        self._tono, self._arma, self._t = QColor("#FFFFFF" if isla else "#E2B04F"), arma, 0.0
+        self._placa = QColor("#1E1E21" if isla else "#242628")
+        self.setFixedHeight(piezas.px(176))
+        self.setMinimumWidth(piezas.px(620))
+        self._reloj = QTimer(self, interval=piezas.CUADRO_MS)
+        self._reloj.setTimerType(Qt.PreciseTimer)
+        self._reloj.timeout.connect(self._cuadro)
+        self._ini = None
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if piezas.quieto():
+            self._t = 2.0
+        else:
+            self._ini = time.perf_counter()
+            self._reloj.start()
+
+    def hideEvent(self, ev):
+        super().hideEvent(ev)
+        self._reloj.stop()
+
+    def _cuadro(self):
+        self._t = time.perf_counter() - self._ini
+        if self._t > (12.0 if self._arma else 2.0):
+            self._reloj.stop()
+        self.update()
+
+    def paintEvent(self, _ev):
+        px, t = piezas.px, self._t
+        f = lambda a, b: max(0.0, min(1.0, (t - a) / (b - a)))      # noqa: E731
+        sale = lambda x: 1 - (1 - x) ** 4                            # noqa: E731
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        lado, medio, cx = px(126), self.height() / 2.0, self.width() / 2.0
+        llega = sale(f(0.45, 1.15))
+
+        def ficha(x, dibujo, tam, opaca, crece=1.0):
+            p.save()
+            p.setOpacity(opaca)
+            p.translate(x, medio)
+            p.scale(crece, crece)
+            p.setPen(Qt.NoPen)
+            p.setBrush(self._placa)
+            p.drawRoundedRect(QRectF(-lado / 2, -lado / 2, lado, lado), px(34), px(34))
+            pm = piezas.icono(dibujo, "#FFFFFF", tam)
+            p.drawPixmap(QRectF(-tam / 2, -tam / 2, tam, tam), pm, QRectF(pm.rect()))
+            p.restore()
+        # el de ahora, con su aro
+        a = sale(f(0.0, 0.45))
+        ficha(cx - px(112), "pelicula", px(52), a, 0.9 + 0.1 * a)
+        r = QRectF(cx - px(112) - px(44), medio - px(44), px(88), px(88))
+        p.setOpacity(a)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 36), px(6), Qt.SolidLine, Qt.RoundCap))
+        p.drawEllipse(r)
+        p.setPen(QPen(self._tono, px(6), Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(r, int((90 - (t * 150 if self._arma else 0)) * 16), int(-110 * 16))
+        # el hilo que los une: tres puntos, uno tras otro
+        p.setPen(Qt.NoPen)
+        for i in range(3):
+            g = sale(f(0.95 + 0.1 * i, 1.3 + 0.1 * i))
+            p.setOpacity(g)
+            p.setBrush(QColor(255, 255, 255, 150))
+            d = px(11) * g
+            p.drawEllipse(QRectF(cx - px(24) + i * px(24) - d / 2, medio - d / 2, d, d))
+        # y la que llega
+        late = 1 + 0.05 * math.sin(math.pi * f(1.25, 1.6))
+        ficha(cx + px(112) + px(150) * (1 - llega), "carpeta", px(60), llega, late)
+        p.end()
+
+
+def forma_cola(tipos, puesto, isla=True, arma=True):
+    """(cuadro, leer) de otro evento a la cola, en los dos estilos: la carpeta que se forma detrás del que se arma (arma: hay uno armándose), el
+    tipo en pastillas, como al ponerle nombre a uno, y el nombre."""
     from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout
     import i18n
     px = piezas.px
     w = QWidget()
-    w.setStyleSheet("QPushButton { font-size: %dpx; font-weight: 600; color: #FFFFFF; background: #1E1E21; border: %dpx solid #1E1E21; border-radius: %dpx; min-height: %dpx; padding: 0; }"
+    w.setStyleSheet("QPushButton { font-size: %dpx; font-weight: 600; color: #FFFFFF; background: @b; border: %dpx solid @b; border-radius: %dpx; min-height: %dpx; padding: 0; }"
                     "QPushButton:hover { background: #2A2A2E; border-color: #2A2A2E; } QPushButton:focus { border-color: #8E8E95; }"
                     "QPushButton:checked { background: #FFFFFF; color: #000000; border-color: #FFFFFF; } QPushButton:checked:focus { border-color: #8E8E95; }"
-                    "QLineEdit { font-size: %dpx; color: #FFFFFF; background: #19191C; border: %dpx solid #2C2C31; border-radius: %dpx; min-height: %dpx; padding: 0 %dpx; }"
+                    "QLineEdit { font-size: %dpx; color: #FFFFFF; background: @c; border: %dpx solid #2C2C31; border-radius: %dpx; min-height: %dpx; padding: 0 %dpx; }"
                     "QLineEdit:focus { border-color: #8E8E95; }"
+                    .replace("@b", "#1E1E21" if isla else "#242628").replace("@c", "#19191C" if isla else "#17181A")
                     % (px(34), max(1, px(3)), px(44), px(88), px(38), max(1, px(3)), px(30), px(96), px(34)))
     v = QVBoxLayout(w)
     v.setContentsMargins(0, px(14), 0, px(6))
@@ -65,6 +145,7 @@ def forma_cola(tipos, puesto):
     e = QLineEdit()
     e.setPlaceholderText(i18n.traducir("Pon el nombre"))
     e.setAccessibleName(i18n.traducir("Pon el nombre"))
+    v.addWidget(EscenaCola(isla, arma))
     v.addLayout(fila)
     v.addWidget(e)
     QTimer.singleShot(0, e.setFocus)
@@ -282,6 +363,7 @@ class Isla(QObject):
         self._nueve = set()                      # con más de nueve plantillas, las que están a la vista
         self._hecho_t, self._hecho, self._cola = 0.0, [], []
         self._boton_aviso = None
+        self._aviso_t, self._en_trabajo = 0.0, False
         self._aviso_de = ("info", None, False)   # (cómo era, su botón, si se queda) el que está a la vista
         self._en_final = False
         self._haciendo = []                      # las acciones que aún no terminan (un aviso, la ventana de elegir carpeta)
@@ -382,7 +464,7 @@ class Isla(QObject):
     def avisa(self, texto, tipo="info", boton=None, mas=False, queda=False):
         """boton: (texto, función). mas: hay más que contar si se pulsa."""
         self._boton_aviso = boton[1] if boton else None
-        self._aviso_de = (tipo, boton, queda)
+        self._aviso_de, self._aviso_t = (tipo, boton, queda), time.perf_counter()
         texto = str(texto).replace("▶", self._tr("Empezar"))           # (aquí no hay ▶: el botón dice «Empezar»)
         self.raiz.avisa({"t": texto, "tipo": tipo, "boton": boton[0] if boton else "", "mas": bool(mas), "queda": bool(queda)})
 
@@ -529,6 +611,11 @@ class Isla(QObject):
             if self._en_final and not final and self._boton_aviso is None and not self._aviso_de[2]:
                 self.raiz.calla()                    # (se salió del final: lo que avisaba era de ese evento)
             self._en_final = final
+            # (25-dic, visto en las capturas) al empezar a armar, lo que avisaba la sala ya no viene al caso: se quedaba 14 s encima del trabajo. Lo
+            # que se avisa AL empezar (hace menos de un segundo) sí se queda
+            if e["trabajo"] and not self._en_trabajo and self._boton_aviso is None and not self._aviso_de[2] and time.perf_counter() - self._aviso_t > 1.0:
+                self.raiz.calla()
+            self._en_trabajo = bool(e["trabajo"])
             if e["pagina"] == 4 or forzar:
                 dh = v._datos_trailers()
                 if not dh.get("propias") and not dh.get("largas") and getattr(v, "_pl_prepara", ""):

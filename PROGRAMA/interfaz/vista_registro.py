@@ -10,7 +10,7 @@ estaba en registro.log, que no se ve desde la ventana.
 salio: verde bien, ambar a medias/cancelado/cortado, rojo fallo) y los ratos fuera de un armado que dejaron avisos; a
 la derecha, el elegido: su evento, cuanto tardo, la barra de sus etapas (analisis, armado, render) y lo que paso,
 de lo mas nuevo a lo mas viejo, con Todo | Avisos | Errores arriba (registro.armados). Los avisos y errores llevan
-su hora, que quiere decir (registro._EXPLICA) y la traza plegada («Ver detalle» se abre creciendo). «Copiar este
+su hora, que quiere decir (registro._EXPLICA) y la traza plegada («Detalle» se abre creciendo). «Copiar este
 armado» deja todas sus lineas en el portapapeles con el equipo y la version arriba.
 
 Fluidez: el archivo se lee en un hilo (registro.armados: ~25 ms con 2,5 MB); las tarjetas entran por tandas de 5 ms
@@ -341,7 +341,6 @@ class VistaRegistro(QWidget):
         li = QVBoxLayout(izq)
         li.setContentsMargins(0, 0, 0, 0)
         li.setSpacing(px(14))
-        li.addWidget(QLabel("ARMADOS", objectName="vreg_sec"))
         self.sa_izq = QScrollArea()
         self.sa_izq.setWidgetResizable(True)
         self.sa_izq.setFrameShape(QFrame.NoFrame)
@@ -371,7 +370,21 @@ class VistaRegistro(QWidget):
         ld.addLayout(fila_ev)
         self.etapas = _Etapas(self.isla)
         ld.addWidget(self.etapas)
-        self.l_etapas = QLabel("", objectName="vreg_t")
+        # (25-dic, la persona: «menos texto») lo que tardó cada etapa: su dibujo, del color de su trozo de la barra, y los minutos
+        self.l_etapas = QWidget()
+        fe = QHBoxLayout(self.l_etapas)
+        fe.setContentsMargins(0, 0, 0, 0)
+        fe.setSpacing(px(10))
+        self.t_etapas = {}
+        for (clave, color), icono, nombre in zip(self.etapas.COLORES, ("ojo", "corte", "pelicula"), ("Análisis", "Armado", "Render")):
+            ico = QLabel()
+            ico.setPixmap(piezas.icono(icono, "#A9A9B0" if self.isla and clave == "analizar" else color, px(28)))
+            t = self.t_etapas[clave] = QLabel("", objectName="vreg_t")
+            t.setAccessibleName(nombre)
+            fe.addWidget(ico)
+            fe.addWidget(t)
+            fe.addSpacing(px(26))
+        fe.addStretch(1)
         ld.addWidget(self.l_etapas)
         ld.addSpacing(px(6))
         self.sa = QScrollArea()
@@ -392,11 +405,11 @@ class VistaRegistro(QWidget):
         # --- abajo
         abajo = QHBoxLayout()
         abajo.setSpacing(px(18))
-        self.b_copiar = QPushButton("Copiar este armado", objectName="vreg_b")
+        self.b_copiar = QPushButton("Copiar", objectName="vreg_b")
         self.b_copiar.setToolTip("Copia todo lo de este armado, con el equipo y la versión (para pegarlo en un mensaje)")
         # (29-nov, la persona: «agrega un botón para limpiar registro, dejarlo limpio») registro.limpiar: el popup y
         # el punto rojo quedan en cero; registro.log no se borra (lo de antes sigue en «Abrir carpeta»)
-        self.b_limpiar = QPushButton("Limpiar registro", objectName="vreg_b")
+        self.b_limpiar = QPushButton("Limpiar", objectName="vreg_b")
         self.b_limpiar.setToolTip("Deja el registro limpio: quita de aquí lo de antes (el archivo registro.log se "
                                   "conserva)")
         # (1.9.43, la persona: «elimina esto») sin «Abrir carpeta»
@@ -498,20 +511,13 @@ class VistaRegistro(QWidget):
 
     @staticmethod
     def _resumen(d):
-        """La segunda linea del armado: «XV 2026-11-21 · 1 video», «· cancelado», «Fuera de un armado · 3 avisos»."""
+        """La segunda linea del armado: de quién es, o «Fuera de un armado · 3 avisos»."""
         if d["tipo"] != "armado":
             n_e, n_a = len(d["errores"]), len(d["avisos"])
             cuenta = ", ".join(x for x in ("%d error%s" % (n_e, "" if n_e == 1 else "es") if n_e else "",
                                            "%d aviso%s" % (n_a, "" if n_a == 1 else "s") if n_a else "") if x)
             return "Fuera de un armado" + (" · " + cuenta if cuenta else "")
-        partes = [d["evento"] or "Armado"]
-        if d["resultado"] in TEXTO_RESULTADO:
-            partes.append(TEXTO_RESULTADO[d["resultado"]])
-        elif d["videos"]:
-            bien, total = d["videos"]
-            partes.append("%d video%s" % (total, "" if total == 1 else "s") if bien == total
-                          else "%d de %d videos" % (bien, total))
-        return " · ".join(partes)
+        return d["evento"] or "Armado"               # (25-dic: cómo acabó lo dice su punto; y escrito, a la derecha, al elegirlo)
 
     def _elegir(self, k, sin_fundido=False):
         if not self.datos:
@@ -539,8 +545,8 @@ class VistaRegistro(QWidget):
             self.etapas.show()
             self.etapas.poner(d["etapas"])
             e = d["etapas"]
-            self.l_etapas.setText("análisis %s   ·   armado %s   ·   render %s" % (
-                duracion(e.get("analizar")), duracion(e.get("armar")), duracion(e.get("render"))))
+            for clave, t in self.t_etapas.items():
+                t.setText(duracion(e.get(clave)) if e.get(clave) else "–")
             self.l_etapas.show()
         else:
             self.l_ev.setText("Fuera de un armado")
@@ -629,7 +635,7 @@ class VistaRegistro(QWidget):
             self._goteo.stop()
 
     def _fijar(self):
-        """La tarjeta ya colocada se queda con su alto (no se vuelve a medir con cada tanda); «Ver detalle» se lo
+        """La tarjeta ya colocada se queda con su alto (no se vuelve a medir con cada tanda); «Detalle» se lo
         devuelve (_detalle)."""
         quedan = []
         for f in self._sueltas:
@@ -672,11 +678,11 @@ class VistaRegistro(QWidget):
         if self._es_nuevo(x):
             cab.addWidget(QLabel("Nuevo", objectName="vreg_nuevo"))
         if x.get("veces", 1) > 1:
-            cab.addWidget(QLabel("%d veces · desde %s" % (x["veces"], x["desde"][:5]), objectName="vreg_veces"))
+            cab.addWidget(QLabel("×%d" % x["veces"], objectName="vreg_veces"))
         cab.addStretch(1)
         version = x.get("sesion", "").split("·")[-1].strip()
         if version:
-            cab.addWidget(QLabel("versión %s" % version, objectName="vreg_hora"))
+            cab.addWidget(QLabel(version, objectName="vreg_hora"))
         l.addLayout(cab)
         t = QLabel(x["titulo"], objectName="vreg_tit")
         t.setWordWrap(True)
@@ -690,7 +696,7 @@ class VistaRegistro(QWidget):
         pie = QHBoxLayout()
         pie.setSpacing(px(30))
         if x.get("detalle"):
-            b = QPushButton("Ver detalle", objectName="vreg_mas", checkable=True)
+            b = QPushButton("Detalle", objectName="vreg_mas", checkable=True)
             b.setCursor(Qt.PointingHandCursor)
             b.toggled.connect(lambda on, f=f, x=x, b=b: self._detalle(f, x, b, on))
             pie.addWidget(b)
@@ -713,7 +719,7 @@ class VistaRegistro(QWidget):
 
     def _detalle(self, f, x, b, abrir):
         """La traza crece (200 ms) o se pliega (160 ms)."""
-        b.setText("Ocultar detalle" if abrir else "Ver detalle")
+        b.setText("Ocultar" if abrir else "Detalle")
         d = f.det
         if d is None:
             if not abrir:
@@ -759,7 +765,7 @@ class VistaRegistro(QWidget):
         b = self.b_copiar
         b.setText("Copiado")
         b.setIcon(piezas.qicono("check", self._tono(VERDE), px(28)))
-        QTimer.singleShot(1800, b, lambda: (b.setText("Copiar este armado"),
+        QTimer.singleShot(1800, b, lambda: (b.setText("Copiar"),
                                             b.setIcon(piezas.qicono("copiar", "#F2F6F7", px(28)))))
 
     def _limpiar(self):
@@ -781,7 +787,7 @@ class VistaRegistro(QWidget):
             self._pedir()
             b.setText("Limpio")
             b.setIcon(piezas.qicono("check", self._tono(VERDE), px(28)))
-            QTimer.singleShot(1800, b, lambda: (b.setText("Limpiar registro"), b.setEnabled(True),
+            QTimer.singleShot(1800, b, lambda: (b.setText("Limpiar"), b.setEnabled(True),
                                                 b.setIcon(piezas.qicono("papelera", "#F2F6F7", px(28)))))
         qt_kit.correr_en_hilo(self, registro.limpiar, listo)
 

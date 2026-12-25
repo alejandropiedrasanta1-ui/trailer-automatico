@@ -2148,7 +2148,7 @@ def app():
             # formato: «Tráilers» es lo horizontal y «Plantillas» lo vertical (por dentro siguen con su nombre)
             a_la_vista = {"Tráilers": "Horizontal", "Plantillas": "Vertical"}
             for i, txt in enumerate(("Inicio", "Material", "Textos", "Ajustes", "Tráilers", "Plantillas")):
-                b = QPushButton(a_la_vista.get(txt, txt), objectName="tab", checkable=True)
+                b = piezas.Pestana(a_la_vista.get(txt, txt), {"Inicio": "casa", "Tráilers": "tendida", "Plantillas": "parada"}.get(txt, "mandos"))
                 b.setCursor(Qt.PointingHandCursor)
                 self.grupo_tabs.addButton(b, i)
                 self.tabs[txt] = b
@@ -3816,10 +3816,7 @@ def app():
             # tener») solo la fila horizontal (lo vertical va en su boton), sin el texto del material
             self._sub_material()
             # (8-dic noche, la persona, con la captura de las dos líneas de texto: «elimina eso») solo las tarjetas
-            solo_h = motor.solo_plantillas_h()
-            self._elegir_videos("¿Qué video horizontal sale?" if solo_h else "¿Qué tráiler horizontal sale?",
-                                "" if solo_h else "Cada uno con lo que dura y lo que va a pesar.",
-                                ("Listo", "Cancelar"), solo="h")
+            self._elegir_videos("Horizontal", "", ("Listo", "Cancelar"), solo="h")
             self._refrescar_barra()
 
         def _plantillas_barra(self):
@@ -3834,8 +3831,8 @@ def app():
             infos = list(getattr(self, "_pl_todas", None) or getattr(self.plantillas, "infos", None) or [])
             cat_antes = motor.categoria_plantillas(self.est)
             if not infos:
-                r = self._popup("Sale otro video con sus cortes y su música.", ("Agregar", "Ir a Vertical", "Cancelar"), "info",
-                                titulo="Agrega un Reel o un TikTok", icono="pelicula")
+                r = self._popup("", ("Agregar", "Ir a Vertical", "Cancelar"), "info",
+                                titulo="Agrega un Reel o un TikTok", escena={"es": "reel", "fotos": []})
                 if r == 0:
                     self._elegir_plantilla()
                 elif r == 1:
@@ -3843,7 +3840,7 @@ def app():
                 return
             nombres = [i.get("nombre", "") for i in infos if i.get("nombre")]
             etiquetas = {n: n.title() for n in nombres}
-            titulo = "¿Qué plantillas salen?"
+            titulo = "Plantillas"
             # (1.9.33, la persona: «igual para vertical»: lo que dura y lo que va a pesar)
             texto = "Cada una con lo que dura y lo que va a pesar. Toca una para ponerla o quitarla."
             # (18-dic, la persona, con la captura del cuadro viejo de «Tráiler»: «sale eso en vez de lo nuevo») si el
@@ -6284,8 +6281,8 @@ def app():
                     except Exception:
                         pass
                     registro.info("Actualizacion %s: aviso a la vista" % r["version"])
-                    eleccion = self._popup("Se instala sola y se vuelve a abrir.", ("Actualizar", "Más tarde"), "info",
-                                           "Versión %s" % r["version"], icono="descarga", mas=notas[:400])
+                    eleccion = self._popup("", ("Actualizar", "Más tarde"), "info", "Versión %s" % r["version"], icono="descarga",
+                                           mas="Se instala sola y se vuelve a abrir.\n\n" + notas[:400])
                     registro.info("Actualizacion %s: la persona eligio %s" % (
                         r["version"], "actualizar ahora" if eleccion == 0 else "mas tarde"))
                     if rutas.CONGELADO:
@@ -6413,9 +6410,9 @@ def app():
                         extra = "  (DaVinci se cierra solo; el proyecto se guarda antes)"
                     total += it["bytes"]
                     lineas.append("•  %s: %s%s" % (it["texto"], limpieza.texto_tam(it["bytes"]), extra))
-                msg = "Tus videos y tu material no se tocan." + (" DaVinci se cierra y se abre solo." if abierto else "")
-                if not self._si(msg, "Borrar", "Cancelar", titulo="¿Liberar %s?" % limpieza.texto_tam(total), icono="papelera",
-                                mas="\n".join(lineas)):
+                msg = "DaVinci se cierra y se abre solo." if abierto else ""      # (que lo tuyo no se toca lo enseña la escena)
+                if not self._si(msg, "Borrar", "Cancelar", titulo="¿Liberar %s?" % limpieza.texto_tam(total), escena={"es": "borra"},
+                                mas="Tus videos y tu material no se tocan.\n\n" + "\n".join(lineas)):
                     soltar()
                     return
                 self.l_cache.setText("Borrando la caché…")
@@ -6454,6 +6451,7 @@ def app():
             from PySide6.QtGui import QFontMetrics
             extra = max(0, max(b.sizeHint().width() - b.fontMetrics().horizontalAdvance(b.text()) for b in visibles))
             ancho = max(QFontMetrics(negrita).horizontalAdvance(b.text()) for b in visibles) + extra
+            ancho = max(ancho, math.ceil(max(b.ancho_abierta() for b in visibles) + extra * 0.7))      # (25-dic) su dibujo y su palabra
             for b in visibles:
                 b.setFixedWidth(ancho)
 
@@ -7998,37 +7996,16 @@ def app():
             if self._mismo_material(carpetas):
                 self._avisar("Esa carpeta ya es del evento de ahora: no va a la cola.", "warn")
                 return
-            w = QWidget()
-            g = QGridLayout(w)
-            g.setContentsMargins(0, 6, 0, 0)
-            g.setHorizontalSpacing(12)
-            g.setVerticalSpacing(10)
-            c = QComboBox()
-            for clave, texto in TIPOS:
-                c.addItem(texto, clave)
             # (25-dic) el tipo que ya dice el nombre de la carpeta («XV Valeria»); si no lo dice, el del evento de ahora
             dicen = [t for t, rx in self.TIPO_EN_NOMBRE if rx.search(" ".join(os.path.basename(os.path.normpath(x)) for x in carpetas))]
             tipo_c = dicen[0] if len(dicen) == 1 else self.c_tipo.currentData()
-            c.setCurrentIndex(max(0, c.findData(tipo_c)))
-            e = QLineEdit()
-            e.setPlaceholderText("Ej.: Valeria  ·  K & R")
-            for i, (etq, wid) in enumerate((("Tipo de evento", c), ("Nombres", e))):
-                l = QLabel(etq)
-                l.setStyleSheet("color:%s; font-weight:600;" % TENUE)
-                g.addWidget(l, i, 0)
-                g.addWidget(wid, i, 1)
-            g.setColumnStretch(1, 1)
             nombre_c = os.path.basename(os.path.normpath(carpetas[0]))
             cuando = "cuando termine lo que está armando" if self.trabajo is not None else "después del próximo armado"
-            leer = lambda: (e.text().strip(), c.currentData())
-            if self._isla_puesta():                   # (25-dic) su cuadro
-                import isla
-                w, leer = isla.forma_cola(TIPOS, tipo_c)
-            else:
-                QTimer.singleShot(0, e.setFocus)
-            r = piezas.preguntar(self, "Otro evento a la cola",
-                                 "«%s» se arma solo %s. ¿De quién es?"
-                                 % (nombre_c, cuando), ("Poner en la cola", "Cancelar"), "info", 0, escape=1,
+            # (25-dic, la persona: «menos texto y más motions») el mismo cuadro en los dos estilos: su carpeta llega y se forma detrás del que se
+            # está armando (isla.EscenaCola); de quién es, en pastillas
+            import isla
+            w, leer = isla.forma_cola(TIPOS, tipo_c, self._isla_puesta(), arma=self.trabajo is not None)
+            r = piezas.preguntar(self, "«%s»" % nombre_c, "", ("Poner en la cola", "Cancelar"), "info", 0, escape=1,
                                  contenido=w)
             if r != 0:
                 return
@@ -8197,12 +8174,14 @@ def app():
             except Exception as ex:
                 registro.info("Aviso al celular: %s" % ex)
 
-        def _popup(self, texto, botones=("Entendido",), tipo="info", titulo=None, primario=0, icono="", aro=None, mas=None):
+        def _popup(self, texto, botones=("Entendido",), tipo="info", titulo=None, primario=0, icono="", aro=None, mas=None, escena=None):
             """(1.6.1) Las preguntas y avisos van en un popup dentro de la ventana (piezas.Popup, diseño de Higgsfield),
             no en cuadros del sistema. Devuelve el numero del boton elegido (Esc = el ultimo). Sin titulo, usa el primer
             parrafo del texto si es corto.
             (24-dic, la persona: «menos texto, motion graphics») icono: de qué va, dibujado en el emblema; aro (0-1): cuánto. A la
-            vista va UNA frase; lo demás (mas, o lo que sobre de un texto largo) se guarda tras la flecha. mas="" = todo a la vista."""
+            vista va UNA frase; lo demás (mas, o lo que sobre de un texto largo) se guarda tras la flecha. mas="" = todo a la vista.
+            (25-dic, la persona: «menos texto y más motions») escena: {es: "cancela"…, lo suyo} (EscenaAviso.qml): lo que pasa, pasando, en el sitio
+            del emblema; lo que la escena ya enseña no se escribe (texto vacío)."""
             if titulo is None:
                 primero, _, resto = texto.partition("\n\n")
                 if resto and len(primero) <= 70 and "\n" not in primero:
@@ -8215,7 +8194,22 @@ def app():
             import i18n                                  # (8-dic, mejora 68) en inglés si se eligió
             return piezas.preguntar(self, i18n.traducir(titulo), i18n.traducir(texto),
                                     tuple(i18n.traducir(b) for b in botones), tipo, primario,
-                                    datos={"icono": icono, "aro": aro, "mas": i18n.traducir(mas)})
+                                    datos=dict({"icono": icono, "aro": aro, "mas": i18n.traducir(mas)},
+                                               **({"escena": self._con_fotos(escena)} if escena else {})))
+
+        def _con_fotos(self, escena):
+            """La escena de un aviso con las fotos de ESTE evento (las miniaturas que ya tiene la página del trabajo; sin ellas, las del
+            programa) y, si no lo trae, por dónde va el trabajo (parte, 0-1)."""
+            e = dict(escena)
+            try:
+                raiz = self.trabajo_qml.raiz
+                fotos = raiz.property("fotos")
+                fotos = fotos.toVariant() if hasattr(fotos, "toVariant") else fotos
+                e.setdefault("fotos", [str(f.toString() if hasattr(f, "toString") else f) for f in (fotos or [])[:6]])
+                e.setdefault("parte", float(raiz.property("progreso") or 0))
+            except Exception:                            # (aún no se ha abierto esa página)
+                pass
+            return e
 
         def _si(self, texto, si="Sí", no="No", tipo="pregunta", titulo=None, **mas):
             return self._popup(texto, (si, no), tipo, titulo, **mas) == 0
@@ -8386,7 +8380,9 @@ def app():
                                                                 "" if videos == 1 else "s") if videos else
                            " Lo ya armado en DaVinci se queda." if hechos else "")
                 registro.info("Armado a medias de %s (%s): se ofrece continuar" % (ev, pend.get("etapa")))
-                if self._si(detalle.strip(), "Continuar", "Ahora no", "pregunta", titulo="¿Sigo con «%s»?" % ev, icono="play",
+                if self._si(detalle.strip(), "Continuar", "Ahora no", "pregunta", titulo="¿Sigo con «%s»?" % ev,
+                            escena={"es": "corte", "sigue": True, "fotos": [],
+                                    "parte": {"anali": 0.2, "arman": 0.5, "rende": 0.7, "termi": 0.85}.get(str(pend.get("etapa") or "")[:5], 0.35)},
                             mas="Iba %s, %s." % (pend.get("etapa") or "empezando", pend.get("cuando") or "")):
                     registro.info("La persona eligió continuar el armado de %s" % ev)
                     op = dict(pend.get("op") or {}, continuar=True)
@@ -8746,9 +8742,8 @@ def app():
                 if r == 0:
                     qt_kit.correr_en_hilo(self, self._abrir_terminado, lambda _r, _e: None, baja=True)
                 return "armar" if r == 1 else None
-            r = self._popup("Volver a armar borra lo que cambiaste a mano en DaVinci.",
-                            ("Renderizar lo editado", "Volver a armar", "Cancelar"), "pregunta",
-                            titulo="«%s» ya está armado" % evento, icono="capas")
+            r = self._popup("Volver a armar borra tus cambios.", ("Renderizar lo editado", "Volver a armar", "Cancelar"), "pregunta",
+                            titulo="«%s» ya está armado" % evento, escena={"es": "rearma"})
             return "editado" if r == 0 else "armar" if r == 1 else None
 
         def _editar_en_davinci(self, video=None, evento=None):
@@ -9172,13 +9167,13 @@ def app():
                 except Exception:
                     libre, necesita = 1e9, 0.0
                 if libre < necesita and editores.propio():      # (25-dic) sin DaVinci, armar sin hacer el video no deja nada que ver
-                    if self._popup("Quedan %.1f GB y hacen falta %.1f." % (libre, necesita), ("Borrar caché", "Cancelar"), "aviso",
-                                   titulo="Disco lleno", icono="disco", aro=libre / necesita) == 0:
+                    if self._popup("", ("Borrar caché", "Cancelar"), "aviso", titulo="Disco lleno",
+                                   escena={"es": "lleno", "libre": libre, "necesita": necesita}) == 0:
                         self._borrar_cache()
                     return
                 if libre < necesita:
-                    if not self._si("Quedan %.1f GB y hacen falta %.1f." % (libre, necesita), "Armar sin renderizar", "Cancelar",
-                                    "aviso", titulo="Disco lleno", icono="disco", aro=libre / necesita):
+                    if not self._si("", "Armar sin renderizar", "Cancelar", "aviso", titulo="Disco lleno",
+                                    escena={"es": "lleno", "libre": libre, "necesita": necesita}):
                         self._avisar("Sin espacio para renderizar: libera espacio y vuelve a pulsar ▶.", "warn",
                                      ("Borrar caché", self._borrar_cache))
                         return
@@ -10634,9 +10629,9 @@ def app():
         def _cancelar(self):
             """(1.6.0) «Cancelar»: lo ya armado queda en DaVinci; el trabajo se corta en el paso que va (el render se
             detiene en DaVinci)."""
-            if self.trabajo is None:
+            if self.trabajo is None or rutas.PARAR.is_set():      # (ya se está cancelando: no se pregunta dos veces)
                 return
-            si = self._si("Lo ya armado se queda en DaVinci.", "Cancelar el trabajo", "Seguir", "aviso", "¿Cancelar el trabajo?")
+            si = self._si("", "Sí, cancelar", "Seguir", "aviso", "¿Cancelar?", escena={"es": "cancela"}, mas="Lo ya armado se queda en DaVinci.")
             if not si or self.trabajo is None:
                 return
             self._cancelar_sin_preguntar()
@@ -10644,10 +10639,9 @@ def app():
         def _cancelar_por_tecla(self):
             """(15-dic, mejora 1152) La misma pregunta que «Cancelar», con «Seguir» por defecto: una Esc sin querer y
             luego Enter (o Esc otra vez) siguen trabajando."""
-            if self.trabajo is None or getattr(self, "popup_abierto", None) is not None:
+            if self.trabajo is None or rutas.PARAR.is_set() or getattr(self, "popup_abierto", None) is not None:
                 return
-            r = self._popup("Lo ya armado se queda en DaVinci.", ("Cancelar el trabajo", "Seguir"), "aviso", "¿Cancelar el trabajo?",
-                            primario=1)
+            r = self._popup("", ("Sí, cancelar", "Seguir"), "aviso", "¿Cancelar?", primario=1, escena={"es": "cancela"}, mas="Lo ya armado se queda en DaVinci.")
             if r == 0 and self.trabajo is not None:
                 self._cancelar_sin_preguntar()
 
@@ -11374,12 +11368,11 @@ def app():
                     pend = motor.leer_pendiente()
                 except Exception:
                     pend = None
-                botones = (("Continuar el armado",) if pend and pend.get("op") else ()) + ("Ver el registro",
-                                                                                           "Entendido")
-                r = self._popup(str(texto), botones, "error", "Hubo un error")
+                botones = (("Continuar",) if pend and pend.get("op") else ()) + ("Ver el registro", "Entendido")
+                r = self._popup(str(texto), botones, "error", "Hubo un error", escena={"es": "corte", "mal": True, "sigue": len(botones) > 2})
                 self._callar_avisos()
                 elegido = botones[r] if 0 <= r < len(botones) else "Entendido"
-                if elegido == "Continuar el armado" and pend and self.trabajo is None:
+                if elegido == "Continuar" and pend and self.trabajo is None:
                     op = dict(pend.get("op") or {}, continuar=True)
                     self._arrancar(op, bool(op.get("render", True)),
                                    "Continuando el armado de %s…" % (pend.get("evento") or "tu evento"))

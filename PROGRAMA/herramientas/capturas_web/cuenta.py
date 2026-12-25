@@ -24,7 +24,7 @@ def _de_widgets(raiz, sale):
             if x.rootObject() is not None:
                 sale += palabras_qml.contar(x.rootObject())[2]
         elif isinstance(x, (QLabel, QAbstractButton, QLineEdit)):
-            t = re.sub(r"<[^>]+>|&nbsp;", " ", str(x.text() or "")).strip()
+            t = re.sub(r"<[^>]+>|&nbsp;", " ", str((x.a_la_vista() if hasattr(x, "a_la_vista") else x.text()) or "")).strip()
             if t:
                 sale.append(t)
 

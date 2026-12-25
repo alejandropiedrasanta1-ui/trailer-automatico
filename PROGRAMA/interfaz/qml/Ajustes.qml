@@ -112,8 +112,9 @@ Item {
     property bool cacheHay: false
 
     // en la ficha, los nombres largos en corto (el de Python sigue igual)
-    readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render", "rescate": "Rescatar movidas",
-                                    "api": "API · MCP", "celular": "Aviso al celular", "super": "Super Scale x2" })
+    // (25-dic, la persona: «menos texto») una palabra: lo demás lo enseña su escena
+    readonly property var corto: ({ "igualar": "Luz", "ruido": "Sin ruido", "vert": "Verticales", "datos": "Estrellas", "cache": "Caché", "rescate": "Rescate",
+                                    "api": "API", "celular": "Celular", "super": "Super Scale", "proxies": "Proxies", "quieto": "Quieto", "liberar": "Liberar" })
     // un nombre que no cabe, en dos renglones parejos («Igualar luz / y color», no «Igualar luz y / color»)
     function parte(t) {
         var p = t.split(" "), bien = t, m = 1e9
@@ -218,7 +219,7 @@ Item {
             Keys.onEnterPressed: raiz.accion("borrar_cache", 0)
             Keys.onSpacePressed: raiz.accion("borrar_cache", 0)
             Anillo { de: bor; aire: raiz.px(6); grosor: raiz.px(3) }
-            Text { id: borT; anchors.centerIn: parent; text: qsTr("Borrar caché"); color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: mCache.m(25); font.weight: Font.DemiBold }
+            Text { id: borT; anchors.centerIn: parent; text: qsTr("Borrar"); color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: mCache.m(25); font.weight: Font.DemiBold }
             // (15-dic, mejora 1156) 24 px de clic como mínimo, aunque la ventana sea chica
             MouseArea { id: zonaB; anchors.centerIn: parent; width: parent.width + raiz.px(12); height: Math.max(24, parent.height + raiz.px(8)); hoverEnabled: true
                 enabled: !mCache.borrando; cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("borrar_cache", 0) }

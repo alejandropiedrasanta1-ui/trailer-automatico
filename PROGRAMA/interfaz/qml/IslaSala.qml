@@ -59,7 +59,7 @@ IslaPagina {
     IslaLlega { pg: s; n: 2; x: i.ex(s.x0); y: i.ey(424); width: s.ancho * k; height: 34 * k; visible: s.prepara
         Row { spacing: 16 * k; anchors.verticalCenter: parent.verticalCenter
             IslaPuntos { k: s.k; vivo: s.activa && s.prepara && !!i && i.vivo; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: qsTr("Preparando tus plantillas"); color: "#9A9AA1"; font { family: i.familia; pixelSize: Math.max(1, 22 * k); weight: Font.Medium } anchors.verticalCenter: parent.verticalCenter } } }
+            Text { text: qsTr("Preparando"); color: "#9A9AA1"; font { family: i.familia; pixelSize: Math.max(1, 22 * k); weight: Font.Medium } anchors.verticalCenter: parent.verticalCenter } } }
     // --- Empezar: mientras cuenta lo que trae, apagado y latiendo; ya contado, se enciende
     IslaLlega {
         pg: s; n: 4; x: i.ex(s.x0); y: i.ey(552); width: s.ancho * k; height: 96 * k

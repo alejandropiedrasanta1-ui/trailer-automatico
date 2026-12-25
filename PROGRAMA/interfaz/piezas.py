@@ -3844,6 +3844,112 @@ class BotonLogo(QPushButton):
             p.drawPixmap(r, pm, QRectF(pm.rect()))
 
 
+class Pestana(QPushButton):
+    """(25-dic, la persona: «menos texto y más motions») Una pestaña del menú de arriba: su dibujo y, SOLO en la que se está, su palabra, que se
+    despliega al llegar la gota mientras el dibujo hace su gesto (a la casa se le abre la puerta, la pantalla se tiende, el celular se para, los
+    mandos corren). El ancho no cambia al abrirse: nada de la barra se mueve. text() sigue siendo su nombre (idioma, lector de pantalla, atajos)."""
+
+    def __init__(self, texto, dibujo):
+        super().__init__(texto, objectName="tab", checkable=True)
+        self.dibujo, self._k = dibujo, 0.0
+        self._anim = QVariantAnimation(self, duration=360, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._anim.valueChanged.connect(lambda v: (setattr(self, "_k", float(v)), self.update()))
+        self.toggled.connect(self._abre)
+
+    def _abre(self, si):
+        self._anim.stop()
+        if quieto() or not self.isVisible():
+            self._k = 1.0 if si else 0.0
+            self.update()
+            return
+        self._anim.setDuration(360 if si else 200)
+        self._anim.setStartValue(self._k)
+        self._anim.setEndValue(1.0 if si else 0.0)
+        self._anim.start()
+
+    def a_la_vista(self):
+        """Lo que se lee ahora mismo (para contar palabras)."""
+        return self.text() if self.isChecked() else ""
+
+    def lado(self):
+        return max(12.0, self.fontMetrics().height() * 1.0)
+
+    def aire(self):
+        return self.lado() * 0.5
+
+    def _letra(self):
+        f = QFont(self.font())
+        f.setWeight(QFont.DemiBold)
+        return f
+
+    def ancho_abierta(self):
+        return self.lado() + self.aire() + QFontMetricsF(self._letra()).horizontalAdvance(self.text())
+
+    def pinta(self, p, r, color):
+        """El dibujo y la palabra dentro de r (la gota también la pinta así, en oscuro, mientras pasa por encima)."""
+        k, lado, f = self._k, self.lado(), self._letra()
+        an = QFontMetricsF(f).horizontalAdvance(self.text())
+        x = r.center().x() - (lado + k * (self.aire() + an)) / 2.0
+        c = QColor(color)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(x, r.center().y() - lado / 2.0)
+        p.scale(lado / 24.0, lado / 24.0)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(c, 1.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        if self.dibujo == "casa":
+            t = QPainterPath(QPointF(3.6, 11.2))
+            t.lineTo(12, 4.2)
+            t.lineTo(20.4, 11.2)
+            t.moveTo(5.8, 9.6)
+            t.lineTo(5.8, 19.8)
+            t.lineTo(18.2, 19.8)
+            t.lineTo(18.2, 9.6)
+            p.drawPath(t)
+            if k > 0.02:                             # la puerta
+                p.drawLine(QPointF(12, 19.6), QPointF(12, 19.6 - 5.6 * k))
+        elif self.dibujo in ("tendida", "parada"):   # de cuadrada a su forma
+            m = 0.55 + 0.45 * k if self.isChecked() or k > 0 else 0.55
+            a, b = 13.0 + 6.4 * m, 13.0 - 1.6 * m
+            w, h = (a, b) if self.dibujo == "tendida" else (b, a)
+            p.drawRoundedRect(QRectF(12 - w / 2, 12 - h / 2, w, h), 3.0, 3.0)
+        else:                                        # los mandos
+            for y, de, a in ((8.0, 15.5, 8.0), (16.0, 8.5, 16.0)):
+                q = de + (a - de) * k
+                p.drawLine(QPointF(3.6, y), QPointF(max(3.6, q - 2.6), y))
+                p.drawLine(QPointF(min(20.4, q + 2.6), y), QPointF(20.4, y))
+                p.drawEllipse(QPointF(q, y), 2.6, 2.6)
+        p.restore()
+        if k > 0.02:
+            p.save()
+            c.setAlphaF(c.alphaF() * max(0.0, min(1.0, k * 1.6 - 0.6)))
+            p.setPen(c)
+            p.setFont(f)
+            x0 = x + lado + self.aire()
+            p.drawText(QRectF(x0 - self.aire() * 0.7 * (1 - k), r.y(), an + 4, r.height()), Qt.AlignLeft | Qt.AlignVCenter, self.text())
+            p.restore()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r, encima = QRectF(self.rect()), self.underMouse()
+        if encima and not self.isChecked():
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 15))
+            p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        if self.hasFocus() and self.window().isActiveWindow() and getattr(self, "_por_teclado", False):
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(255, 255, 255, 150), 1.4))
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), r.height() / 2, r.height() / 2)
+        oscura = self.isChecked() and bool(self.property("llego"))
+        self.pinta(p, r, "#0B0D0E" if oscura else "#FFFFFF" if self.isChecked() or encima else "#B7C1C4")
+
+    def focusInEvent(self, ev):
+        self._por_teclado = ev.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason)
+        super().focusInEvent(ev)
+        self.update()
+
+
 class GotaPestanas(QWidget):
     """(1.7.8, la persona: «pule más la interfaz y las animaciones») La gota de VIDRIO verde de la pestaña activa: va
     DETRAS de las pestañas (que la pintan transparente al estar marcadas) y se DESLIZA de una a otra en 280 ms, como el
@@ -3988,6 +4094,9 @@ class GotaPestanas(QWidget):
             for b in self._grupo.buttons():
                 r_b = QRectF(b.geometry()).translated(-QPointF(self.pos()))
                 if b.isVisible() and r_b.intersects(r):
+                    if isinstance(b, Pestana):
+                        b.pinta(p, r_b, "#0B0D0E")
+                        continue
                     f = QFont(b.font())
                     f.setWeight(QFont.DemiBold if b.isChecked() else QFont.Medium)
                     p.setFont(f)

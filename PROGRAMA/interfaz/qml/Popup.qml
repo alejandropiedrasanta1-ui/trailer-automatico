@@ -31,8 +31,8 @@ Item {
     function campoB(activo) { return activo ? (isla ? "#8E8E95" : oro) : isla ? "#1E1E21" : Qt.rgba(1, 1, 1, 0.18) }         // y su borde
     // los botones con aire hasta la esquina, que en Isla es más redonda; si en fila no caben, uno debajo de otro
     FontMetrics { id: letraB; font.family: raiz.familia; font.pixelSize: px(34); font.weight: Font.DemiBold }
-    readonly property real filaAncho: { var a = 0, l = botonesVistos || []; for (var i = 0; i < l.length; i++) a += Math.max(px(250), letraB.advanceWidth(esLic ? qsTr(l[i]) : l[i]) + px(54) * 2); return a + px(18) * Math.max(0, l.length - 1) }
-    readonly property bool partidos: isla && filaAncho > Math.min(width - px(48), px(1500)) - px(230)
+    readonly property real filaAncho: { var a = 0, l = botonesVistos || []; for (var i = 0; i < l.length; i++) a += Math.max(px(250), letraB.advanceWidth(esLic ? qsTr(l[i]) : l[i]) + px(54) * 2); return a + px(isla ? 18 : 34) * Math.max(0, l.length - 1) }
+    readonly property bool partidos: filaAncho > Math.min(width - px(48), px(isla ? 1500 : 1320)) - px(isla ? 230 : 140)
     readonly property real botonAncho: { var a = px(560), l = botonesVistos || []; for (var i = 0; i < l.length; i++) a = Math.max(a, letraB.advanceWidth(esLic ? qsTr(l[i]) : l[i]) + px(54) * 2); return a }
     signal respuesta(int boton, string json)
     function px(v) { return Math.round(v * escala) }
@@ -78,6 +78,8 @@ Item {
     readonly property var licencia: licencias[modoL] || licencias["clave"]
     readonly property var botonesVistos: esLic ? licencia[1] : botones
     readonly property string claveL: String(resultado.clave || "").replace(/\s+/g, "").toUpperCase()
+    Component { id: laEscena
+        EscenaAviso { cual: raiz.escena; d: raiz.datos.escena || ({}); e: raiz.escala; isla: raiz.isla; tono: raiz.oro; mal: raiz.rojo; letra: raiz.familia; vivo: raiz.abierto && !raiz.cerrando } }
     function pulsar(i) {
         if (esLic && i === 1 && modoL !== "clave") { var r = Object.assign({}, resultado); r.modo = "clave"; resultado = r; return }
         if (cuadro.item && cuadro.item.contesta && !_quieto && !contesta && cuadro.item.contesta(i)) { contesta = true; elegido = i; return }      // (se ve lo que hace, y entonces se va)
@@ -285,7 +287,7 @@ Item {
              : raiz.forma === "preparando" || raiz.forma === "editor" ? Math.min(raiz.width - px(48), px(1000))
              : nPl > 0 ? Math.min(raiz.width - px(48), px(140) + Math.max(px(1040), Math.min(nPl, 5) * px(316) - px(16)))
              : raiz.isla ? Math.min(raiz.width - px(48), Math.max(px(raiz.forma === "" ? 900 : 1000), (raiz.partidos ? raiz.botonAncho : raiz.filaAncho) + px(230)))
-             : Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1180), filaBotones.implicitWidth + px(140))))
+             : Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1320), (raiz.partidos ? raiz.botonAncho : filaBotones.implicitWidth) + px(140))))
         height: contenido.height + (raiz.isla ? px(68) + px(76) : px(50) + px(58))
         property real abre: 1           // Isla: 0 = chica, en el centro; 1 = del todo abierta
 
@@ -362,14 +364,17 @@ Item {
             Loader {
                 id: cuadro; objectName: "escena"
                 active: raiz.escena !== ""; visible: active; width: parent.width
-                sourceComponent: null
-                transform: Translate { y: raiz.contesta && cuadro.item ? (contenido.height - cuadro.height) / 2 : 0; Behavior on y { enabled: raiz.contesta; NumberAnimation { duration: 420; easing.type: Easing.OutQuint } } }
+                sourceComponent: raiz.escena === "" ? null : laEscena
+                property real baja: 0            // (al contestar baja al centro, cuando el título ya se fue)
+                transform: Translate { y: (contenido.height - cuadro.height) / 2 * cuadro.baja }
+                SequentialAnimation { id: alCentro; PauseAnimation { duration: 90 } NumberAnimation { target: cuadro; property: "baja"; to: 1; duration: 420; easing.type: Easing.InOutCubic } }
+                Connections { target: raiz; function onContestaChanged() { alCentro.stop(); if (raiz.contesta) alCentro.start(); else cuadro.baja = 0 } }
                 Connections { target: cuadro.item; ignoreUnknownSignals: true; function onAcabo() { if (raiz.contesta) raiz.cerrar(raiz.elegido) } }
             }
             // el emblema: circulo con aro dorado y una luz que lo recorre
             // (25-dic) en Isla, un círculo gris liso y su dibujo; elegir algo no lleva la «i» ni la «?»: lo que se elige ya está ahí
             Item {
-                visible: !raiz.esLic && !raiz.esNombre && raiz.escena === "" && raiz.forma !== "preparando" && raiz.forma !== "editor" && raiz.forma !== "creditos" && !(raiz.isla && raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
+                visible: !raiz.esLic && !raiz.esNombre && raiz.escena === "" && raiz.forma !== "preparando" && raiz.forma !== "editor" && raiz.forma !== "creditos" && !(raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: px(raiz.isla ? 136 : 150); height: width
                 Rectangle {
@@ -414,7 +419,7 @@ Item {
                 wrapMode: Text.WordWrap
                 visible: text !== ""
                 text: raiz.esLic ? qsTr(raiz.licencia[0]) : raiz.tituloVisto
-                color: "white"; opacity: raiz.contesta ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 180 } }
+                color: "white"; opacity: raiz.contesta ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 120 } }
                 font.family: raiz.familia; font.pixelSize: px(raiz.isla ? 58 : 64); font.weight: raiz.isla ? Font.DemiBold : Font.ExtraBold; font.letterSpacing: raiz.isla ? -px(1.4) : 0
             }
             Text {
@@ -423,6 +428,7 @@ Item {
                 horizontalAlignment: raiz.texto.indexOf("•") >= 0 ? Text.AlignLeft : Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 text: raiz.texto.replace(/(\d+) (min|s|%|MB|GB)/g, "$1\u00a0$2")      // (1.7.9) «3 min» no se parte
+                opacity: raiz.contesta ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 180 } }
                 color: raiz.isla ? "#A9A9B0" : "#C8D1D3"           // (21-dic) un poco más claro y con más aire entre líneas: se lee mejor
                 font.family: raiz.familia; font.pixelSize: px(35)
                 lineHeight: 1.22
@@ -430,6 +436,7 @@ Item {
 
             // lo largo, guardado: la flecha lo abre y lo cierra
             Item {
+                opacity: raiz.contesta ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 180 } }
                 visible: raiz.mas !== ""
                 width: parent.width
                 height: botonMas.height + (raiz.masAbierto ? textoMas.implicitHeight + px(20) : 0)
@@ -478,6 +485,7 @@ Item {
             Item { width: 1; height: px(22) }
             Column {                    // (25-dic) en Isla, los que no caben en fila: uno debajo de otro, del mismo ancho
                 visible: raiz.partidos
+                opacity: raiz.contesta ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 180 } }
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: px(14)
                 Repeater {
@@ -493,6 +501,7 @@ Item {
             Row {
                 id: filaBotones
                 visible: !raiz.partidos
+                opacity: raiz.contesta ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 180 } }
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: px(raiz.isla ? 18 : 34)
                 Repeater {
@@ -917,13 +926,9 @@ Item {
             Text {
                 // (8-dic noche, la persona: «elimina eso») con solo plantillas no se explica nada: solo si no queda ninguna
                 visible: (raiz.datos.plantillas || []).length > 0
-                         && (!(raiz.datos.solo_plantillas || raiz.isla) || raiz.resultado.modo === "ninguno")      // (Isla: lo marcado ya lo dice)
+                         && raiz.resultado.modo === "ninguno"      // (lo marcado ya lo dice: solo se escribe lo que sorprende)
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: raiz.datos.solo_plantillas ? "Sin video horizontal: sale solo lo vertical."
-                      : raiz.resultado.modo === "ninguno" ? "Sin tráiler horizontal: sale solo lo vertical."
-                      : raiz.resultado.modo === "ambos" ? "Las dos: el programa edita a tu duración y, además, salen tus plantillas."
-                      : (raiz.resultado.modo || "auto") === "plantilla" ? "Sale como tu plantilla: su duración, sus cortes y su música."
-                                                                        : "El programa edita solo, a la duración que marques."
+                text: qsTr("Solo vertical")
                 color: raiz.gris("#9DB0B6"); font.family: raiz.familia; font.pixelSize: px(25)
             }
             // las plantillas (modo «Con plantilla» o «ambos»): portada, nombre, lo que dura y lo que pesa; una o varias
@@ -988,7 +993,7 @@ Item {
             Repeater {
                 // (1.9.33, la persona: «aquí solo deben salir las horizontales, lo que dura y el peso que va a tener»)
                 // datos.solo = "h" o "v": solo esa fila
-                model: [["h", "Horizontal", "pantalla y YouTube"], ["v", "Vertical", "celular, 9:16"]].filter(
+                model: [["h", qsTr("Horizontal")], ["v", qsTr("Vertical")]].filter(
                     function (f) { return !raiz.datos.solo || f[0] === raiz.datos.solo })
                 Column {
                     id: filaF
@@ -997,14 +1002,11 @@ Item {
                     readonly property int cuantas: (raiz.resultado[lista] || []).length
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: px(14)
-                    Row {
+                    Text {      // (con una sola fila, el título del aviso ya dice cuál es)
+                        visible: !raiz.datos.solo
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: px(14)
-                        Text { text: modelData[1]; color: filaF.cuantas ? "#FFFFFF" : "white"
-                            Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                            font.family: raiz.familia; font.pixelSize: px(32); font.weight: Font.Bold }
-                        Text { anchors.baseline: parent.children[0].baseline; text: "· " + modelData[2]; color: raiz.gris("#9DB0B6")
-                            font.family: raiz.familia; font.pixelSize: px(26) }
+                        text: modelData[1]; color: "white"
+                        font.family: raiz.familia; font.pixelSize: px(32); font.weight: Font.Bold
                     }
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -1339,6 +1341,8 @@ Item {
                 return !fp.cat || !x[4] || x[4] === fp.cat })
             readonly property var eleg: (raiz.resultado.elegidos || []).filter(function (n) {
                 return fp.lista.some(function (x) { return x[0] === n }) })
+            // («18 s · 0.1 GB», «… · 120 MB»: lo que pesan las marcadas, en GB)
+            readonly property real pesan: { var t = 0; for (var i = 0; i < lista.length; i++) { if (eleg.indexOf(lista[i][0]) < 0) continue; var m = /([\d.,]+)\s*(GB|MB)/.exec(String(lista[i][3] || "")); if (m) t += Number(m[1].replace(",", ".")) / (m[2] === "MB" ? 1000 : 1) } return t }
             // las marcadas del OTRO tipo se quedan como estaban
             function poner(l) {
                 var otras = (raiz.resultado.elegidos || []).filter(function (n) {
@@ -1392,8 +1396,7 @@ Item {
             Text {                                       // un tipo sin plantillas todavía
                 visible: fp.lista.length === 0
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-                text: "Todavía no tienes plantillas de " + (fp.cat === "xv" ? "XV años" : "boda") +
-                      ": pulsa «Agregar otra» y la que subas queda en este tipo."
+                text: qsTr("Agrega la primera")
                 color: raiz.gris("#B9C2C6"); font.family: raiz.familia; font.pixelSize: px(28)
                 topPadding: px(30); bottomPadding: px(30)
             }
@@ -1402,18 +1405,16 @@ Item {
                 width: parent.width; height: visible ? px(64) : 0
                 Row {
                     anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
-                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width; radius: width / 2
-                        color: "#FFFFFF" }
+                    IslaIcono { anchors.verticalCenter: parent.verticalCenter; nombre: "video"; tam: px(42); color: "white"; grosor: 1.8; gesto: fp.eleg.length }
+                    // cuántas salen, de cuántas, y lo que pesan entre todas (antes, el peso iba escrito en cada una)
                     Text { anchors.verticalCenter: parent.verticalCenter; color: "white"
-                        text: fp.eleg.length === 0 ? "Ninguna sale todavía: toca las que quieras"
-                              : fp.eleg.length === 1 ? "Sale 1 plantilla (1 video más)"
-                              : "Salen " + fp.eleg.length + " de " + fp.lista.length + " (" + fp.eleg.length + " videos más)"
+                        text: fp.eleg.length + " / " + fp.lista.length + (fp.pesan > 0 ? "   ·   " + fp.pesan.toFixed(1) + " GB" : "")
                         font.family: raiz.familia; font.pixelSize: px(32); font.weight: Font.DemiBold }
                 }
                 Row {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(12)
-                    Pastilla { chica: true; texto: "Todas"; onClic: fp.poner(fp.lista.map(function(x) { return x[0] })) }
-                    Pastilla { chica: true; texto: "Ninguna"; onClic: fp.poner([]) }
+                    Pastilla { id: pTodas; chica: true; texto: qsTr("Todas"); marcada: fp.eleg.length === fp.lista.length
+                        onClic: fp.poner(marcada ? [] : fp.lista.map(function(x) { return x[0] })) }      // (otra vez = ninguna)
                 }
             }
             Flickable {
@@ -1423,7 +1424,7 @@ Item {
                 readonly property real sep: px(18)
                 readonly property int columnas: Math.max(3, Math.min(7, Math.floor((width + sep) / (px(176) + sep))))
                 readonly property real ancho: Math.floor((width - sep * (columnas - 1)) / columnas)
-                readonly property real altoCelda: ancho * 16 / 9 * 0.78 + px(84)
+                readonly property real altoCelda: ancho * 16 / 9 * 0.78 + px(54)
                 height: Math.min(rejilla.height, Math.max(altoCelda, Math.min(altoCelda * 2 + sep, raiz.height - px(raiz.isla ? 720 : 840))))
                 contentWidth: width; contentHeight: rejilla.height
                 clip: true
@@ -1441,7 +1442,7 @@ Item {
                             Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                             Rectangle {
                                 id: foto
-                                width: parent.width; height: parent.height - px(84)
+                                width: parent.width; height: parent.height - px(54)
                                 radius: px(22); color: raiz.isla ? "#1E1E21" : "#0C1A22"; clip: true
                                 border.width: celda.marcada ? px(5) : px(2)
                                 border.color: celda.marcada ? "#FFFFFF" : Qt.rgba(1, 1, 1, zc.containsMouse ? 0.45 : 0.16)
@@ -1452,6 +1453,12 @@ Item {
                                     sourceSize.width: 360
                                     opacity: celda.marcada ? 1 : (zc.containsMouse ? 0.75 : 0.42)
                                     Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                }
+                                Rectangle {          // lo que dura
+                                    readonly property string dura: String(modelData[3] || "").split("·")[0].trim()
+                                    visible: dura !== ""; x: px(12); y: parent.height - height - px(12); height: px(40); width: tDura.implicitWidth + px(26); radius: height / 2
+                                    color: Qt.rgba(0, 0, 0, 0.62); opacity: celda.marcada ? 1 : 0.7
+                                    Text { id: tDura; anchors.centerIn: parent; text: parent.dura; color: "white"; font.family: raiz.familia; font.pixelSize: px(23); font.weight: Font.DemiBold }
                                 }
                                 Rectangle {          // la palomita de «sale»
                                     x: parent.width - width - px(12); y: px(12)
@@ -1467,11 +1474,6 @@ Item {
                                 text: modelData[1]; elide: Text.ElideRight
                                 color: celda.marcada ? "white" : raiz.gris("#9DB0B6")
                                 font.family: raiz.familia; font.pixelSize: px(27); font.weight: Font.DemiBold }
-                            Text { y: foto.height + px(44); width: parent.width; horizontalAlignment: Text.AlignHCenter
-                                text: modelData[3] || ""          // («Sale · » delante no cabia: la palomita y el verde ya lo dicen)
-                                elide: Text.ElideRight
-                                color: celda.marcada ? "#FFFFFF" : raiz.isla ? "#7C7C84" : "#73858B"
-                                font.family: raiz.familia; font.pixelSize: px(22) }
                             MouseArea {
                                 id: zc; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: {
@@ -1491,11 +1493,16 @@ Item {
                     height: Math.max(px(40), rueda.height * rueda.height / Math.max(1, rueda.contentHeight))
                 }
             }
-            Text {
+            Item {      // hay más abajo: la flecha baja tres veces y espera; se va al llegar al final. Tocarla baja una fila
                 visible: rueda.contentHeight > rueda.height + 1
-                width: parent.width; horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Hay más abajo: usa la rueda"); color: raiz.gris("#A6B0B4")
-                font.family: raiz.familia; font.pixelSize: px(22)
+                width: parent.width; height: px(46)
+                opacity: rueda.atYEnd ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 200 } }
+                Image { id: masAbajo; anchors.horizontalCenter: parent.horizontalCenter; width: px(40); height: width; rotation: 90; smooth: true
+                    source: "image://icono/flecha/FFFFFF/" + Math.max(8, width); sourceSize: Qt.size(width * 2, height * 2)
+                    SequentialAnimation on y { running: raiz._vivo && !rueda.atYEnd; loops: 3
+                        NumberAnimation { from: 0; to: px(10); duration: 420; easing.type: Easing.InOutSine } NumberAnimation { from: px(10); to: 0; duration: 420; easing.type: Easing.InOutSine } PauseAnimation { duration: 500 } } }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: baja1.restart() }
+                NumberAnimation { id: baja1; target: rueda; property: "contentY"; to: Math.min(rueda.contentHeight - rueda.height, rueda.contentY + rueda.altoCelda + rueda.sep); duration: 380; easing.type: Easing.OutCubic }
             }
         }
     }

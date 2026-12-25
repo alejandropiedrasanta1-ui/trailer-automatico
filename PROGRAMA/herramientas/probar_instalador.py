@@ -844,7 +844,7 @@ def nuevas(u, base, lejos, toca):
             rendimiento.vram_gb, equipo.datos = (lambda v=v: float(v)), (lambda ram=ram: {"ram_gb": ram})
             suyo.append(paquete_ia.nivel())
         rendimiento.vram_gb, equipo.datos = reales
-        ver(dice[:len(equipos)] == suyo and set(suyo) == {"w0", "w6", "w10", "w12"}, "%d equipos inventados" % len(equipos), [(e, a, b) for e, a, b in zip(equipos, dice, suyo) if a != b])
+        ver(dice[:len(equipos)] == suyo and set(suyo) == {"w0", "w4", "w6", "w10", "w12"}, "%d equipos inventados" % len(equipos), [(e, a, b) for e, a, b in zip(equipos, dice, suyo) if a != b])
         ver([float(x) for x in dice[len(equipos):len(equipos) + 2]] == [float(rendimiento.vram_gb()), float(equipo._ram()[0])], "y en este miden igual la tarjeta y la memoria",
             (dice[len(equipos):], rendimiento.vram_gb(), equipo._ram()[0]))
         ias = os.path.join(base, "IA")

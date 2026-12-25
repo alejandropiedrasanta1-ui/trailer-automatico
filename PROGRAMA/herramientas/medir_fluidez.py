@@ -810,9 +810,14 @@ class Guion:
         w = self.w
         veces = max(1, int(os.environ.get("TRAILER_MEDIR_VECES") or 5))
         formas = [("aviso", lambda: w._popup("Un aviso corto para medir.", titulo="Prueba de fluidez")),
+                  # (25-dic) las escenas de EscenaAviso.qml: la línea que se parte y se une, y la caché que cae
+                  ("escena", lambda: w._si("", "Sí, cancelar", "Seguir", "aviso", "¿Cancelar?", escena={"es": "cancela", "parte": 0.6})),
+                  ("rearma", lambda: w._si("", "Volver a armar", "Cancelar", titulo="Prueba", escena={"es": "rearma"})),
                   ("plantillas", w._plantillas_barra),
                   ("canciones", lambda: w._ver_canciones(4)),
                   ("intro", lambda: w._ver_intro(0))]
+        solo = [x for x in os.environ.get("TRAILER_MEDIR_SOLO", "").split(",") if x]      # (p. ej. escena,rearma)
+        formas = [x for x in formas if not solo or x[0] in solo]
         pasos = [(6.0, "Inicio quieto", None)]
         for nombre, abrir in formas:
             for _ in range(veces):
