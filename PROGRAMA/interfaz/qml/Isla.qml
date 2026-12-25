@@ -225,6 +225,15 @@ Item {
             } }
     }
 
+    // ---- lo que el programa lleva de otros: chiquito, en la esquina de Ajustes
+    Text {
+        id: cred; readonly property bool toca: raiz.modo === "ajustes"
+        anchors { right: parent.right; bottom: parent.bottom; rightMargin: 26; bottomMargin: 20 } text: qsTr("Créditos"); color: mcr.containsMouse ? "#111114" : "#75757D"; Behavior on color { ColorAnimation { duration: 140 } }
+        opacity: toca ? 1 : 0; visible: opacity > 0.01; enabled: toca; scale: mcr.pressed ? 0.95 : 1; Behavior on opacity { NumberAnimation { duration: 260 } } font { family: raiz.familia; pixelSize: Math.max(12, 19 * raiz.k); weight: Font.Medium }
+        MouseArea { id: mcr; anchors { fill: parent; margins: -10 } hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.pide("a:creditos", 0) }
+        Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: raiz.pide("a:creditos", 0)
+    }
+
     // ---- la ventana: el menú del programa y sus tres botones
     component Cristal: Item { id: cr; property string icono: ""; property real m: 20; property bool rojo: false; property bool punto: false; signal clic(); width: 44; height: 44
         // (en una ventana baja la pieza llega hasta aquí arriba: el icono, gris oscuro sobre negro, no se veía)

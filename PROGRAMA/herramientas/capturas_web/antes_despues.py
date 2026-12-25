@@ -54,8 +54,11 @@ def tomar(nombre, estilos, solo):
             return "FALLA %s %s: %s" % (estilo, guion, (r.stdout + r.stderr)[-600:])
         de, a = m.group(1).strip(), os.path.join(BASE, nombre, estilo)
         os.makedirs(a, exist_ok=True)
-        with open(os.path.join(de, "palabras.json"), encoding="utf-8") as f:
-            nuevas = json.load(f)
+        try:
+            with open(os.path.join(de, "palabras.json"), encoding="utf-8") as f:
+                nuevas = json.load(f)
+        except OSError:                                      # (solo cintas: no se cuenta nada)
+            nuevas = {}
         from PIL import Image
         for png in os.listdir(de):
             if png.endswith(".png"):

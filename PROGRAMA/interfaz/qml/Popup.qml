@@ -80,8 +80,12 @@ Item {
     readonly property string claveL: String(resultado.clave || "").replace(/\s+/g, "").toUpperCase()
     function pulsar(i) {
         if (esLic && i === 1 && modoL !== "clave") { var r = Object.assign({}, resultado); r.modo = "clave"; resultado = r; return }
+        if (cuadro.item && cuadro.item.contesta && !_quieto && !contesta && cuadro.item.contesta(i)) { contesta = true; elegido = i; return }      // (se ve lo que hace, y entonces se va)
         cerrar(i)
     }
+    // (25-dic) LA ESCENA, en el sitio del emblema: lo que pasa, pasando (Escena*.qml). datos.escena = { es: "discos", …lo suyo }
+    readonly property string escena: !esLic && datos && datos.escena ? String(datos.escena.es || "") : ""
+    property bool contesta: false
 
     // (1.8.4, auditoria) las animaciones que respiran (resplandor, aro, destello) solo con el aviso ABIERTO: el
     // QQuickWidget escondido sigue «visible» para QML y corrian 60 veces por segundo desde que arrancaba el programa
@@ -102,6 +106,7 @@ Item {
         abierto = true
         sobre = -1
         resultado = JSON.parse(JSON.stringify(datos || {}))
+        contesta = false
         velo.opacity = 0; tarjeta.opacity = 0; baja.y = _quieto ? 0 : px(24)
         heroe.opacity = 1
         if (esLic) heroe.entra()
@@ -276,6 +281,7 @@ Item {
             Scale { origin.x: tarjeta.width / 2; origin.y: tarjeta.height / 2; xScale: tarjeta.encaje; yScale: tarjeta.encaje }
         ]
         width: raiz.forma === "portadas" ? Math.min(raiz.width - px(48), px(1560))
+             : raiz.forma === "creditos" ? Math.min(raiz.width - px(48), px(860))
              : raiz.forma === "preparando" || raiz.forma === "editor" ? Math.min(raiz.width - px(48), px(1000))
              : nPl > 0 ? Math.min(raiz.width - px(48), px(140) + Math.max(px(1040), Math.min(nPl, 5) * px(316) - px(16)))
              : raiz.isla ? Math.min(raiz.width - px(48), Math.max(px(raiz.forma === "" ? 900 : 1000), (raiz.partidos ? raiz.botonAncho : raiz.filaAncho) + px(230)))
@@ -353,10 +359,17 @@ Item {
                 sin: ({ "boda": "Ana & Luis", "otro": "Tu video" })[tipo] || "Valeria"
                 fondo: raiz.datos.portada || ""; letraNombre: raiz.datos.letra || ""; familia: raiz.familia; vivo: raiz._vivo && raiz.esNombre
             }
+            Loader {
+                id: cuadro; objectName: "escena"
+                active: raiz.escena !== ""; visible: active; width: parent.width
+                sourceComponent: null
+                transform: Translate { y: raiz.contesta && cuadro.item ? (contenido.height - cuadro.height) / 2 : 0; Behavior on y { enabled: raiz.contesta; NumberAnimation { duration: 420; easing.type: Easing.OutQuint } } }
+                Connections { target: cuadro.item; ignoreUnknownSignals: true; function onAcabo() { if (raiz.contesta) raiz.cerrar(raiz.elegido) } }
+            }
             // el emblema: circulo con aro dorado y una luz que lo recorre
             // (25-dic) en Isla, un círculo gris liso y su dibujo; elegir algo no lleva la «i» ni la «?»: lo que se elige ya está ahí
             Item {
-                visible: !raiz.esLic && !raiz.esNombre && raiz.forma !== "preparando" && raiz.forma !== "editor" && !(raiz.isla && raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
+                visible: !raiz.esLic && !raiz.esNombre && raiz.escena === "" && raiz.forma !== "preparando" && raiz.forma !== "editor" && raiz.forma !== "creditos" && !(raiz.isla && raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: px(raiz.isla ? 136 : 150); height: width
                 Rectangle {
@@ -399,8 +412,9 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
+                visible: text !== ""
                 text: raiz.esLic ? qsTr(raiz.licencia[0]) : raiz.tituloVisto
-                color: "white"
+                color: "white"; opacity: raiz.contesta ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 180 } }
                 font.family: raiz.familia; font.pixelSize: px(raiz.isla ? 58 : 64); font.weight: raiz.isla ? Font.DemiBold : Font.ExtraBold; font.letterSpacing: raiz.isla ? -px(1.4) : 0
             }
             Text {
@@ -457,6 +471,7 @@ Item {
                                : raiz.forma === "portadas" ? formaPortadas
                                : raiz.forma === "preparando" ? formaPreparando
                                : raiz.forma === "editor" ? formaEditor
+                               : raiz.forma === "creditos" ? formaCreditos
                                : raiz.forma === "licencia" ? formaLicencia : null
             }
 
@@ -1483,6 +1498,12 @@ Item {
                 font.family: raiz.familia; font.pixelSize: px(22)
             }
         }
+    }
+
+    // (25-dic) los créditos: suben y se abre el documento (Python lo abre al irse)
+    Component {
+        id: formaCreditos
+        EscenaCreditos { width: parent ? parent.width : 0; e: raiz.escala; logo: raiz.datos.logo || ""; vivo: raiz.abierto && !raiz.cerrando; onAcabo: raiz.cerrar(0) }
     }
 
     // Videos: una pastilla por video (uno o varios)

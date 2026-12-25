@@ -76,7 +76,7 @@ Item {
     // (25-dic) tres filas de cinco; con dieciséis o con doce se reparten sin huecos: 5, 5 y 6; 4, 4 y 4
     function enFila(f) { var n = clavesL.length, b = Math.floor(n / 3); return n >= 13 && n <= 15 ? 5 : Math.max(1, b + (f >= 3 - n % 3 ? 1 : 0)) }
     function sitioF(j) { var f = 0; while (f < 2 && j >= enFila(f)) { j -= enFila(f); f++ } var c = enFila(f); return [f, j, c === 5 ? anchoF : Math.floor((width - fichasX - (c - 1) * aire) / c)] }
-    implicitHeight: altoTodo + px(18)
+    implicitHeight: altoTodo + px(50)
 
     // ---------------------------------------------------------------- lo que dice cada medidor
     readonly property bool es4k: (porClave["4k"] || {}).si === true
@@ -423,6 +423,17 @@ Item {
             NumberAnimation { target: tc; property: "opacity"; to: 0; duration: 90; easing.type: Easing.OutQuad }
             ScriptAction { script: tc.visto = tc.base }
             NumberAnimation { target: tc; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic } }
+    }
+
+    // ------------------------------------------------------------------ (25-dic) lo que el programa lleva de otros: chiquito, en la esquina
+    Text {
+        id: credT
+        anchors.right: parent.right; y: raiz.altoTodo + raiz.px(14)
+        text: qsTr("Créditos"); color: zCred.containsMouse ? "#DCE4E6" : "#7F8B8F"; Behavior on color { ColorAnimation { duration: 140 } }
+        font.family: raiz.familia; font.pixelSize: Math.max(10, raiz.px(22)); scale: zCred.pressed ? 0.95 : 1
+        MouseArea { id: zCred; anchors.fill: parent; anchors.margins: -raiz.px(10); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("creditos", 0) }
+        Accessible.role: Accessible.Link; Accessible.name: text; Accessible.onPressAction: raiz.accion("creditos", 0)
+        Entrada { objetivo: credT; retraso: 420 }
     }
 
     // ------------------------------------------------------------------ la entrada escalonada de cada pieza

@@ -95,7 +95,7 @@ EN = {
     "¿Quito también lo que borraste?": "Also remove what you deleted?",
     "Escuchar": "Listen", "Activa": "Active", "En uso": "In use", "Volver al inicio": "Back to home",
     "Abrir carpeta": "Open folder", "Instalar ahora": "Install now", "Ver el detalle": "See details",
-    "Borrar caché": "Clear cache", "Quitar": "Remove", "Guardar": "Save", "Continuar": "Continue",
+    "Borrar caché": "Clear cache", "Créditos": "Credits", "Quitar": "Remove", "Guardar": "Save", "Continuar": "Continue",
     "Dejarlo así": "Leave it", "Vaciar": "Empty", "Armar sin renderizar": "Build without rendering",
     "Empezar de nuevo": "Start over",
     # títulos de popup

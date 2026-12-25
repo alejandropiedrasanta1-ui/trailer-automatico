@@ -3732,7 +3732,20 @@ def app():
                     "borrar_cache": lambda _v: self._borrar_cache(),
                     "buscar": lambda _v: self._buscar_actualizacion(manual=True),
                     "estilo_ventana": lambda v: self._poner_estilo(str(v)),
+                    "creditos": lambda _v: self._ver_creditos(),
                     "licencia": lambda _v: self._gestionar_licencia()}
+
+        def _ver_creditos(self):
+            """(25-dic) Ajustes > «Créditos»: suben, como al final de una película (EscenaCreditos.qml), y se abre LICENCIAS.txt: todo lo que el
+            programa lleva de otros, con su licencia."""
+            import barra_qml
+            from PySide6.QtCore import QUrl
+            qml = None if barra_qml.movimiento_reducido() else self._popup_qml_al_momento()
+            if qml is not None and not qml.abierto():
+                logo = os.path.join(rutas.RECURSOS, "icono_fuente.png")
+                qml.preguntar("", "", (), "info", 0, 0, "creditos", {"logo": QUrl.fromLocalFile(logo).toString() if os.path.isfile(logo) else ""})
+            if not getattr(self, "_cerrando", False):
+                barra_qml.abrir_en_hilo(os.path.join(rutas.RECURSOS, "licencias", "LICENCIAS.txt"))
 
         def _elegir_videos(self, titulo="¿Qué videos salen?",
                            texto="Horizontal para pantalla y YouTube; vertical para el celular. Marca las duraciones.",

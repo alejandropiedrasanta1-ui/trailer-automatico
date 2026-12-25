@@ -67,6 +67,7 @@ class Guion:
             ("editor_premiere", lambda: self.editor("Ahora, en Premiere", ("Listo",), texto="Faltan 3 tomas: conecta su disco.", mas="•  Los textos van dibujados", pasos=[
                 {"e": "proyecto", "t": "Abre un proyecto"}, {"e": "teclas", "t": "Importar", "teclas": ["Ctrl", "I"]},
                 {"e": "pega", "t": "Pega y abre", "teclas": ["Ctrl", "V"]}, {"e": "secuencia", "t": "Doble clic"}])),
+            ("creditos", self.creditos),
             ("lic_ofrecer", lambda: self.licencia("ofrecer")), ("lic_vuela", lambda: self.licencia("ofrecer")), ("lic_prueba", lambda: self.licencia("prueba", n=2, parte=0.55)),
             ("lic_terminada", lambda: self.licencia("terminada", n=0, parte=0.0)), ("lic_reloj", lambda: self.licencia("reloj")),
             ("lic_clave", lambda: self.licencia("clave", "Esta licencia ya está activada en el máximo de computadoras.",
@@ -84,6 +85,10 @@ class Guion:
             self.pasos += [(300, lambda a=abrir: QTimer.singleShot(0, a))]
             if cuadros:
                 self.pasos += [(0, lambda n=nombre: self.cuadros("popups_ent_" + n))]
+            cinta = dict((x.split(":") + ["4200"])[:2] for x in os.environ.get("CAP_CINTA", "").split(",") if x).get(nombre)
+            if cinta:                                         # (25-dic) CAP_CINTA=creditos:4200 -> doce momentos de esos ms, en una hoja
+                self.pasos += [(0, lambda n=nombre, d=int(cinta): self.cinta(n, d)), (int(cinta) + 500, None)]
+                continue
             self.pasos += [(2600 if nombre.startswith("lic_") else 1400, lambda n=nombre: self.foto(n))]
             if nombre == "nombre":                            # y su calendario, abierto desde el cuadro de la fecha
                 self.pasos += [(60, lambda: self.pieza("cuadroFecha").abrirCal()), (600, lambda: self.foto("nombre_cal")),
@@ -114,6 +119,13 @@ class Guion:
             self.w._ofrecer_liberar(112.4e9, ["C:\\Users\\Ana\\Videos\\PROXIES TRAILER AUTOMATICO", "C:\\Users\\Ana\\Desktop\\EVENTO TERMINADO - BODA ANA"], "C:", 0.93)
         finally:
             rutas.CASA = casa
+
+    def creditos(self):
+        """Suben y, al acabar, se abre el documento (aquí, no)."""
+        import barra_qml
+        abre, barra_qml.abrir_en_hilo = barra_qml.abrir_en_hilo, lambda r: print("   se abre:", os.path.basename(r), os.path.isfile(r), flush=True)
+        self.w._ver_creditos()
+        barra_qml.abrir_en_hilo = abre
 
     # ------------------------------------------------------------------ (25-dic) las formas, con datos de mentira
     def pieza(self, nombre):
@@ -226,6 +238,32 @@ class Guion:
             self.w._menu_mas()
         finally:
             QtWidgets.QMenu = real
+
+    def cinta(self, nombre, dura, n=12, ancho=520):
+        """Lo que pasa en `dura` ms, en n momentos: la ventana entera, una hoja de 4 por fila (popup_<nombre>_cinta.png)."""
+        lista, t0 = [], time.perf_counter()
+
+        def otra():
+            lista.append((int(1000 * (time.perf_counter() - t0)), self.w.grab().toImage().scaledToWidth(ancho, Qt.SmoothTransformation)))
+            if len(lista) < n:
+                QTimer.singleShot(max(0, int(len(lista) * dura / (n - 1) - 1000 * (time.perf_counter() - t0))), otra)
+                return
+            from PySide6.QtGui import QColor, QImage, QPainter
+            al = lista[0][1].height()
+            f = QImage(4 * (ancho + 6), ((n + 3) // 4) * (al + 6), QImage.Format_RGB32)
+            f.fill(QColor("white"))
+            p = QPainter(f)
+            for i, (ms, im) in enumerate(lista):
+                im.setDevicePixelRatio(1.0)
+                p.drawImage((i % 4) * (ancho + 6), (i // 4) * (al + 6), im)
+                p.setPen(QColor("#E5484D"))
+                p.drawText((i % 4) * (ancho + 6) + 8, (i // 4) * (al + 6) + 16, "%d ms" % ms)
+            p.end()
+            f.save(os.path.join(self.salida, "popup_%s_cinta.png" % nombre))
+            q = getattr(self.w, "popup_qml", None)
+            if q is not None and q.abierto():
+                q.raiz.cerrar(0)
+        otra()
 
     def cuadros(self, nombre, dura=620):
         """Cómo entra o sale, cuadro a cuadro (el nombre lleva los ms de verdad): solo el aviso, que es barato de fotografiar; con la
