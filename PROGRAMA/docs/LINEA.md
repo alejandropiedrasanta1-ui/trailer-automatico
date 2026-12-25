@@ -68,8 +68,8 @@ poner la línea en la cola de render (ya armada y revisada) y otra vez al empeza
   del clip tal como lo da DaVinci (JSON en texto), cuando solo uno de los dos trae sonido.
 - **`franjas`** [arriba, abajo] de la LÍNEA entera, en parte del alto (0-1): negro encima de todo.
 - **`efectos[].tipo`** (quien no sepa hacerlo, lo salta): `relleno_lados` (la toma entera y los lados llenos con ella misma,
-  desenfocada) · `fondo_borroso` (`zoom`, `x`, `y`, `luz`: la toma achicada sobre ella misma) · `zoom_lento` (se acerca
-  apenas durante el clip) · `luz` (`gana`, `contraste`, `satura`) · `bordes` (`gana` solo en las orillas: `ancho`, `alto`,
+  desenfocada) · `fondo_borroso` (`zoom`, `x`, `y`, `luz`: la toma achicada sobre ella misma) · `zoom_lento` (el
+  Dynamic Zoom de DaVinci: de 1,25 a 1, con el trozo visible creciendo parejo de 0,8 a 1, fundidos incluidos) · `luz` (`gana`, `contraste`, `satura`) · `bordes` (`gana` solo en las orillas: `ancho`, `alto`,
   `suave`) · `grano` (`fuerza`) · `estela` (`obturador`: desenfoque de lo que se mueve) · en un título, `velo` (`color`,
   `fuerza`, `forma`: el oscuro que va detrás de la letra) · en un color liso, `mascara` (el mismo velo, solo) y `barras`
   (`alto`: las franjas de cine, que entran y salen).

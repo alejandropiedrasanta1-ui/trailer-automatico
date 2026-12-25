@@ -151,7 +151,7 @@ def _fps_limpio(r, media, ruta):
     modo = 0.0
     try:
         j = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=time_base:packet=duration",
-                                       "-read_intervals", "%+12", "-of", "json", ruta], capture_output=True, timeout=60,
+                                       "-read_intervals", "%+12", "-of", "json", ruta], capture_output=True, timeout=240,
                                       creationflags=rutas.SIN_VENTANA).stdout.decode("utf-8", "replace") or "{}")
         cuenta = {}
         for p in j.get("packets") or []:
@@ -200,7 +200,7 @@ def sondear(ruta):
     if not d:
         try:
             r = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", ruta],
-                               capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                               capture_output=True, timeout=240, creationflags=rutas.SIN_VENTANA)
             j = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
         except Exception:
             j = {}

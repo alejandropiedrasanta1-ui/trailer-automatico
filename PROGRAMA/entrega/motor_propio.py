@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import rutas
 
-VERSION = 2                    # cambia la huella de los tramos guardados: súbela si cambia lo que se ve
+VERSION = 3                    # cambia la huella de los tramos guardados: súbela si cambia lo que se ve
 TRAMO_S = 10.0
 SR = 48000
 NADA = getattr(rutas, "SIN_VENTANA", 0)
@@ -88,7 +88,7 @@ def codificador():
             _COD["args"] = manera
             try:
                 r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=24", "-frames:v", "3", "-pix_fmt",
-                                    "nv12"] + _args_cod(n, 24) + ["-f", "null", "-"], capture_output=True, timeout=40, creationflags=NADA)
+                                    "nv12"] + _args_cod(n, 24) + ["-f", "null", "-"], capture_output=True, timeout=120, creationflags=NADA)
                 if r.returncode == 0:
                     _COD["n"] = n
                     return n
@@ -174,9 +174,11 @@ class Geometria:
         x = _serie(c, "x", k, float(c.get("x") or 0.0)) * m.S
         y = _serie(c, "y", k, float(c.get("y") or 0.0)) * m.S
         g = _serie(c, "giro", k, self.giro)
-        if self.lento:                               # una foto dentro del video nunca queda quieta: se acerca o se aleja despacio
-            u = _suave(k / float(max(1, c["dura"] - 1)))
-            z *= 1.0 + 0.07 * (u if c["_par"] else 1.0 - u)
+        if self.lento:                               # una foto dentro del video nunca queda quieta: se aleja despacio
+            # el «Dynamic Zoom» de DaVinci tal cual. MEDIDO en 6 fotos del de 30 min de la boda 62: de 1,25 a 1, con el trozo que se ve
+            # creciendo parejo (de 0,8 a 1), desde que entra en su fundido hasta que sale del otro; lo que la foto esté corrida no cambia
+            a, n = c["_a"] - c["desde"], c["_b"] - c["_a"]
+            z /= 0.8 + 0.2 * min(1.0, max(0.0, (k - a) / float(max(1, n - 1))))
         return self.esc * z, m.W / 2.0 + x, m.H / 2.0 - y, g
 
     def region(self, ks):
@@ -620,14 +622,13 @@ class Montaje:
         self.hilos_dec = hilos_dec
         self.clips = {}
         por = {}
-        for n, c in enumerate(linea["clips"]):
+        for c in linea["clips"]:
             c = dict(c)
             c["_a"], c["_b"] = int(c["desde"]), int(c["desde"]) + int(c["dura"])
             cl = {}
             for q in c.get("claves") or []:
                 cl.setdefault(q["prop"], []).append((float(q["cuadro"]), float(q["valor"]), q.get("curva") or "lineal"))
             c["_claves"] = {p: sorted(v) for p, v in cl.items()}
-            c["_par"] = n % 2 == 0
             self.clips[c["id"]] = c
             por.setdefault(int(c["pista"]), []).append(c)
         self.tr = {}
@@ -1097,7 +1098,7 @@ def _bien(ruta, n):
     iguales); "" si no lo está."""
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_data_hash", "md5", "-show_entries",
-                            "stream=nb_read_packets,extradata_hash", "-of", "json", ruta], capture_output=True, text=True, timeout=60,
+                            "stream=nb_read_packets,extradata_hash", "-of", "json", ruta], capture_output=True, text=True, timeout=600,      # (una PC muy cargada)
                            creationflags=NADA)
         s = json.loads(r.stdout)["streams"][0]
         return str(s.get("extradata_hash") or "?") if int(s.get("nb_read_packets") or 0) == n else ""
@@ -1151,7 +1152,7 @@ def _directo(m, c, a, b, ruta, cod, paso, cancelado, ahora=None):
                         hechos = q
                         if ahora is not None:
                             ahora.cuadro((a, b), a + q - 1, None)
-            p.wait(120)
+            p.wait(900)
             h.join(5)
         finally:
             if p.poll() is None:
@@ -1189,7 +1190,7 @@ def _hacer_tramo(m, a, b, ruta, cod, paso, cancelado, ahora=None):
             fu.soltar(f)
             paso(1)
         p.stdin.close()
-        p.wait(300)
+        p.wait(900)
         h.join(5)
         if p.returncode != 0:
             raise SinCodificador("no se pudo codificar (%s)" % b"".join(x for x in err if x).decode("utf-8", "replace")[-300:].strip())
@@ -1257,6 +1258,8 @@ def _leer_audio(c, fps):
            "-i", c["ruta"], "-vn", "-sn", "-dn", "-map", "0:a:0", "-af", ",".join(f), "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"]
     r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800, creationflags=NADA)
     x = np.frombuffer(r.stdout[:len(r.stdout) // 8 * 8], np.float32).reshape(-1, 2)
+    if not len(x) and r.returncode:
+        raise RuntimeError("%s: %s" % (os.path.basename(c["ruta"]), r.stderr.decode("utf-8", "replace")[-160:].strip()))
     if len(x) < n:
         x = np.concatenate([x, np.zeros((n - len(x), 2), np.float32)])
     return x[:n].copy()
@@ -1306,17 +1309,19 @@ def mezclar(linea, a, b, ruta, log=None, cancelado=lambda: False):
         if i1 > i0:
             with can:
                 mezcla[i0:i1] += x[i0 - i:i1 - i]
-    malos = 0
+    grave = None
     with ThreadPoolExecutor(6) as ex:
-        for fu in [ex.submit(uno, c) for c in clips]:
+        for c, fu in [(c, ex.submit(uno, c)) for c in clips]:
             try:
                 fu.result()
             except Exception as e:
-                malos += 1
+                grave = grave or (e if c.get("de") in ("musica", "voz") else None)
                 if log:
                     log("Aviso: un sonido no entró en la mezcla (%s)" % str(e)[:160])
     mezcla.flush()
     del mezcla
+    if grave is not None:                            # (sin su música o su voz no se entrega)
+        raise RuntimeError("no se pudo leer un sonido: %s" % str(grave)[:200])
     return ruta
 
 
