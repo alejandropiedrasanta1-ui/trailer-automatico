@@ -1880,14 +1880,20 @@ def _sin_acentos(t):
     return "".join(c for c in t if unicodedata.category(c) != "Mn")
 
 
-def _cuadro_huella(h, t):
-    """La fila de (tiempos, matriz) de unas huellas más cercana al segundo t, o None."""
+def _fila_huella(h, t):
+    """Cuál de las filas de (tiempos, matriz) de unas huellas es la más cercana al segundo t, o None."""
     if not h or not h[0]:
         return None
-    tiempos, m = h
+    tiempos = h[0]
     paso = (tiempos[-1] - tiempos[0]) / (len(tiempos) - 1) if len(tiempos) > 1 else 0.0
     j = int(round((t - tiempos[0]) / paso)) if paso > 0 else 0
-    return m[max(0, min(len(tiempos) - 1, j))]
+    return max(0, min(len(tiempos) - 1, j))
+
+
+def _cuadro_huella(h, t):
+    """La fila de (tiempos, matriz) de unas huellas más cercana al segundo t, o None."""
+    j = _fila_huella(h, t)
+    return None if j is None else h[1][j]
 
 
 def _es_captura(f):
@@ -3121,6 +3127,18 @@ class Planificador:
         h3 = _cuadro_huella(self._dino.get(k), t)
         h2 = None if h3 is not None else _cuadro_huella(d2.get(k), t)
         return None if h2 is None and h3 is None else _HuellaDino(h2, h3)
+
+    def filas_en(self, v, t):
+        """(25-dic) Qué cuadros de la toma son los de clip_en y dino_en en el segundo t, sin traerlos: con los mismos, contestan lo mismo."""
+        ruta, d = v.get("ruta"), self.__dict__
+        if d.get("_clip") is None or ruta not in d["_clip_ruta"]:
+            self.clip_en(v, t)
+        if d.get("_dino") is None or ruta not in (d.get("_dino_ruta") or ()):
+            self.dino_en(v, t)
+        kc, kd = (d.get("_clip_ruta") or {}).get(ruta), (d.get("_dino_ruta") or {}).get(ruta)
+        j3 = _fila_huella((d.get("_dino") or {}).get(kd), t) if kd else None
+        return (_fila_huella((d.get("_clip") or {}).get(kc), t) if kc else None, j3,
+                _fila_huella((d.get("_dino2") or {}).get(kd), t) if kd and j3 is None else None)
 
     def dino_pieza(self, p):
         """(mejora 2304) La huella de DINOv2 del medio del plano (la foto) o None."""
@@ -10565,6 +10583,26 @@ def _desordena(plan, piezas, k, w, x):
             + (_vuelve_atras(plan, q, piezas[k + 1]) - _vuelve_atras(plan, p, piezas[k + 1]) if k + 1 < len(piezas) else 0.0)
     except Exception:
         return 0.0
+
+
+def _desordena_en(plan, piezas, k):
+    """(25-dic) _desordena para probar muchos trozos en el mismo puesto k: f(w, x). Lo del plano que hay ahora se cuenta una vez."""
+    p = piezas[k]
+    if p.get("fiesta_ritmo") or p.get("tipo") == "dron" or not _mejora(2667 if plan.es_largo() else 2713):
+        return lambda w, x: 0.0
+    a, b = piezas[k - 1] if k else None, piezas[k + 1] if k + 1 < len(piezas) else None
+    try:
+        antes, despues = _vuelve_atras(plan, a, p) if k else 0.0, _vuelve_atras(plan, p, b) if b is not None else 0.0
+    except Exception:
+        return lambda w, x: 0.0
+
+    def f(w, x):
+        try:
+            q = dict(p, item=w, orden=_hora(w, x))
+            return (_vuelve_atras(plan, a, q) - antes if k else 0.0) + (_vuelve_atras(plan, q, b) - despues if b is not None else 0.0)
+        except Exception:
+            return 0.0
+    return f
 
 
 def _otra_etapa(plan, h0, h1, a, b):

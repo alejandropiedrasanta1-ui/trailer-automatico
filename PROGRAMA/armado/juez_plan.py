@@ -31,6 +31,7 @@ No importa build_trailers (se ejecuta suelto): recibe sus globales en `g`.
 """
 import bisect
 import collections
+import functools
 import math
 import os
 import re
@@ -224,6 +225,102 @@ def _memoria():
     if _MEM["cuadros"] is None:
         _MEM["cuadros"] = _leer_memoria()
     return _MEM["cuadros"]
+
+
+_INDICE = {"mem": None, "foto": {}, "que": {}, "por": {}, "rec": {}}
+NADA = []                     # las notas de una toma que no tiene ninguna: siempre esta lista, que no se toca
+
+
+def _la_misma(a, b):
+    """¿Es la misma lista del índice (o las dos vacías)? Entonces lo calculado con ella vale."""
+    return a is b or not (a or b)
+
+
+def _nota_de(k, v):
+    """De un cuadro de la memoria: ((es un recorte, toma), dato para el índice), o None si no es una nota."""
+    p = k.rsplit("|", 1)
+    try:
+        if isinstance(v[0], (int, float)):
+            dato = (float(p[1]), v[0], v[1])
+            if k.startswith("rec"):                  # «recx0.34|toma»: (eje, centro, dato, quién es lo principal)
+                pre, _, de = p[0].partition("|")
+                return (True, de), (pre[3], float(pre[4:]), dato, v[3] if len(v) > 3 else "")
+            return (False, p[0]), dato
+    except Exception:
+        pass
+    return None
+
+
+def _indice_al_dia(mem):
+    """(25-dic, MEDIDO en la boda 62: rehacer el índice entero por cada cuadro que el juez apunta eran 11 ms, y con él se
+    tiraba todo lo ya contestado de TODAS las tomas) ({toma: [(segundo, nota, motivo)]}, {toma: [(eje, centro, dato, quién)]}) de la
+    memoria del juez, como si se leyera entera ahora: la lista de una toma solo es otra si cambió algo suyo, así que quien guarda algo
+    calculado con ella sabe si aún vale con mirar si es la misma. Las listas no se tocan: se hacen otras."""
+    i = _INDICE
+    if i["mem"] is not mem:                          # otra memoria (recién leída, o junta con la del disco): entera
+        i.update(mem=mem, foto=dict(mem), que={}, por={}, rec={})
+        for k, v in mem.items():
+            n = _nota_de(k, v)
+            if n is not None:
+                i["que"][k] = n[0]
+                (i["rec"] if n[0][0] else i["por"]).setdefault(n[0][1], []).append(n[1])
+        return i["por"], i["rec"]
+    foto, que, crecen, rehacer = i["foto"], i["que"], {}, set()
+    for k, v in mem.items():
+        if foto.get(k) is v:
+            continue
+        n = _nota_de(k, v)
+        if k in foto:                                # el mismo cuadro, mirado otra vez: en su sitio de la lista
+            rehacer |= {q for q in (que.pop(k, None), n and n[0]) if q}
+        elif n is not None:
+            crecen.setdefault(n[0], []).append(n[1])
+        if n is not None:
+            que[k] = n[0]
+        foto[k] = v
+    if len(foto) != len(mem):                        # y los que ya no están (_mudar)
+        for k in [k for k in foto if k not in mem]:
+            del foto[k]
+            q = que.pop(k, None)
+            if q:
+                rehacer.add(q)
+    for q, los in crecen.items():
+        if q not in rehacer:                         # lo que se apunta va al final de la memoria: al final de su lista
+            d = i["rec"] if q[0] else i["por"]
+            d[q[1]] = d.get(q[1], []) + los
+    if rehacer:
+        otras = {q: [] for q in rehacer}
+        for k, v in mem.items():
+            q = que.get(k)
+            if q in otras:
+                otras[q].append(_nota_de(k, v)[1])
+        for q, los in otras.items():
+            d = i["rec"] if q[0] else i["por"]
+            if los:
+                d[q[1]] = los
+            else:
+                d.pop(q[1], None)
+    return i["por"], i["rec"]
+
+
+_SELLOS = {}
+
+
+def _sellos(que, d, de_quien):
+    """(25-dic) {de quién: marca} de un diccionario que crece: la marca de cada uno es otra cuando cambia o entra algo suyo."""
+    s = _SELLOS.setdefault(que, {"de": None, "n": -1, "foto": {}, "marca": {}})
+    if s["de"] is not d or s["n"] != len(d):
+        if s["de"] is not d:
+            s.update(de=d, foto={}, marca={})
+        foto = s["foto"]
+        for k in [k for k in foto if k not in d]:
+            del foto[k]
+            s["marca"][de_quien(k)] = object()
+        for k, v in list(d.items()):
+            if k not in foto or foto[k] is not v:
+                foto[k] = v
+                s["marca"][de_quien(k)] = object()
+        s["n"] = len(d)
+    return s["marca"]
 
 
 def mirados():
@@ -1058,8 +1155,18 @@ def _sabido(it, vertical=False):
     cada trozo enseña su franja. No mira nada nuevo."""
     cuantos = len(_memoria())
     c = _SABE.get((bool(vertical), EN_LARGO[0]))
-    if c is None or c[0] != cuantos:                 # la memoria creció (el juez miró más): de nuevo
-        c = _SABE[(bool(vertical), EN_LARGO[0])] = (cuantos, _Fresco(None, True), {}, {})
+    if c is None or c[0] != cuantos:                 # la memoria creció (el juez miró más): de nuevo, lo de las tomas que cambiaron
+        antes, c = c, (cuantos, _Fresco(None, True), {}, {})
+        _SABE[(bool(vertical), EN_LARGO[0])] = c
+        if antes is not None and antes[1]._indice is not None:
+            c[1].pesos.update(antes[1].pesos)
+            c[1]._reindexa(_memoria())
+            for ruta in antes[2]:
+                toma = antes[1].pesos.get(ruta)
+                if toma is not None and all(_la_misma(antes[1]._indice[j].get(toma), c[1]._indice[j].get(toma)) for j in (1, 2)):
+                    c[2][ruta] = antes[2][ruta]
+                    if ruta in antes[3]:
+                        c[3][ruta] = antes[3][ruta]
     _n, fr, hecho, _ratos = c
     ruta = it["ruta"]
     if ruta not in hecho:
@@ -1226,7 +1333,9 @@ class _Fresco:
         self.estan, self.pedidos = {}, 0             # (2601) {ruta: ¿está el video en su sitio?}; lo preguntado a la IA
         self.sin_mov = set()                         # (2601) los trozos que no dieron medida de movimiento
         self.notas = {}                              # (2777) {ruta: [(segundo, nota, qué se ve)]} de la IA al analizar
-        self._valen = {}                             # (24-dic) vale_de_recambio
+        self._valen = {}                             # (24-dic) vale_de_recambio y lo demás ya contestado de cada trozo (_contestado)
+        self._indice, self._vistas = None, {}        # (25-dic) el índice de la memoria; las tomas ya con su recorte
+        self.iguales = (None, {})                    # (25-dic) _iguales_ya
         self.fino = False                            # (2714) 1 y 3 min: ni un cuadro con la nota de la raya
         import rutas
         este = getattr(rutas, "_armado_id", None)
@@ -1276,7 +1385,12 @@ class _Fresco:
                 if k not in self.sabidas:
                     self.sabidas[k] = _franja_guardada(it, a, l)
                 c = self.sabidas[k]
-            return dict(it, _recorte=("x", parte, c)) if c is not None else it
+            if c is None:
+                return it
+            v = self._vistas.get((id(it), c))        # (25-dic) la misma toma con el mismo recorte: la misma copia
+            if v is None or v[0] is not it:
+                v = self._vistas[(id(it), c)] = (it, dict(it, _recorte=("x", parte, c)))
+            return v[1]
         except Exception:
             return it
 
@@ -1319,6 +1433,7 @@ class _Fresco:
             mias = dict(vertical._cache)             # (el último plano lo mide OjoLento, antes y sin guardarlo)
             vertical._cache.clear()
             vertical._leer().update(mias)
+            _FRANJAS["n"] = -1                       # (el orden pudo cambiar)
         if con_ia:
             vertical.preparar(log=self.log)
         self.ps = vertical.protas(list(self.items), self.tipo)
@@ -1515,9 +1630,13 @@ class _Fresco:
             mem = _memoria()
             mem[k] = [nota, "", (YA_VISTO + ve)[:90], ""] + ([YA_VISTO_VALE] if _activa(2810) else [])
             _MEM["nueva"] = True
-            ind = getattr(self, "_indice", None)
+            ind = self._indice
             if ind is not None and ind[0] == len(mem) - 1:       # el índice crece con él: no se rehace por cada cuadro
-                ind[1].setdefault(self._toma(it), []).append((float(t), nota, ""))
+                toma = self._toma(it)
+                antes = ind[1].get(toma)
+                ind[1][toma] = list(antes or ()) + [(float(t), nota, "")]        # (otra lista: la de antes la usan más)
+                if antes is not None and ind[3].get(("perdona", toma)) is antes:     # lo que _perdona dejó tal cual, también al día
+                    ind[3][("perdona", toma)] = ind[1][toma]
                 self._indice = (len(mem),) + tuple(ind[1:])
             return nota, ""
         except Exception:
@@ -1539,7 +1658,7 @@ class _Fresco:
             return 0.0
         try:
             it = self._como_se_ve(it, a, l, False)
-            return max(self._riesgo(it, t) for t in _tiempos_juez(a, l))
+            return max([self._riesgo(it, t) for t in _tiempos_juez(a, l)])
         except Exception:
             return 0.0
 
@@ -1566,7 +1685,8 @@ class _Fresco:
         if ruta in self.pesos:
             return self.pesos[ruta]
         try:
-            peso = os.path.getsize(ruta)
+            import vertical
+            peso = vertical.peso(ruta)               # (25-dic) como mucho cada 20 s: cada revisión nueva se lo preguntaba al disco
         except Exception:
             peso = 0
         ident = _ident(it) if _activa(2530) else ""
@@ -1981,17 +2101,13 @@ class _Fresco:
         """¿Se puede proponer ese trozo como recambio, con lo que YA se sabe de él? No mira nada nuevo. (24-dic, MEDIDO: un plan
         vertical preguntaba 160.000 veces, seis o más por los mismos trozos: cada recambio que el juez rechaza vuelve a recorrer
         todas las tomas) Se recuerda mientras no crezca lo que se sabe: la memoria del juez, las franjas medidas o la vara."""
-        import vertical
-        de = (id(plan), len(_memoria()), len(_CAMS), len(vertical._cache), EN_LARGO[0], self.fino, self.linea)
-        if self._valen.get("de") != de:
-            self._valen = {"de": de}
-        k = (w["ruta"], round(x, 4), round(l, 4))
-        r = self._valen.get(k)
+        ya, k = self._contestado(plan, w), (round(x, 4), round(l, 4))
+        r = ya.get(k)
         if r is None:
             # (2537) lo que el juez de cuadros ya tiene por malo en su memoria ni se propone: antes se proponía el limpio más
             # cercano, el juez lo rechazaba y esa toma ya no se volvía a probar para este plano. (2806, 2808) ni donde ya se
             # sabe que no salen, o lo que no es de su hora
-            r = self._valen[k] = bool(
+            r = ya[k] = bool(
                 veredicto(plan, w, x, l)["limpio"]
                 and not (_activa(2537) and (self.mancha(w, x, l) or self.cubierto(w, x, l)))
                 and not (self._franja_sin_nadie(w, x, l) or self._no_cuadra(w)))
@@ -2249,24 +2365,7 @@ class _Fresco:
         cuando la memoria crece). (2600) De una toma recortada: lo mirado de ese recorte y, donde aún no se ha mirado,
         lo que se sabe de la toma entera (suyos=True: solo lo primero)."""
         toma = self._toma(it)                        # antes que el índice: la primera vez muda sus claves de nombre
-        mem = _memoria()
-        ind = getattr(self, "_indice", None)
-        if ind is None or ind[0] != len(mem) or toma not in ind[1]:
-            por, rec = {}, {}
-            for k, v in mem.items():
-                p = k.rsplit("|", 1)
-                try:
-                    if isinstance(v[0], (int, float)):
-                        dato = (float(p[1]), v[0], v[1])
-                        if k.startswith("rec"):      # «recx0.34|toma»: (eje, centro, dato, quién es lo principal)
-                            pre, _, de = p[0].partition("|")
-                            rec.setdefault(de, []).append((pre[3], float(pre[4:]), dato, v[3] if len(v) > 3 else ""))
-                        else:
-                            por.setdefault(p[0], []).append(dato)
-                except Exception:
-                    pass
-            por.setdefault(toma, [])
-            ind = self._indice = (len(mem), por, rec, {})
+        ind = self._del_indice(toma)
         r = it.get("_recorte")
         if not r:
             return self._perdona(it, toma, ind[1].get(toma, ()), ind[3])
@@ -2278,6 +2377,54 @@ class _Fresco:
                                        if not any(abs(d[0] - m[0]) <= REC_MANDA_S for m in mios)],
                          [(d[0], q) for d, q in los if q])
         return ind[3][k][0 if suyos else 1]
+
+    def _reindexa(self, mem):
+        """El índice de esta revisión, al día (_indice_al_dia), con lo que ya tenía calculado de las tomas que no cambiaron."""
+        antes = self._indice
+        por, rec = (dict(d) for d in _indice_al_dia(mem))
+        memo = {}
+        if antes is not None:
+            for k, v in antes[3].items():
+                toma = k[1] if k[0] == "perdona" else k[0]
+                if _la_misma(antes[1].get(toma), por.get(toma)) and _la_misma(antes[2].get(toma), rec.get(toma)):
+                    memo[k] = v
+        self._indice = (len(mem), por, rec, memo)
+        return self._indice
+
+    def _del_indice(self, toma):
+        """El índice con el que se contesta de esa toma: se pone al día cuando la memoria crece (o si no la conocía)."""
+        mem, ind = _memoria(), self._indice
+        if ind is None or ind[0] != len(mem) or toma not in ind[1]:
+            ind = self._reindexa(mem)
+            if toma not in ind[1]:                   # sin una sola nota: apuntado para todos, que no se vuelva a repasar por ella
+                ind[1][toma] = _INDICE["por"][toma] = NADA
+        return ind
+
+    def _contestado(self, plan, w):
+        """(25-dic, MEDIDO: un plan vertical prueba miles de veces los mismos trozos de las mismas tomas, y un cuadro nuevo
+        de UNA tiraba lo contestado de todas) {pregunta: respuesta} de los trozos de la toma w. Vale mientras no cambie lo que hace
+        falta para contestar: sus notas en la memoria del juez, sus franjas medidas o la vara."""
+        import vertical
+        fijo = (id(plan), EN_LARGO[0], self.fino, self.linea)
+        de = (len(_memoria()), len(_CAMS), len(vertical._cache))
+        v = self._valen
+        if v.get("fijo") != fijo:
+            v = self._valen = {"fijo": fijo, "de": None, "por": {}}
+        if v["de"] != de:
+            v["de"], v["al_dia"] = de, set()
+        ruta = w["ruta"]
+        e = v["por"].get(ruta)
+        if e is not None and ruta in v["al_dia"]:
+            return e[1]
+        toma = self._toma(w)
+        ind = self._del_indice(toma)
+        sello = (ind[1].get(toma), ind[2].get(toma), _sellos("cams", _CAMS, lambda k: k[0]).get(toma),
+                 _sellos("franjas", vertical._cache, lambda k: k.rsplit("|", 7)[0]).get(os.path.basename(ruta)))
+        if e is None or any(not _la_misma(a, b) for a, b in zip(e[0], sello)):
+            e = v["por"][ruta] = (sello, {})
+        if len(_memoria()) == de[0]:
+            v["al_dia"].add(ruta)
+        return e[1]
 
     def _perdona(self, it, toma, notas, memo):
         """(23-dic, mejora 2800; MEDIDO a ojo en la boda 62: de 847 cuadros «malos» del juez con 4 justo, 724 estaban bien:
@@ -3049,21 +3196,37 @@ def _de_otra_hora(piezas, k, w, x, g):
     pastel y el ramo) Segundos que el trozo se sale de lo que hay antes y después del plano k. Se mira el plano más cercano de
     cada lado con la hora segura: en esa boda la cámara grande la lleva dudosa y _desordena, que solo mira los dos de al lado,
     no veía nada."""
-    hora = g.get("_hora")
+    return _de_otra_hora_en(piezas, k, g)(w, x)
 
-    def sale(it, t):
-        h, dudosa = hora(it, t), it.get("reloj") == "dudoso"
-        fuera = 0.0
+
+def _de_otra_hora_en(piezas, k, g):
+    """(25-dic) _de_otra_hora para probar muchos trozos en el mismo puesto k: f(w, x). Los vecinos y lo que se sale el plano de ahora se
+    miran una vez."""
+    hora = g.get("_hora")
+    try:
+        lados = []
         for lado, signo in ((reversed(piezas[:k]), 1.0), (piezas[k + 1:], -1.0)):
             q = next((q for q in lado if q.get("item") and q.get("tipo") == "video" and q["item"].get("reloj") != "dudoso"), None)
             if q is not None:
-                fuera = max(fuera, signo * (hora(q["item"], float(q.get("ini") or 0.0)) - h).total_seconds() - DE_SU_HORA_S[dudosa])
-        return fuera
-    try:
+                lados.append((signo, hora(q["item"], float(q.get("ini") or 0.0))))
+
+        def sale(it, t):
+            h, dudosa = hora(it, t), it.get("reloj") == "dudoso"
+            fuera = 0.0
+            for signo, h_q in lados:
+                fuera = max(fuera, signo * (h_q - h).total_seconds() - DE_SU_HORA_S[dudosa])
+            return fuera
         p = piezas[k]
-        return max(0.0, sale(w, x) - sale(p["item"], float(p.get("ini") or 0.0)))
+        suya = sale(p["item"], float(p.get("ini") or 0.0))
     except Exception:
-        return 0.0
+        return lambda w, x: 0.0
+
+    def f(w, x):
+        try:
+            return max(0.0, sale(w, x) - suya)
+        except Exception:
+            return 0.0
+    return f
 
 
 def _en_su_rato(plan, piezas, k, fps, g, fresco, evitar=(), vale=None):
@@ -3107,6 +3270,29 @@ def _se_ve_igual(plan, w, x, l, lados, g):
     return False
 
 
+def _iguales_ya(plan, piezas, k, fresco):
+    """(25-dic) {cuadros de una toma: ¿se ve igual que lo de al lado?} para ese puesto: vale mientras sus vecinos sean los mismos."""
+    if fresco is None or not hasattr(plan, "filas_en"):
+        return None
+    de = tuple((q.get("tipo"), (q.get("item") or {}).get("ruta"), q.get("ini"), q.get("dur_f")) for j in range(
+        max(0, k - VUELVE_TRAS), min(len(piezas), k + VUELVE_TRAS + 1)) if j != k for q in (piezas[j],))
+    if fresco.iguales[0] != (id(plan), de):
+        fresco.iguales = ((id(plan), de), {})
+    return fresco.iguales[1]
+
+
+PASOS_CERCA = 40              # de un tramo libre se prueban los tantos comienzos más cercanos a su hora
+
+
+def _comienzos(u0, u1, l, x0):
+    """Los PASOS_CERCA comienzos (cada PASO s) de un trozo de l en [u0, u1] más cercanos a x0, del más cercano al más lejano. Los de un
+    tramo largo son cientos: solo se ordenan los que pueden entrar."""
+    n = int((u1 - l - u0) / PASO) + 1
+    i = int((x0 - u0) / PASO)
+    pasos = [u0 + PASO * j for j in range(max(0, i - PASOS_CERCA - 2), min(n, i + PASOS_CERCA + 3))]
+    return sorted(pasos, key=lambda x: abs(x - x0))[:PASOS_CERCA]
+
+
 def _otro_trozo(plan, piezas, k, fps, g, evitar=(), fresco=None, dron=False, lado=None):
     """Otro trozo LIMPIO (ningún juez dice nada) del mismo largo para el plano k: de su momento, lo más cerca en la
     hora; primero las tomas que aún pueden salir; nunca la de al lado (en la fiesta al ritmo, ni las de los
@@ -3136,7 +3322,15 @@ def _otro_trozo(plan, piezas, k, fps, g, evitar=(), fresco=None, dron=False, lad
     # (23-dic, mejora 2667; VISTO en el de 30 min del XV 19-dic: el plano flojo de la entrada por el pasillo cambiado por una
     # foto ante el altar, de 55 min después) y de su rato: lo que haría volver atrás en el día pierde con lo que no; lo flojo,
     # si no hay otro de su rato, se queda como está
-    desordena = g.get("_desordena") if not fiesta and not dron else None
+    desordena = None
+    if not fiesta and not dron and g.get("_desordena_en"):
+        desordena = g["_desordena_en"](plan, piezas, k)
+    elif not fiesta and not dron and g.get("_desordena"):
+        desordena = functools.partial(g["_desordena"], plan, piezas, k)
+    iguales = _iguales_ya(plan, piezas, k, fresco) if lados != ([], []) else None
+    con_nota = fresco is not None and _activa(2603)              # (2603) la nota que ya le puso el juez, para ordenar
+    con_ella = fresco is not None and fresco.linea == "v" and fresco.fino and _activa(2806)
+    de_otra_hora = _de_otra_hora_en(piezas, k, g) if con_ella else None
     cuenta = collections.Counter((x.get("item") or {}).get("ruta") for x in piezas if x.get("fiesta_ritmo"))
     tope = int(g.get("FIESTA_USOS_MAX", 3))
     antes = g["_estado_plan"](plan)
@@ -3159,6 +3353,7 @@ def _otro_trozo(plan, piezas, k, fps, g, evitar=(), fresco=None, dron=False, lad
         usa = plan.puede_usar(w) and (not fiesta or cuenta.get(w["ruta"], 0) < tope) and w["ruta"] not in rato
         if mejor is not None and mejor[0] and not usa:
             continue                             # ya hay una que aún puede salir: mejor que repetir
+        ya = fresco._contestado(plan, w) if fresco is not None else {}       # (25-dic) lo ya contestado de sus trozos
         for u0, u1 in plan.libres(w, [mom] if mom else None):
             if u1 - u0 < l:
                 continue
@@ -3168,8 +3363,7 @@ def _otro_trozo(plan, piezas, k, fps, g, evitar=(), fresco=None, dron=False, lad
                     x0 = min(max(u0, (h - hora(w)).total_seconds() - l / 2.0), u1 - l)
                 except Exception:
                     x0 = u0
-            pasos = [u0 + PASO * i for i in range(int((u1 - l - u0) / PASO) + 1)]
-            for x in sorted(pasos, key=lambda x: abs(x - x0))[:40]:
+            for x in _comienzos(u0, u1, l, x0):
                 if w is it and abs(x - a) < l:
                     continue                     # el mismo trozo malo, corrido un poco
                 if not (veredicto(plan, w, x, l)["limpio"] if fresco is None else fresco.vale_de_recambio(plan, w, x, l)):
@@ -3178,19 +3372,33 @@ def _otro_trozo(plan, piezas, k, fps, g, evitar=(), fresco=None, dron=False, lad
                     dt = abs((hora(w, x + l / 2.0) - h).total_seconds()) if h is not None else 0.0
                 except Exception:
                     dt = 0.0
-                sc = float(plan.puntaje(w, x, l)) - 0.15 * min(1.0, dt / 900.0) - 0.12 * plan.usos.get(w["ruta"], 0)
-                if fresco is not None and _activa(2603):     # (2603) la nota que ya le puso el juez, para ordenar
-                    media = fresco.media(w, x, l)
-                    sc += NOTA_PESA * (media - 7.0) if media is not None else 0.0
-                prev = fresco.previa(w, x, l) if fresco is not None else 0.0
+                s = ya.get(("sc", x, l))
+                if s is None:
+                    media = fresco.media(w, x, l) if con_nota else None
+                    prev = fresco.previa(w, x, l) if fresco is not None else 0.0
+                    ve = None
+                    if con_ella and w.get("horizontal", True):       # antes donde CLIP la ve: la franja se mide después y no la encontraría
+                        import vertical
+                        ve = vertical.ella_clip(w, x, l)
+                        ve = ve is not None and ve < vertical.NADIE_CLIP
+                    s = ya[("sc", x, l)] = (float(plan.puntaje(w, x, l)), NOTA_PESA * (media - 7.0) if media is not None else 0.0, prev,
+                                            SIN_ELLA_PESA if ve else 0.0)
+                puntos, por_nota, prev, sin_ella = s
+                sc = puntos - 0.15 * min(1.0, dt / 900.0) - 0.12 * plan.usos.get(w["ruta"], 0)
+                sc += por_nota
                 sc -= PREVIA_PESA * prev                     # (2812) primero el que casi seguro pasa
-                if fresco is not None and fresco.linea == "v" and fresco.fino and _activa(2806):
-                    import vertical                  # antes donde CLIP la ve: la franja se mide después y no la encontraría
-                    ve = vertical.ella_clip(w, x, l) if w.get("horizontal", True) else None
-                    sc -= SIN_ELLA_PESA if ve is not None and ve < vertical.NADIE_CLIP else 0.0
-                    sc -= SIN_ELLA_PESA if _de_otra_hora(piezas, k, w, x, g) else 0.0
-                otra = usa and not _se_ve_igual(plan, w, x, l, lados, g)
-                peor = desordena(plan, piezas, k, w, x) if desordena else 0.0
+                if con_ella:
+                    sc -= sin_ella
+                    sc -= SIN_ELLA_PESA if de_otra_hora(w, x) else 0.0
+                if usa and iguales is not None:              # los mismos cuadros contra los mismos vecinos: lo mismo
+                    filas = (w["ruta"],) + plan.filas_en(w, x + l / 2.0)
+                    igual = iguales.get(filas)
+                    if igual is None:
+                        igual = iguales[filas] = _se_ve_igual(plan, w, x, l, lados, g)
+                    otra = not igual
+                else:
+                    otra = usa and not _se_ve_igual(plan, w, x, l, lados, g)
+                peor = desordena(w, x) if desordena else 0.0
                 if peor > DESORDEN_MAX:
                     if fresco is not None and fresco.suave:
                         continue
@@ -4856,18 +5064,37 @@ LINEA_SABE = 0.5         # (2605) el juez conoce una línea si vio al menos esta
 LINEA_SE_VE_S = 0.4           # (2605) un plano que asoma menos que esto entre los de encima no cuenta
 
 
+_FRANJAS = {"de": None, "n": -1, "por": {}}
+
+
+def _franjas_de(nombre, peso):
+    """(25-dic) [(clave, desde, largo)] de lo medido de ese archivo, en el orden de vertical.json: se buscaba entre todo lo medido, por
+    cada trozo que se probaba."""
+    import vertical
+    d = vertical._leer()
+    if _FRANJAS["de"] is not d or _FRANJAS["n"] != len(d):
+        por = {}
+        for k in list(d):
+            p = k.split("|", 4)
+            if len(p) >= 4:
+                try:
+                    por.setdefault((p[0], p[1]), []).append((k, float(p[2]), float(p[3])))
+                except ValueError:
+                    pass
+        _FRANJAS.update(de=d, n=len(d), por=por)
+    return d, _FRANJAS["por"].get((nombre, str(peso))) or ()
+
+
 def _franja_guardada(it, a, l):
     """(2605) El centro de la franja 9:16 que el armado midió para ese trozo (analisis/vertical.json), el más parecido
     en la toma; None si no midió ninguno cerca."""
     import vertical
-    pre = "%s|%d|" % (os.path.basename(it["ruta"]), vertical.peso(it["ruta"]))
     mejor = None
-    for k, m in list(vertical._leer().items()):
-        if k.startswith(pre):
-            ini, dur = (float(x) for x in k[len(pre):].split("|")[:2])
-            d = abs(ini - a) + abs(ini + dur - a - l)
-            if d <= 0.6 and (mejor is None or d < mejor[0]):
-                mejor = (d, m)
+    medidas, suyas = _franjas_de(os.path.basename(it["ruta"]), vertical.peso(it["ruta"]))
+    for k, ini, dur in suyas:
+        d = abs(ini - a) + abs(ini + dur - a - l)
+        if d <= 0.6 and (mejor is None or d < mejor[0]):
+            mejor = (d, medidas[k])
     exacta = vertical.sabida(it, a, l) if mejor is None or mejor[0] > 0.04 else None     # (2805) como la busca el armado
     if exacta is not None:
         mejor = (0.0, exacta)
