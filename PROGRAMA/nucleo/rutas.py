@@ -7,7 +7,7 @@ otra del instalador»):
   TRAILER XV AUTOMATICO/
     PROGRAMA/                                      <- codigo, recursos y datos; el trabajo POR DENTRO, como instalado:
       datos/trabajo/1 MATERIAL/  FOTOS · VIDEOS · DRON · ANTERIORES
-    3 INSTALADORES/                                <- Windows (.exe + .dat) y Mac (.dmg)
+    INSTALADORES/                                <- Windows (.exe + .dat) y Mac (.dmg)
   Lo terminado sale en el Escritorio, igual que instalado: «EVENTO TERMINADO - <evento>».
 
 Instalado (.exe / .app), desde la 1.5.7 (la persona, 2026-11-16: «el usuario no debe tener nada a la vista, solo la carpeta
@@ -16,11 +16,22 @@ sys._MEIPASS); los datos Y el trabajo (1 MATERIAL) van POR DENTRO, en %LOCALAPPD
 ~/Library/Application Support/TrailerAutomatico), en «trabajo/». A la vista solo queda, en el Escritorio, una carpeta por
 evento terminado: «EVENTO TERMINADO - <evento>» con «VIDEO TERMINADO» (VIDEO FINAL 1 MIN.mov...) y «PLANTILLAS DE LOS
 VIDEOS» (un proyecto de DaVinci por video, .drp, por si hay que corregir algo). pasar_adentro() mueve lo de antes.
+
+LA CASA (24-dic, la persona: «necesito que el instalador seleccione dónde se va a instalar todo, sin excepción, que no salga
+nada de esa carpeta que escoja o disco diferente»): en Windows el instalador deja elegir una carpeta y TODO vive ahí:
+  <casa>/
+    TrailerAutomatico.casa                         <- la marca (la pone el instalador)
+    Programa/                                      <- el .exe y lo suyo
+    Datos/                                         <- DATOS: ajustes, análisis, IA, trabajo, licencia, temporales y cachés
+    Proxies/ · Material copiado/                   <- los proxies y lo que se copia de una memoria USB
+    EVENTOS TERMINADOS/                            <- los videos (si no se eligió otra carpeta en Ajustes)
+Sin la marca (instalado antes de esto, Mac o desde el código) todo sigue donde estaba.
 """
 import os
 import sys
 import json
 import subprocess
+import time
 
 ES_MAC = sys.platform == "darwin"
 ES_WIN = os.name == "nt"
@@ -38,10 +49,29 @@ def revisar_parada():
         raise Detenido()
 CONGELADO = bool(getattr(sys, "frozen", False))
 NOMBRE_APP = "TrailerAutomatico"
+MARCA_CASA = NOMBRE_APP + ".casa"
+
+
+def _casa():
+    """La carpeta elegida al instalar, o None. Se reconoce por dónde está el propio programa (<casa>/Programa/….exe con la
+    marca arriba), no por una ruta escrita: si el disco cambia de letra, sigue sirviendo. TRAILER_CASA: las pruebas."""
+    if os.environ.get("TRAILER_CASA"):
+        return os.path.abspath(os.environ["TRAILER_CASA"])
+    if CONGELADO and ES_WIN:
+        # (realpath: abierto por el enlace que queda donde estaba antes —mudanza.quitar_programa— también es esta casa)
+        d = os.path.dirname(os.path.dirname(os.path.realpath(sys.executable)))
+        if os.path.isfile(os.path.join(d, MARCA_CASA)):
+            return d
+    return None
+
+
+CASA = _casa()
 
 if CONGELADO:
     PROGRAMA = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-    if ES_WIN:
+    if CASA:
+        DATOS = os.path.join(CASA, "Datos")
+    elif ES_WIN:
         DATOS = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), NOMBRE_APP)
     elif ES_MAC:
         DATOS = os.path.expanduser("~/Library/Application Support/" + NOMBRE_APP)
@@ -49,11 +79,111 @@ if CONGELADO:
         DATOS = os.path.expanduser("~/." + NOMBRE_APP.lower())
 else:
     PROGRAMA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # PROGRAMA/nucleo/rutas.py
-    DATOS = os.path.join(PROGRAMA, "datos")
+    DATOS = os.path.join(CASA, "Datos") if CASA else os.path.join(PROGRAMA, "datos")
 # Pruebas (arrastrar una carpeta de mentira sin tocar el material ni los datos de verdad): TRAILER_DATOS y TRAILER_BASE
 if os.environ.get("TRAILER_DATOS"):
     DATOS = os.path.abspath(os.environ["TRAILER_DATOS"])
 CONFIG = os.path.join(DATOS, "config.json")
+
+# Lo que cada librería guarda por su cuenta fuera del programa, y dónde queda con casa (la variable que lo manda ahí y la heredan
+# todos los procesos que abre el programa). HF_HOME no: ahí solo se LEE lo que otra app ya haya bajado (ia_propia._snapshot_hf).
+CACHES_EN_CASA = (("QML_DISK_CACHE_PATH", "qml"), ("PIP_CACHE_DIR", "pip"), ("TORCH_HOME", "torch"),
+                  ("HF_MODULES_CACHE", "hf_modulos"), ("HF_XET_CACHE", "hf_xet"), ("HF_ASSETS_CACHE", "hf_assets"),
+                  ("MPLCONFIGDIR", "matplotlib"), ("NUMBA_CACHE_DIR", "numba"), ("YOLO_CONFIG_DIR", "yolo"),
+                  ("XDG_CACHE_HOME", "xdg"), ("UV_CACHE_DIR", "uv"))
+_DEL_EQUIPO = {}                                    # lo que valían antes: con eso se abre DaVinci (entorno_limpio)
+
+
+def _todo_en_casa():
+    """Con casa, los temporales y las cachés también se quedan en ella (<casa>/Datos/temporal y /cache)."""
+    import tempfile
+    temporal = os.path.join(DATOS, "temporal")
+    try:
+        os.makedirs(temporal, exist_ok=True)
+    except OSError:                                 # el disco no está o es de solo lectura: los del equipo
+        return
+    try:                                            # un proceso hijo (el armado) ya hereda lo nuestro: lo de antes va aquí
+        _DEL_EQUIPO.update(json.loads(os.environ.get("TRAILER_ENTORNO_DE_ANTES") or "{}"))
+    except ValueError:
+        pass
+    valores = dict.fromkeys(("TEMP", "TMP", "TMPDIR"), temporal)
+    valores.update({k: os.path.join(DATOS, "cache", sub) for k, sub in CACHES_EN_CASA
+                    if k in _DEL_EQUIPO or not os.environ.get(k)})
+    oido = os.path.join(DATOS, "ia", "earshot")     # (el oído viejo: si el equipo ya lo tiene bajado y aquí no, se usa el suyo)
+    if ("EARSHOT_HOME" in _DEL_EQUIPO or not os.environ.get("EARSHOT_HOME")) and (os.path.isdir(oido) or not os.path.isdir(
+            os.path.join(os.path.expanduser("~"), ".cache", "earshot"))):
+        valores["EARSHOT_HOME"] = oido
+    for k, v in valores.items():
+        _DEL_EQUIPO.setdefault(k, os.environ.get(k))
+        os.environ[k] = v
+    os.environ["TRAILER_ENTORNO_DE_ANTES"] = json.dumps(_DEL_EQUIPO)
+    tempfile.tempdir = temporal
+
+
+if CASA:
+    _todo_en_casa()
+
+
+def casa_antes():
+    """(24-dic) La casa que quedó apuntada la última vez que se abrió el programa (Datos/casa.txt), si ya no es esta: el disco cambió de
+    letra o la persona movió la carpeta, y lo guardado aún apunta a la otra (mudanza.casa_movida). None si no hay nada que hacer."""
+    if not CASA:
+        return None
+    try:
+        with open(os.path.join(DATOS, "casa.txt"), encoding="utf-8") as f:
+            d = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return d if d and os.path.normcase(d) != os.path.normcase(CASA) else None
+
+
+def apuntar_casa():
+    if CASA:
+        try:
+            with open(os.path.join(DATOS, "casa.txt"), "w", encoding="utf-8") as f:
+                f.write(CASA)
+        except OSError:
+            pass
+
+
+def casa_instalada():
+    """La casa del programa INSTALADO en este equipo (también desde el código), o None: el registro dice dónde está."""
+    if CASA or not ES_WIN:
+        return CASA
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + NOMBRE_APP) as k:
+            d = os.path.dirname(str(winreg.QueryValueEx(k, "InstallLocation")[0]).rstrip("\\/"))
+        return d if d and os.path.isfile(os.path.join(d, MARCA_CASA)) else None
+    except OSError:
+        return None
+
+
+def mejora(n):
+    """El interruptor de una mejora (mejoras.py; TRAILER_MEJORA_<n>=0 la apaga). Si no se puede leer, va encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def ajustes_ventana():
+    """Los ajustes de la ventana (tamaño, idioma, menos movimiento). Con casa, en su archivo (Datos/ventana.ini) y no en el
+    registro de Windows; la primera vez trae los que hubiera."""
+    from PySide6.QtCore import QSettings
+    if not CASA:
+        return QSettings(NOMBRE_APP, "ventana")
+    s = QSettings(os.path.join(DATOS, "ventana.ini"), QSettings.Format.IniFormat)
+    if not s.contains("traido"):
+        if not os.environ.get("TRAILER_CASA"):      # (en una prueba no se leen los de la persona)
+            viejos = QSettings(NOMBRE_APP, "ventana")
+            for k in viejos.allKeys():
+                if not s.contains(k):
+                    s.setValue(k, viejos.value(k))
+        s.setValue("traido", "1")
+    return s
 
 # El codigo va ordenado en carpetas (en el .exe / .app todo queda junto en _MEIPASS). Importar rutas pone las carpetas en
 # sys.path, asi los modulos se importan igual que siempre: `import motor`, `import analizar_material`...
@@ -186,6 +316,22 @@ def codigo(nombre):
     return os.path.join(PROGRAMA, nombre)
 
 
+_COMPILADO = {}
+
+
+def compilado(ruta):
+    """(22-dic, mejora 2544; MEDIDO: compilar build_trailers.py —16.800 líneas— son 0,16 s y se hacía en CADA plan: 3
+    para los metadatos, el plan previo y uno por plantilla) El código ya compilado de un .py que se corre con exec: se
+    compila UNA vez por proceso y otra vez solo si el archivo cambia (fecha y tamaño)."""
+    st = os.stat(ruta)
+    sello = (st.st_mtime_ns, st.st_size)
+    c = _COMPILADO.get(ruta)
+    if c is None or c[0] != sello:
+        with open(ruta, encoding="utf-8") as f:
+            c = _COMPILADO[ruta] = (sello, compile(f.read(), ruta, "exec"))
+    return c[1]
+
+
 def _escritorio():
     for d in (os.path.join(os.path.expanduser("~"), "Desktop"), os.path.join(os.path.expanduser("~"), "Escritorio"),
               os.path.join(os.environ.get("OneDrive", ""), "Desktop") if os.environ.get("OneDrive") else ""):
@@ -194,25 +340,80 @@ def _escritorio():
     return os.path.expanduser("~")
 
 
-def leer_config():
+def guardar_proyecto(pm):
+    """(17-dic, auditoría; regla: nunca pm.SaveProject() sobre «Untitled Project» —sale «Crear proyecto» y la API de
+    DaVinci se cuelga—) pm.SaveProject() solo si el proyecto abierto tiene nombre de verdad; si no, False sin tocarlo.
+    Todas las llamadas del programa pasan por aquí."""
     try:
-        with open(CONFIG, encoding="utf-8") as f:
-            return json.load(f)
+        p = pm.GetCurrentProject()
+        n = str(p.GetName() if p is not None else "").strip().lower()
     except Exception:
-        return {}
+        return False
+    if not n or n.startswith(("untitled project", "proyecto sin t", "sin titulo", "sin título")):
+        return False
+    return pm.SaveProject()
+
+
+def leer_config():
+    """(17-dic, auditoría) Los ajustes. La ventana y el proceso del armado leen, cambian un ajuste y guardan: si la
+    lectura fallaba un instante (el otro lo estaba reemplazando) devolvía {} y lo que se guardaba después dejaba
+    config.json sin la carpeta de terminados, la caché de DaVinci… Ahora reintenta y, si sigue ilegible, usa la copia
+    del último guardado bueno (config.json.bak)."""
+    import time
+    for vez in range(4):
+        try:
+            with open(CONFIG, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            break
+        except Exception:
+            time.sleep(0.05 * (vez + 1))
+    if os.path.exists(CONFIG):
+        try:
+            with open(CONFIG + ".bak", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
 
 
 def guardar_config(d):
+    """(17-dic, auditoría) Con un temporal de ESTE proceso e hilo (el «config.json.tmp» de todos chocaba entre la ventana
+    y el armado, como el que se arregló en analizar_material._guardar_json el 15-dic) y reintentando si Windows tiene
+    el archivo abierto; deja también la copia config.json.bak."""
+    import threading
+    import time
     os.makedirs(DATOS, exist_ok=True)
-    tmp = CONFIG + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, CONFIG)
+    texto = json.dumps(d, ensure_ascii=False, indent=2)
+    tmp = "%s.%d-%d.tmp" % (CONFIG, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(texto)
+        fin = time.monotonic() + 3.0
+        while True:
+            try:
+                os.replace(tmp, CONFIG)
+                break
+            except PermissionError:
+                if time.monotonic() > fin:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    try:
+        with open(CONFIG + ".bak", "w", encoding="utf-8") as f:
+            f.write(texto)
+    except OSError:
+        pass
 
 
 def _base():
     """La carpeta de trabajo (1 MATERIAL): POR DENTRO (datos/trabajo), nada a la vista. Desde el codigo tambien (16-nov:
-    la carpeta del proyecto solo tiene PROGRAMA y 3 INSTALADORES): PROGRAMA/datos/trabajo."""
+    la carpeta del proyecto solo tiene PROGRAMA y INSTALADORES): PROGRAMA/datos/trabajo."""
     if os.environ.get("TRAILER_BASE"):
         return os.path.abspath(os.environ["TRAILER_BASE"])
     return os.path.join(DATOS, "trabajo")
@@ -228,7 +429,7 @@ def _salida():
     elegida = leer_config().get("carpeta_terminados")
     if elegida and os.path.isdir(elegida):
         return elegida
-    return _escritorio()
+    return os.path.join(CASA, "EVENTOS TERMINADOS") if CASA else _escritorio()
 
 
 BASE = _base()
@@ -296,8 +497,8 @@ def cache_activa():
 
 
 def carpeta_proxies():
-    """Videos/PROXIES TRAILER AUTOMATICO: los proxies de todos los eventos y plantillas."""
-    return os.path.join(carpeta_videos(), NOMBRE_PROXIES)
+    """Videos/PROXIES TRAILER AUTOMATICO: los proxies de todos los eventos y plantillas (con casa: <casa>/Proxies)."""
+    return os.path.join(CASA, "Proxies") if CASA else os.path.join(carpeta_videos(), NOMBRE_PROXIES)
 
 
 def _tam(ruta, tam):
@@ -345,9 +546,147 @@ def videos_terminados(evento):
     return os.path.join(carpeta_terminado(evento), VIDEOS_EVENTO)
 
 
+# (21-dic, mejora 2506; la persona: «ordena mejor las carpetas del evento») VIDEO TERMINADO por dentro, en grupos: los
+# videos se renderizan en VIDEO TERMINADO como siempre y, al terminar el armado (o «Renderizar lo editado»), cada uno
+# pasa a su carpeta (ordenar_videos). Quien busca los videos mira también dentro (videos_del_evento, evento_de_video).
+SUB_VIDEOS = ("1 TRAILERS", "2 VERTICALES", "3 VIDEOS LARGOS", "4 DRON")
+EXT_VIDEO = (".mp4", ".mov")
+
+
+def videos_en_grupos():
+    try:
+        import mejoras
+        return mejoras.activa(2506)
+    except Exception:
+        return False
+
+
+def subcarpeta_video(nombre):
+    """La carpeta de VIDEO TERMINADO donde va un video, por su nombre (rutas.nombre_entrega o nombre_video)."""
+    import re
+    n = os.path.splitext(os.path.basename(str(nombre or "")))[0].upper()
+    if n.startswith("VIDEO DRON"):
+        return SUB_VIDEOS[3]
+    if "VERTICAL" in n.replace("HORIZONTAL", ""):
+        return SUB_VIDEOS[1]
+    m = re.search(r"(\d+)\s*MIN", n)
+    if n.startswith("VIDEO LARGO") or "PELICULA" in n or (m and int(m.group(1)) >= LARGO_DESDE_MIN):
+        return SUB_VIDEOS[2]
+    return SUB_VIDEOS[0]
+
+
+def videos_del_evento(evento):
+    """Todos los videos de VIDEO TERMINADO del evento: los sueltos y los de sus carpetas (SUB_VIDEOS)."""
+    base = videos_terminados(evento)
+    out = []
+    for d in [base] + [os.path.join(base, s) for s in SUB_VIDEOS]:
+        try:
+            out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.lower().endswith(EXT_VIDEO)
+                    and os.path.isfile(os.path.join(d, f))]
+        except OSError:
+            pass
+    return out
+
+
+def ordenar_videos(evento, videos=None, log=print):
+    """Pasa cada video suelto de VIDEO TERMINADO a su carpeta (SUB_VIDEOS); el de este armado reemplaza al de antes con
+    el mismo nombre (como al rearmar). Nunca toca otra carpeta (p. ej. «VIDEO TERMINADO (ANTES …)»). videos: la lista
+    [(linea, ok, ruta)] del armado, que vuelve con las rutas nuevas. Apagada la mejora 2506, todo queda como está."""
+    if not evento or not videos_en_grupos():
+        return videos
+    base = videos_terminados(evento)
+    nuevas, movidos = {}, 0
+    try:
+        sueltos = [f for f in os.listdir(base) if f.lower().endswith(EXT_VIDEO) and os.path.isfile(os.path.join(base, f))]
+    except OSError:
+        sueltos = []
+    for f in sueltos:
+        o = os.path.join(base, f)
+        d = os.path.join(base, subcarpeta_video(f), f)
+        try:
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            os.replace(o, d)
+            nuevas[os.path.normcase(o)] = d
+            movidos += 1
+        except OSError as ex:
+            log("Aviso: %s quedó suelto en VIDEO TERMINADO (%s)." % (f, ex))
+    if movidos:
+        log("VIDEO TERMINADO en carpetas: %d video%s a %s." % (
+            movidos, "" if movidos == 1 else "s", ", ".join(sorted({os.path.basename(os.path.dirname(x))
+                                                                    for x in nuevas.values()}))))
+    if videos is None:
+        return None
+    out = []
+    for v in videos:
+        v = list(v)
+        if len(v) > 2 and v[2]:
+            r = str(v[2])
+            v[2] = nuevas.get(os.path.normcase(r)) or nuevas.get(os.path.normcase(os.path.splitext(r)[0] + ".mp4")) or r
+        out.append(tuple(v))
+    return out
+
+
+PLANTILLAS_DENTRO = "plantillas_eventos"           # (7-dic) DATOS/plantillas_eventos/<evento>: los .drp de cada video
+
+
 def plantillas_evento(evento):
-    """Un proyecto de DaVinci por video (.drp, solo esa linea), por si hay que corregir algo."""
+    """Un proyecto de DaVinci por video (.drp, solo esa linea), por si hay que corregir algo. (7-dic, la persona: «al
+    terminar un proyecto solo los videos terminados dame») van POR DENTRO del programa (DATOS/plantillas_eventos/
+    <evento>), no en EVENTO TERMINADO. Las de un evento de antes (hasta la 1.9.91, en su carpeta de fuera) se pasan
+    adentro la primera vez que se piden, y la carpeta de fuera se quita si queda vacía."""
+    dentro = os.path.join(DATOS, PLANTILLAS_DENTRO, limpiar_nombre(evento))
+    fuera = plantillas_evento_fuera(evento)
+    if os.path.isdir(fuera):
+        import shutil
+        try:
+            os.makedirs(dentro, exist_ok=True)
+            for f in os.listdir(fuera):
+                o, d = os.path.join(fuera, f), os.path.join(dentro, f)
+                if os.path.exists(d):            # ya hay una más nueva adentro: la de fuera sobra
+                    if os.path.getmtime(o) <= os.path.getmtime(d):
+                        os.remove(o) if os.path.isfile(o) else None
+                        continue
+                    os.remove(d) if os.path.isfile(d) else None
+                shutil.move(o, d)
+            os.rmdir(fuera)
+        except OSError:
+            pass                                 # un .drp abierto en DaVinci: se intenta la próxima vez
+    return dentro
+
+
+def plantillas_evento_fuera(evento):
+    """Donde iban hasta la 1.9.91: EVENTO TERMINADO - <evento>/PLANTILLAS DE LOS VIDEOS."""
     return os.path.join(carpeta_terminado(evento), PLANTILLAS_EVENTO)
+
+
+def por_dentro(evento, que):
+    """(7-dic, la persona: «al terminar un proyecto solo los videos terminados dame») lo que el programa hace para revisar
+    (HOJAS DE CONTACTO, REVISAR): DATOS/eventos_extras/<evento>/<que>, no en EVENTO TERMINADO."""
+    return os.path.join(DATOS, "eventos_extras", limpiar_nombre(evento), que)
+
+
+def evento_de_video(ruta):
+    """El evento de un video terminado (…/EVENTO TERMINADO - <evento>/VIDEO TERMINADO[/<carpeta>]/<video>)."""
+    d = os.path.dirname(os.path.abspath(ruta))
+    for _ in range(3):                           # (mejora 2506) también desde 1 TRAILERS, 2 VERTICALES…
+        d = os.path.dirname(d)
+        n = os.path.basename(d)
+        if n.startswith(PREFIJO_TERMINADO):
+            return n[len(PREFIJO_TERMINADO):]
+    return os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(ruta))))
+
+
+def eventos_plantillas_dentro():
+    """[(fecha, evento)] de las carpetas de DATOS/plantillas_eventos (el nombre limpio del evento)."""
+    base = os.path.join(DATOS, PLANTILLAS_DENTRO)
+    out = []
+    try:
+        for f in os.listdir(base):
+            if os.path.isdir(os.path.join(base, f)):
+                out.append((os.path.getmtime(os.path.join(base, f)), f))
+    except OSError:
+        pass
+    return out
 
 
 def etiqueta_de(nombre_linea):
@@ -358,6 +697,11 @@ def etiqueta_de(nombre_linea):
     m = re.match(r"VIDEO FINAL (VERTICAL |HORIZONTAL )?(\d+) MIN$", e, re.I)
     if m:
         return ("VERTICAL " if (m.group(1) or "").upper().startswith("V") else "") + "%smin" % m.group(2)
+    # (21-dic, VISTO en la prueba de todas las plantillas: la línea «… - VIDEO FINAL HORIZONTAL PELICULA» daba su nombre
+    # entero —su .drt salió «VIDEO FINAL HORIZONTAL VIDEO FINAL HORIZONTAL PELICULA» y no casaba con la versión
+    # «pelicula» de la ventana—) la película es «pelicula», como su versión
+    if re.match(r"VIDEO FINAL (HORIZONTAL )?PEL[IÍ]CULA$", e, re.I):
+        return "pelicula"
     return e
 
 
@@ -375,9 +719,11 @@ def es_plantilla(nombre_linea):
     e = etiqueta_de(nombre_linea).upper()
     if e.startswith("PLANTILLA"):
         return True
+    if e.startswith("VIDEO DRON"):           # (mejora 2350) el video de dron: su .drp y su MP4, como una plantilla
+        return True
     if re.match(r"(VERTICAL )?\d+\s*MIN$", e):
         return False
-    base_e = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+    base_e = e.removesuffix(" HORIZONTAL")
     try:
         return any(os.path.isdir(os.path.join(d, "plantillas_ref", base_e)) for d in (DATOS, RECURSOS))
     except Exception:
@@ -396,7 +742,7 @@ def es_video_plantilla(nombre_archivo):
 
 
 TITULO_TIPO = {"xv": "MIS XV", "boda": "MI BODA", "bautizo": "MI BAUTIZO", "graduacion": "MI GRADUACION",
-               "cumpleanos": "MI CUMPLEAÑOS"}
+               "cumpleanos": "MI CUMPLEAÑOS", "otro": "MI VIDEO"}
 _TITULO = {"mt": None, "v": "MI EVENTO"}
 
 
@@ -447,16 +793,26 @@ def nombre_entrega(nombre_linea, minutos=None):
     «TRAILER FINAL ANA (1 MIN)», «TRAILER FINAL ANA (PLANTILLA 1)»."""
     import re
     e = etiqueta_de(nombre_linea).upper()
+    if e.startswith("VIDEO DRON"):           # (mejora 2350, la persona: «un video de las tomas con dron») uno por evento
+        return limpiar_nombre("VIDEO DRON %s" % titulo_videos(), "VIDEO DRON")
     plantilla = es_plantilla(nombre_linea)
     ve = _versiones_entrega()
     pls = [x for x in ve.get("plantillas") or [] if isinstance(x, dict)]
     if plantilla:
-        base_p = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+        base_p = e.removesuffix(" HORIZONTAL")
         vertical = not e.endswith(" HORIZONTAL")
         mio = next((x for x in pls if str(x.get("n", "")).upper() == base_p), None)
         if minutos is None:
             minutos = 30 if (mio or {}).get("largo") else 3
         sufijo = base_p
+        try:                                 # (8-dic noche) como la llama la ventana: «HORIZONTAL 1», no «TRAILER
+            import automaticas               # PLANTILLA 4»
+            if base_p in automaticas.ORDEN_H:
+                sufijo = automaticas.titulo(base_p).upper()
+        except Exception:
+            pass
+    elif "PELICULA" in e.split():                # (mejora 2001) la película: un VIDEO LARGO; con otro largo, «(PELICULA)»
+        minutos, vertical, sufijo = 20, e.startswith("VERTICAL"), "PELICULA"
     else:
         m = re.search(r"(\d+)\s*MIN", e)
         if not m:
@@ -468,6 +824,8 @@ def nombre_entrega(nombre_linea, minutos=None):
     nombre = "%s %s%s" % ("VIDEO LARGO" if largo else "TRAILER FINAL", titulo_videos(), " VERTICAL" if vertical else "")
 
     def mins(v):
+        if "pelicula" in str(v).lower():
+            return 20
         x = re.search(r"(\d+)", str(v))
         return int(x.group(1)) if x else 0
     iguales = len({v for v in ve.get("vertical" if vertical else "horizontal") or [] if (mins(v) >= LARGO_DESDE_MIN) == largo})
@@ -496,6 +854,8 @@ def nombre_video(nombre_linea):
         n = re.match(r"PLANTILLA\s*(\d+)", e)
         if n:                                        # (26-nov) «MI BODA 3», «ANA Y LUIS 3»: titulo_videos + su número
             return "%s %s" % (titulo_videos(), n.group(1))
+        if e.startswith("VIDEO DRON"):           # (mejora 2350) «VIDEO DRON - 2026-12-13»
+            return "VIDEO DRON - %s" % (f.group(0) if f else _t.strftime("%Y-%m-%d"))
         base = limpiar_nombre(e.replace(" HORIZONTAL", ""), "PLANTILLA")
         return "%s %s - %s" % (base, "HORIZONTAL" if "HORIZONTAL" in e else "VERTICAL",
                                f.group(0) if f else _t.strftime("%Y-%m-%d"))
@@ -527,7 +887,10 @@ else:
 # (26-nov, VISTO en un equipo recien instalado) el credito de la intro («UN FILM DE» / «CINEMA PRODUCTIONS», macro
 # MultiText de las plantillas) usa LEMON MILK Light y Bold; el programa no las traia y, sin ellas, Fusion no puede
 # procesar esa composicion: el render falla al 4 % en las dos lineas («No fue posible procesar la composición Fusion»).
-FUENTES_LICENCIA = ("FogtwoNo5.ttf", "LEMONMILK-Light.otf", "LEMONMILK-Bold.otf")
+# (25-dic) LEMON MILK no se puede repartir en un programa que se vende (© MARSNEV, «All rights reserved»): ya no va en él. Donde esté
+# instalada se sigue usando (esos videos no cambian) y en los demás equipos va su pareja, Outfit (OFL), la más parecida de 33 familias
+# medidas letra a letra. En DaVinci se cambia en la COPIA de cada evento (packs.parejas_de_letra), nunca en la plantilla
+EN_LUGAR_DE = {"LEMONMILK-Light.otf": "Outfit-Light.ttf", "LEMONMILK-Bold.otf": "Outfit-ExtraBold.ttf"}
 
 
 def _con_archivos(d):
@@ -542,26 +905,47 @@ AUDIO = os.path.join(PROTEGIDOS, "audio") if _con_archivos(os.path.join(PROTEGID
 
 
 def carpetas_fuentes():
-    """Donde buscar las fuentes de los titulos: las del programa y las con licencia guardadas aparte."""
+    """Donde buscar las fuentes de los titulos: las del programa y las que una version vieja guardo aparte."""
     return [d for d in (FUENTES, os.path.join(PROTEGIDOS, "fuentes")) if os.path.isdir(d)]
 
 
+def carpetas_fuentes_equipo():
+    """Las carpetas de las letras INSTALADAS en este equipo: las del sistema, las de la persona, las de Fusion y, con casa, la del programa."""
+    if ES_WIN:
+        ap, pd = os.environ.get("APPDATA", ""), os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        r = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
+             os.path.join(ap, "Blackmagic Design", "DaVinci Resolve", "Support", "Fusion", "Fonts"),
+             os.path.join(pd, "Blackmagic Design", "DaVinci Resolve", "Fusion", "Fonts")]
+        return r + ([os.path.join(DATOS, "fuentes_windows")] if CASA else [])       # ahí las pone motor.instalar_fuentes
+    return ["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", os.path.join(os.path.expanduser("~"), "Library", "Fonts")]
+
+
+def archivo_de_letra(nombre):
+    """(25-dic) La ruta de una letra por el nombre de su archivo: la del programa; si es de las que no se reparten, la instalada en el
+    equipo y, si no está, la de su pareja (EN_LUGAR_DE)."""
+    pareja = EN_LUGAR_DE.get(nombre)
+    for d in (carpetas_fuentes_equipo() if pareja else carpetas_fuentes()):
+        ruta = os.path.join(d, nombre)
+        if os.path.isfile(ruta):
+            return ruta
+    return archivo_de_letra(pareja) if pareja else os.path.join(FUENTES, nombre)
+
+
 def guardar_protegidos(log=print):
-    """Instalado: copia (Mac) o mueve (Windows) la musica y la fuente con licencia que trae el instalador completo a PROTEGIDOS.
+    """Instalado: copia (Mac) o mueve (Windows) la musica que trae el instalador completo a PROTEGIDOS.
     No pisa lo que ya hay. Devuelve cuantos archivos guardo."""
     if not CONGELADO:
         return 0
     import shutil
     n = 0
-    for sub, solo in (("audio", None), ("fuentes", FUENTES_LICENCIA)):
+    for sub in ("audio",):
         origen = os.path.join(RECURSOS, sub)
         if not os.path.isdir(origen):
             continue
         destino = os.path.join(PROTEGIDOS, sub)
         os.makedirs(destino, exist_ok=True)
         for f in os.listdir(origen):
-            if solo and f not in solo:
-                continue
             o, d = os.path.join(origen, f), os.path.join(destino, f)
             if os.path.isfile(o) and not (os.path.exists(d) and os.path.getsize(d) == os.path.getsize(o)):
                 try:
@@ -590,7 +974,7 @@ def guardar_protegidos(log=print):
                 except OSError as ex:
                     log("No pude guardar la plantilla %s: %s" % (f, ex))
     if n:
-        log("Música, SFX, fuente y plantillas guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
+        log("Música, SFX y plantillas guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
     return n
 DCTL = os.path.join(PROGRAMA, "dctl")
 
@@ -811,6 +1195,20 @@ def buscar_davinci():
     return lib
 
 
+if os.environ.get("TRAILER_SIN_DAVINCI") == "1":
+    # (21-dic, VISTO probando: probar_arrastre «sin DaVinci» le daba una RESOLVE_SCRIPT_LIB que no existe, pero desde la
+    # 1.9.27 buscar_davinci encontraba el de siempre y el evento de mentira se armaba Y renderizaba en el DaVinci de la
+    # persona —un proyecto «XV 2026-10-17» de más—) las pruebas lo piden así: como si DaVinci no estuviera instalado
+    # (ni se conecta ni se abre)
+    SCRIPT_LIB = os.path.join(DATOS, "sin_davinci", "fusionscript.dll")
+    RESOLVE_APP = os.path.join(DATOS, "sin_davinci", "Resolve.exe")
+
+    def carpetas_davinci():
+        return []
+
+    def buscar_davinci():
+        return ""
+
 if ES_WIN and os.environ.get("TRAILER_PROBAR_DAVINCI_EN"):
     # prueba: DaVinci instalado SOLO en esa carpeta (p. ej. un enlace a la de verdad), como el cliente de Z:
     _PRUEBA_DV = os.environ["TRAILER_PROBAR_DAVINCI_EN"]
@@ -832,6 +1230,28 @@ DIR_LUT_MCP = os.path.join(DIR_LUT, "MCP")
 _ff = os.path.join(PROGRAMA, "ffmpeg")
 if os.path.isfile(os.path.join(_ff, "ffmpeg.exe" if ES_WIN else "ffmpeg")):
     os.environ["PATH"] = _ff + os.pathsep + os.environ.get("PATH", "")
+
+def contexto_ssl():
+    """(4-dic) El contexto HTTPS de las descargas (actualizaciones, IA): con certifi si viene en el programa; si no, el del
+    sistema y, en Mac, /etc/ssl/cert.pem (el Python de python.org compilado no trae certificados: sin esto las
+    actualizaciones y las IA salian con CERTIFICATE_VERIFY_FAILED; la licencia ya lo hacia, licencia._ssl)."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    ctx = ssl.create_default_context()
+    if ES_MAC:
+        for ca in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
+            if os.path.isfile(ca):
+                try:
+                    ctx.load_verify_locations(ca)
+                    break
+                except Exception:
+                    pass
+    return ctx
+
 
 def a_json(o):
     """default= de json.dump: los numeros y arreglos de numpy (float32, int64, ndarray) como los de Python. (23-nov) un
@@ -863,7 +1283,7 @@ def fuentes():
 
 
 def crear_carpetas():
-    for d in list(CARPETAS.values()) + [ANALISIS, RESPALDOS]:
+    for d in list(CARPETAS.values()) + [ANALISIS, RESPALDOS] + ([SALIDA] if CASA else []):
         os.makedirs(d, exist_ok=True)
 
 
@@ -991,6 +1411,45 @@ def migrar_datos():
     return n
 
 
+def duracion(ruta, intentos=3):
+    """Segundos de un audio o un video (ffprobe); 0.0 si no se puede leer. (25-dic, armado real con el equipo ahogado: ffprobe no
+    contestó una vez, la canción «duraba 0 s» y esa plantilla se quedaba sin hacer) Si el fallo es de ffprobe, se vuelve a probar."""
+    import subprocess
+    import time
+    for k in range(max(1, intentos)):
+        try:
+            r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
+                               capture_output=True, text=True, timeout=60, creationflags=SIN_VENTANA)
+            if r.returncode == 0:
+                try:
+                    return max(0.0, float(r.stdout.strip() or 0))
+                except ValueError:
+                    return 0.0                                # «N/A»: una foto, por ejemplo
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if not os.path.isfile(ruta):
+            return 0.0
+        if k + 1 < intentos:
+            time.sleep(0.5 * (k + 1))
+    return 0.0
+
+
+def reemplazar(tmp, destino, hasta=12.0):
+    """os.replace que insiste: para lo que costó minutos hacer (una intro, una canción alargada, un máster, un proxy). (25-dic, VISTO en un
+    armado real: la intro «abanico», 4 min 36 s haciéndola, se tiró porque el antivirus tenía abierto el .mp4 recién escrito —WinError 32— y
+    salió la de zoom) En Windows, un archivo ocupado se reintenta hasta `hasta` segundos; cualquier otro fallo, o pasado ese tiempo, sale."""
+    import time
+    fin, espera = time.monotonic() + (hasta if ES_WIN else 0.0), 0.05
+    while True:
+        try:
+            return os.replace(tmp, destino)
+        except PermissionError:
+            if time.monotonic() >= fin or not os.path.exists(tmp):
+                raise
+            time.sleep(espera)
+            espera = min(1.0, espera * 1.6)
+
+
 def abrir(ruta):
     """Abre una carpeta o archivo con el programa del sistema (Explorador / Finder)."""
     if not os.path.splitext(ruta)[1]:
@@ -1011,6 +1470,15 @@ def entorno_limpio():
                    or k.upper() in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "TCL_LIBRARY", "TK_LIBRARY", "SSL_CERT_FILE",
                                     # (30-nov) el modo liviano limita los hilos de NUESTRA IA; DaVinci (MKL/OpenMP) no
                                     "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"))}
+    env.pop("TRAILER_ENTORNO_DE_ANTES", None)
+    for k, v in _DEL_EQUIPO.items():         # (24-dic) los temporales y cachés de la casa son del programa, no de DaVinci
+        env.pop(k, None)
+        if v is not None:
+            env[k] = v
+    # (22-dic, VISTO) un proceso nuestro que va sin tarjeta (CUDA_VISIBLE_DEVICES=-1) le pasaba eso a DaVinci: sin CUDA,
+    # se cerraba solo al abrir el primer proyecto
+    if env.get("CUDA_VISIBLE_DEVICES", "x").strip() in ("", "-1"):
+        env.pop("CUDA_VISIBLE_DEVICES")
     base = getattr(sys, "_MEIPASS", None)
     if base and "PATH" in env:
         env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
@@ -1018,12 +1486,130 @@ def entorno_limpio():
     return env
 
 
-def abrir_resolve():
+# (8-dic, mejora 1; la persona eligió «sí, siempre») DaVinci SIN VENTANA mientras arma: con la ventana a la vista el
+# media pool va hasta 6 veces más lento (MEDIDO 5-dic: redibuja cada clip y cada metadato). Solo cuando el programa
+# abre DaVinci para un armado (motor.armar_todo pone DAVINCI_SIN_VENTANA); si la persona ya lo tenía abierto, no se
+# toca. La API sigue igual con `-nogui` (README de Resolve 21). Al terminar, motor.davinci_con_ventana lo reabre con
+# ventana en la línea. La marca (archivo) dice que el DaVinci abierto es el sin ventana, para que «Editar en DaVinci»
+# y lo demás lo reabran con ventana. TRAILER_DAVINCI_SIN_VENTANA=0 lo apaga.
+DAVINCI_SIN_VENTANA = {"si": False}
+
+
+def _marca_sin_ventana():
+    return os.path.join(DATOS, "davinci_sin_ventana.json")
+
+
+def davinci_sin_ventana_marcado():
+    """¿El DaVinci que se abrió por última vez fue sin ventana? (hay que mirar además que siga abierto)."""
+    return os.path.isfile(_marca_sin_ventana())
+
+
+def davinci_sin_ventana_desde():
+    """(8-dic) Cuándo se abrió el DaVinci sin ventana (lo dice su marca), o 0: el armado sabe así desde cuándo carga
+    el que abrió la ventana escondido mientras se esperaba «Empezar» (motor.abrir_davinci_escondido)."""
+    try:
+        with open(_marca_sin_ventana(), encoding="utf-8") as f:
+            return float((json.load(f) or {}).get("desde") or 0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+
+
+def _marca_armando():
+    return os.path.join(DATOS, "davinci_armando.pid")
+
+
+def _pid_vivo(pid):
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if ES_WIN:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            codigo = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value == 259     # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def proceso_acabado(pid):
+    """(25-dic, VISTO: 60 procesos ya terminados que un controlador no soltaba seguían en la lista de Windows hasta reiniciar, y el
+    instalador decía «Hay un armado corriendo») True si ese proceso YA terminó aunque la lista lo siga nombrando. Con la duda, False."""
+    if not ES_WIN:
+        return False
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = ctypes.c_void_p
+        k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        h = k.OpenProcess(0x1000, False, int(pid))         # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 87           # 87: ya no hay tal proceso; 5: lo hay, y no deja mirarlo
+        try:
+            codigo = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value != 259     # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def marcar_armando(si):
+    """(8-dic, mejora 1) Mientras un armado usa DaVinci (sin ventana), ningún otro proceso del programa lo reabre."""
+    try:
+        if si:
+            os.makedirs(DATOS, exist_ok=True)
+            with open(_marca_armando(), "w", encoding="utf-8") as f:
+                f.write(str(os.getpid()))
+        elif os.path.isfile(_marca_armando()):
+            os.remove(_marca_armando())
+    except OSError:
+        pass
+
+
+def armando_en_otro_proceso():
+    try:
+        with open(_marca_armando(), encoding="utf-8") as f:
+            pid = f.read().strip()
+    except OSError:
+        return False
+    return str(os.getpid()) != pid and _pid_vivo(pid)
+
+
+def abrir_resolve(sin_ventana=None):
+    sv = DAVINCI_SIN_VENTANA["si"] if sin_ventana is None else bool(sin_ventana)
+    sv = sv and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0"
+    extra = ["-nogui"] if sv else []
     if ES_MAC:
-        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"],
-                         env=entorno_limpio())
+        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"] +
+                         (["--args"] + extra if extra else []), env=entorno_limpio())
     elif os.path.exists(RESOLVE_APP):
-        subprocess.Popen([RESOLVE_APP], cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio())
+        # (7-dic) fuera del tope de procesador del trabajo que lo abre (rendimiento.tope_cpu): DaVinci sigue abierto
+        # después y la persona trabaja en él; si Windows no lo deja salir (otro job sin permiso), se abre igual
+        try:
+            subprocess.Popen([RESOLVE_APP] + extra, cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio(),
+                             creationflags=0x01000000 if ES_WIN else 0)
+        except OSError:
+            subprocess.Popen([RESOLVE_APP] + extra, cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio())
     else:
         return False
+    try:
+        if sv:
+            os.makedirs(DATOS, exist_ok=True)
+            with open(_marca_sin_ventana(), "w", encoding="utf-8") as f:
+                f.write('{"desde": %.0f}' % time.time())
+        elif os.path.isfile(_marca_sin_ventana()):
+            os.remove(_marca_sin_ventana())
+    except OSError:
+        pass
     return True

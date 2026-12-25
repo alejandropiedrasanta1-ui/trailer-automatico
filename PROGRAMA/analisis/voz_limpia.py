@@ -1,0 +1,216 @@
+# -*- coding: utf-8 -*-
+"""
+voz_limpia.py - Las voces elegidas, sin la música ni el murmullo de alrededor, ANTES de ponerlas en la línea. El lugar no
+desaparece: queda por debajo (una voz sola, en un vacío, suena a estudio y no a fiesta).
+
+Dos IA, la que mejor limpia primero (25-dic, la persona: «agrega más IAs locales para obtener mejores resultados»):
+  - Voice Isolator 1.5 (motor_isolator.py, mejora 3051; Inworld AI, Apache-2.0, 0,5 GB). MEDIDO con 10 voces de texto sabido
+    puestas sobre el sonido REAL de la boda 62: con la música igual de fuerte la voz queda 12,9 dB por encima de lo demás
+    (RoFormer 10,1; sin limpiar, -2,1), con la música más fuerte que ella 10,0 (4,7; -7,1) y entre la gente 12,8 (7,0; -2,1).
+    Deja la voz en su lugar, con el eco del sitio. Unos 10 s por minuto de voz y 3,2 GB de tarjeta.
+  - Mel-Band RoFormer (motor_roformer.py, mejora 2575, 22-dic): la de antes, si falta la primera.
+Y RE-USE (motor_sineco.py, mejora 3057), detrás de la primera, solo para lo que se dijo en una nave que retumba: con menos eco.
+
+    limpiar([(ruta, ini, fin), ...], log, vivas) -> {(ruta, ini, fin): (wav, segundo del original donde empieza el wav)}
+vivas (mejora 3052): {(ruta, ini, fin): [[a, b], ...]} los discursos que van EN VIVO, con su propio sonido: el lugar se baja
+menos (RESTO_VIVO_DB) y en [a, b], donde la gente aplaude, grita o ríe (reacciones), casi nada: eso es parte del momento.
+Lo ya limpiado no se repite (DATOS/voz_limpia y voz_limpia_vivo), tampoco si se pide un trozo de algo ya hecho. Con DaVinci
+Studio y sin tarjeta NVIDIA, sin el modelo o sin sitio: {} y va la de DaVinci, como siempre (sin Studio, como se grabó).
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
+import rutas  # noqa: E402
+
+VERSION = 2                   # 2: también a su volumen (voz_archivo.limpio)
+RESTO_DB = -18.0              # el lugar, tanto por debajo de como sonaba (la voz que va sobre la canción del video)
+RESTO_VIVO_DB = -14.0         # y en un discurso en vivo, que no lleva otra música debajo
+REACCION_DB = -2.0            # donde aplauden, gritan o ríen
+AIRE_S = 2.0                  # de más a cada lado: los fundidos y el nivelador necesitan de dónde tomar
+ARRANQUE_S = 60.0             # cargar torch y el modelo: 9 s aquí; más de esto, algo va mal
+VECES, VECES_ECO = 1.5, 4.0   # y como mucho lo que dura la voz y la mitad (tarda la sexta parte); quitando el eco, más (0,8 veces)
+CARPETA = os.path.join(rutas.DATOS, "voz_limpia")
+CARPETA_VIVO = os.path.join(rutas.DATOS, "voz_limpia_vivo")    # aparte: mezcla.es_voz_limpia les pone otro volumen
+# (la mejora que la enciende, su motor, su modelo en DATOS/ia/modelos, GB de video libres que pide)
+MOTORES = (("isolator", 3051, "motor_isolator.py", ("voz_isolator_v15", "denoiser.safetensors"), 4.0),
+           ("roformer", 2575, "motor_roformer.py", ("melbandroformer", "MelBandRoformer.ckpt"), 3.5))
+ECO = ("voz_reuse", "model.safetensors")
+
+
+def modelo(partes=MOTORES[0][3]):
+    r = os.path.join(rutas.DATOS, "ia", "modelos", *partes)
+    return r if os.path.isfile(r) else None
+
+
+def motor():
+    """(nombre, script, modelo, GB libres) de la primera IA encendida y bajada, o None."""
+    try:
+        import ia_propia
+        import mejoras
+        if not ia_propia.python_torch() or ia_propia.variante() not in ("win-cuda", "mac-arm64"):
+            return None                          # en el procesador tardaría minutos por cada frase: la limpia DaVinci
+        return next(((n, s, modelo(m), gb) for n, mejora, s, m, gb in MOTORES if mejoras.activa(mejora) and modelo(m)), None)
+    except Exception:
+        return None
+
+
+def sin_davinci():
+    """¿Se arma sin DaVinci Studio? (editores.propio) Entonces nadie más limpia la voz."""
+    return os.environ.get("TRAILER_EDITOR", "").strip().lower() == "propio"
+
+
+def sin_eco(cual="isolator"):
+    """(mejora 3057) El modelo que quita el eco, si está encendida y bajado (va detrás de Voice Isolator), o None."""
+    try:
+        import mejoras
+        return modelo(ECO) if cual == "isolator" and mejoras.activa(3057) else None
+    except Exception:
+        return None
+
+
+def disponible():
+    """¿Está encendida, con el modelo bajado y un Python con torch?"""
+    return motor() is not None
+
+
+def _si_no():
+    """Qué pasa con la voz que no se pudo limpiar."""
+    return "suena como se grabó" if sin_davinci() else "la limpia DaVinci, como siempre"
+
+
+def reacciones(item, ini, fin):
+    """[[a, b]] del tramo donde la gente aplaude, grita o ríe de verdad (lo que el oído dio por seguro), con su aire."""
+    out = []
+    for que in ("aplausos", "vitores", "risas"):
+        for s in ((item.get("oido") or {}).get("clap") or {}).get(que) or []:
+            if len(s) > 3 and s[3] == "strong" and s[1] > ini and s[0] < fin:
+                out.append([max(ini, float(s[0]) - 0.3), min(fin, float(s[1]) + 0.3)])
+    juntas = []
+    for a, b in sorted(out):
+        if juntas and a <= juntas[-1][1] + 0.5:
+            juntas[-1][1] = max(juntas[-1][1], b)
+        else:
+            juntas.append([a, b])
+    return [[round(a, 2), round(b, 2)] for a, b in juntas]
+
+
+def hablado(item, ini, fin, parte=0.35):
+    """¿En ese tramo de la toma alguien habla de corrido? (un beso o una entrada también van en vivo: ésos, tal cual)"""
+    dicho = sorted((max(ini, float(p["ini"])), min(fin, float(p["fin"]))) for q in ("pasajes", "cortos")
+                   for p in item.get(q) or [] if float(p["ini"]) < fin and float(p["fin"]) > ini)
+    suma, hasta = 0.0, ini
+    for a, b in dicho:
+        suma += max(0.0, b - max(a, hasta))
+        hasta = max(hasta, b)
+    return suma >= parte * max(0.1, fin - ini)
+
+
+def _wav(cual, ruta, a, b, viva):
+    """Dónde queda el tramo limpio: por el archivo (nombre y tamaño, como el resto de lo analizado), la IA que lo limpia, lo
+    que se deja del lugar y sus segundos. Si ya hay uno que lo contiene (otro video del mismo evento), ese."""
+    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + ("+eco" if sin_eco(cual) else ""),
+                                     VERSION, RESTO_DB if viva is None else RESTO_VIVO_DB,
+                                     "" if viva is None else json.dumps([REACCION_DB, viva]))
+    donde, pie = CARPETA if viva is None else CARPETA_VIVO, hashlib.md5(clave.encode("utf-8")).hexdigest()
+    try:
+        for f in os.listdir(donde):
+            m = re.fullmatch(pie + r"_(\d+)_(\d+)\.wav", f)
+            if m and int(m[1]) <= round(a * 100) and int(m[2]) >= round(b * 100):
+                return os.path.join(donde, f), int(m[1]) / 100.0
+    except OSError:
+        pass
+    return os.path.join(donde, "%s_%d_%d.wav" % (pie, round(a * 100), round(b * 100))), a
+
+
+def limpiar(pedidos, log=print, vivas=None):
+    out, tramos, m = {}, [], motor() if pedidos else None
+    if not m:
+        return out
+    for p in dict.fromkeys(tuple(p) for p in pedidos):
+        ruta, ini, fin = p
+        viva = (vivas or {}).get(p)
+        try:
+            a, b = max(0.0, round(ini - AIRE_S, 2)), round(fin + AIRE_S, 2)
+            sale, desde = _wav(m[0], ruta, a, b, viva)
+        except OSError:
+            continue
+        out[p] = (sale, desde)
+        if not os.path.isfile(sale):
+            tramos.append({"ruta": ruta, "ini": a, "fin": b, "sale": sale,
+                           "resto_db": RESTO_DB if viva is None else RESTO_VIVO_DB, "deja": viva or [],
+                           "deja_db": REACCION_DB})
+    if tramos:
+        t0 = time.time()
+        for d in {os.path.dirname(t["sale"]) for t in tramos} | {CARPETA}:
+            os.makedirs(d, exist_ok=True)
+        hechos, secos = _correr(m, tramos, log)
+        if hechos:
+            log("Voz limpia: %d de %d tramos en %.0f s (sin la música ni el murmullo de alrededor%s)." % (
+                hechos, len(tramos), time.time() - t0, "; %d con menos eco" % secos if secos else ""))
+    return {k: v for k, v in out.items() if os.path.isfile(v[0])}
+
+
+def _correr(m, tramos, log):
+    """Arranca el motor con el Python de la IA y espera a que limpie los tramos. (cuántos salieron, a cuántos quitó el eco)"""
+    import ia_propia
+    nombre, script, pesos, libre = m
+    eco = sin_eco(nombre)
+    tarea = os.path.join(CARPETA, "tarea_%d.json" % os.getpid())
+    with open(tarea, "w", encoding="utf-8") as f:
+        json.dump({"modelo": pesos, "ffmpeg": shutil.which("ffmpeg") or "ffmpeg", "resto_db": RESTO_DB,
+                   "libre_gb": libre, "sin_eco": eco, "tramos": tramos}, f)
+    hechos, secos, dijo = 0, 0, False
+    tope = ARRANQUE_S + (VECES_ECO if eco else VECES) * sum(t["fin"] - t["ini"] for t in tramos)
+    try:
+        p = subprocess.Popen([ia_propia.python_torch(), "-I", rutas.codigo(script), tarea],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             encoding="utf-8", errors="replace", creationflags=rutas.SIN_VENTANA)
+        try:
+            __import__("apagar").anotar(p.pid, "voz limpia")
+        except Exception:
+            pass
+        acabo = threading.Event()
+
+        def vigia():
+            t0 = time.time()
+            while not acabo.wait(1.0):
+                if rutas.PARAR.is_set() or time.time() - t0 > tope:
+                    p.kill()
+                    return
+        threading.Thread(target=vigia, daemon=True).start()
+        for linea in p.stdout:
+            try:
+                j = json.loads(linea)
+            except ValueError:
+                continue
+            dijo = True
+            if j.get("error"):
+                log("  voz limpia: %s; %s." % (j["error"], _si_no()))
+            elif j.get("sale"):
+                hechos += 1
+                secos += bool(j.get("eco"))
+        p.wait(30)
+        acabo.set()
+        if not dijo and not rutas.PARAR.is_set():
+            log("  voz limpia: no arrancó; %s." % _si_no())
+    except Exception as ex:
+        log("Aviso: no se pudo limpiar la voz (%s): %s." % (str(ex)[:120], _si_no()))
+    finally:
+        try:
+            os.remove(tarea)
+        except OSError:
+            pass
+    return hechos, secos
+
+
+if __name__ == "__main__":            # python voz_limpia.py <video> <ini> <fin>: deja el wav y dice dónde
+    for (_r, _a, _b), (_w, _desde) in limpiar([(sys.argv[1], float(sys.argv[2]), float(sys.argv[3]))]).items():
+        print(_w, "desde el segundo", _desde)

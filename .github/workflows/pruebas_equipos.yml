@@ -1,19 +1,60 @@
 # Tráiler automático · CINEMA PRODUCTIONS
 # Prueba los instaladores PUBLICADOS (trailer-automatico-releases) en varios equipos de GitHub: Windows Server 2022 y 2025,
-# Windows 11 ARM (el programa x64 emulado), Mac Apple Silicon (macOS 15 y 26), Mac Intel y el de Intel en una Mac con chip
-# Apple (Rosetta). En cada uno: instalar, abrir, autoprueba, actualizaciones, instalador con ventana y desinstalar.
+# Windows 11 ARM (el programa x64 emulado) y Mac Apple Silicon (macOS 15 y 26; Intel ya no se compila, 7-dic). En cada
+# uno: instalar, abrir, autoprueba, actualizaciones, instalador con ventana y desinstalar.
+# (25-dic) Y en la Mac, los dos estilos de la ventana («Isla» y el de siempre): que se pinten, se muevan, se estiren, se
+# minimicen, se agranden y se cierren con el raton de verdad, tambien a escala Retina (compilar/mac/probar_estilos.py).
+#   solo = estilos: nada mas eso y con el codigo de la rama, sin compilar ni publicar (unos 8 min).
+# (25-dic) Y un cliente de ANTES: con una version publicada vieja (desde = 1.9.132) y sus cosas, se actualiza a la ultima, sola y con
+# el boton (compilar/windows/probar_actualizar.ps1; en la Mac, el paso 5 de probar_arrastrar.sh).
+#   solo = actualizar: nada mas eso.   solo = windows | mac: lo publicado, solo ahi (instalar, abrir, cerrar y desinstalar).
+#   solo = red: a donde se conecta el programa mientras analiza cientos de fotos y hace un video (herramientas/vigilar_red.py). Mira la version
+#   publicada que diga «desde» o, con «compilacion», ese .dmg sin publicar. Hasta la 1.9.147 se espera ROJO: su MediaPipe avisa a Google.
+#   solo = motor: (para la 1.9.149, con el codigo de la rama) hacer un video sin ningun editor (herramientas/probar_motor_propio.py) y poner un
+#   paquete de IA pequeno, con enlaces y permisos (compilar/ia/empaquetar.py mini + herramientas/probar_paquete_ia.py), en Mac y en Windows.
+#   macs = ["macos-26"]: en que Mac (de fabrica, 15 y 26); vale para mac, actualizar y estilos. macs = [] es ninguna: solo Windows.
+#   compilacion = <numero de una ejecucion de «Instaladores Mac»>: con solo = mac, prueba ESE .dmg, sin publicarlo.
+#   manifiesto = <version.json firmado, en base64>: con solo = actualizar y compilacion, un cliente de antes se actualiza a ESE .dmg, que
+#   se sirve desde el propio equipo (sus direcciones son http://127.0.0.1:8899/...): se prueba la actualizacion ANTES de publicarla. Solo Mac.
+#   manifiesto = esperar: pide turno ya y, dentro, espera a la compilacion y a que PROGRAMA/compilar/mac/manifiesto_prueba.json de esta rama sea
+#   el suyo (la misma huella). Lo firma quien publica: aqui nunca hay una clave privada.
 # Actions > "Pruebas en varios equipos" > Run workflow. Resultados, registros y capturas en "Artifacts".
 name: Pruebas en varios equipos
 on:
   workflow_dispatch:
+    inputs:
+      solo:
+        description: "Vacio = todo · estilos · actualizar · windows · mac · red · motor"
+        type: string
+        default: ""
+      desde:
+        description: "La version publicada que tiene el cliente de antes"
+        type: string
+        default: "1.9.132"
+      macs:
+        description: "En que Mac de GitHub"
+        type: string
+        default: '["macos-15", "macos-26"]'
+      compilacion:
+        description: "La ejecucion de «Instaladores Mac» que se prueba, sin publicar (vacio = lo publicado)"
+        type: string
+        default: ""
+      manifiesto:
+        description: "Con solo = actualizar y compilacion: el version.json firmado, en base64"
+        type: string
+        default: ""
+permissions:
+  contents: read
+  actions: read
 jobs:
   windows:
+    if: ${{ inputs.solo == '' || inputs.solo == 'windows' }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Instalar y probar
@@ -26,37 +67,38 @@ jobs:
           path: prueba/
           retention-days: 5
   mac:
+    if: ${{ (inputs.solo == '' || inputs.solo == 'mac') && inputs.macs != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - nombre: macos15-AppleSilicon
-            runner: macos-15
-            dmg: AppleSilicon
-          - nombre: macos26-AppleSilicon
-            runner: macos-26
-            dmg: AppleSilicon
-          - nombre: macos15-Intel
-            runner: macos-15-intel
-            dmg: Intel
-          - nombre: macos15-Intel-en-Rosetta
-            runner: macos-15
-            dmg: Intel
+        runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - name: Rosetta (el de Intel en una Mac con chip Apple)
-        if: ${{ matrix.dmg == 'Intel' && matrix.runner != 'macos-15-intel' }}
-        run: sudo softwareupdate --install-rosetta --agree-to-license || true
-      - name: Bajar el .dmg publicado
+      - name: Bajar el .dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPILACION: ${{ inputs.compilacion }}
         run: |
           echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
-          URL=$(curl -sL https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download/version.json \
-            | python3 -c 'import json,sys; a=json.load(sys.stdin)["estable"]["archivos"]; print(a["${{ matrix.dmg == 'Intel' && 'mac_x86_64' || 'mac_arm64' }}"]["url"])')
-          mkdir -p "3 INSTALADORES/Mac"
-          curl -sL "$URL" -o "3 INSTALADORES/Mac/$(basename "$URL")"
-          ls -la "3 INSTALADORES/Mac"
+          if [ -n "$COMPILACION" ]; then
+            # (25-dic) se puede pedir turno antes de que acabe de compilar: aqui se la espera (la cola de Mac de GitHub llego a tardar 2 h)
+            for i in $(seq 1 90); do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$COMPILACION/artifacts" --jq '.artifacts[].name' | grep -q '^Trailer-automatico-Mac-' && break
+              echo "todavia no ha salido la compilacion $COMPILACION"; sleep 30
+            done
+            gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*' --dir "$RUNNER_TEMP/bajado"
+            mkdir -p "INSTALADORES/Mac"
+            find "$RUNNER_TEMP/bajado" -type f -exec mv {} "INSTALADORES/Mac/" \;
+            cd "INSTALADORES/Mac"; ls -la; shasum -a 256 -c *.sha256
+            exit 0
+          fi
+          URL=$(curl -sL https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json \
+            | python3 -c 'import json,sys; a=json.load(sys.stdin)["estable"]["archivos"]; print(a["mac_arm64"]["url"])')
+          mkdir -p "INSTALADORES/Mac"
+          curl -sL "$URL" -o "INSTALADORES/Mac/$(basename "$URL")"
+          ls -la "INSTALADORES/Mac"
       - name: Instalar y probar
         env:
           PROBAR_EXTRA: '1'
@@ -64,6 +106,293 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: prueba-${{ matrix.nombre }}
+          name: prueba-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
+  actualizar-windows:
+    if: ${{ (inputs.solo == '' || inputs.solo == 'actualizar') && inputs.manifiesto == '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+      - name: Actualizar desde la version vieja
+        shell: pwsh
+        env:
+          DESDE: ${{ inputs.desde }}
+        run: pwsh -NoProfile -File PROGRAMA/compilar/windows/probar_actualizar.ps1 -Desde $env:DESDE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: actualizar-${{ matrix.os }}
+          path: prueba/
+          retention-days: 5
+  actualizar-mac:
+    if: ${{ (inputs.solo == '' || inputs.solo == 'actualizar') && inputs.macs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.macs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bajar la version vieja
+        env:
+          DESDE: ${{ inputs.desde }}
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · desde la $DESDE"
+          mkdir -p "INSTALADORES/Mac"
+          N="Actualizar_Trailer_automatico_Mac_AppleSilicon_$DESDE.dmg"
+          curl -fsSL "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$DESDE/$N" -o "INSTALADORES/Mac/$N"
+          ls -la "INSTALADORES/Mac"
+      - name: Servir la nueva desde aqui, sin publicarla
+        if: ${{ inputs.manifiesto != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPILACION: ${{ inputs.compilacion }}
+          MANIFIESTO: ${{ inputs.manifiesto }}
+        run: |
+          S="$RUNNER_TEMP/servidor"; mkdir -p "$S"
+          for i in $(seq 1 90); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$COMPILACION/artifacts" --jq '.artifacts[].name' | grep -q 'Trailer-automatico-Mac-.*-publico' && break
+            echo "todavia no ha salido la compilacion $COMPILACION"; sleep 30
+          done
+          gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*-publico' --dir "$RUNNER_TEMP/bajado"
+          find "$RUNNER_TEMP/bajado" -type f -exec mv {} "$S/" \;
+          (cd "$S" && ls -la && shasum -a 256 -c *.sha256)
+          HUELLA="$(cut -c1-64 "$S"/*.sha256)"
+          if [ "$MANIFIESTO" = esperar ]; then
+            for i in $(seq 1 90); do
+              gh api "repos/$GITHUB_REPOSITORY/contents/PROGRAMA/compilar/mac/manifiesto_prueba.json?ref=$GITHUB_REF_NAME" --jq .content 2>/dev/null | base64 --decode > "$S/version.json" || true
+              grep -q "$HUELLA" "$S/version.json" && break
+              echo "todavia no esta firmado el manifiesto de $HUELLA"; sleep 30
+            done
+          else
+            printf '%s' "$MANIFIESTO" | base64 --decode > "$S/version.json"
+          fi
+          grep -q "$HUELLA" "$S/version.json" || { echo "el manifiesto no es el de esta compilacion"; exit 1; }
+          nohup python3 -m http.server 8899 --bind 127.0.0.1 --directory "$S" > "$RUNNER_TEMP/servidor.log" 2>&1 &
+          sleep 2
+          curl -fsS http://127.0.0.1:8899/version.json | python3 -c 'import json, sys; e = json.load(sys.stdin)["estable"]; print("se sirve la", e["version"], e["archivos"]["mac_arm64"])'
+          echo "PUBLICADA_JSON=http://127.0.0.1:8899/version.json" >> "$GITHUB_ENV"
+      - name: Instalarla y actualizar a la ultima
+        env:
+          PROBAR_ACTUALIZACION: '1'
+          PROBAR_EXTRA: '1'
+        run: bash PROGRAMA/compilar/mac/probar_instalacion.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: actualizar-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
+  red-mac:
+    if: ${{ inputs.solo == 'red' && inputs.macs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.macs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    env:
+      PYTHONIOENCODING: utf-8
+      DESDE: ${{ inputs.desde }}
+      COMPILACION: ${{ inputs.compilacion }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Bajar el .dmg y poner la app en Aplicaciones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
+          D="$RUNNER_TEMP/bajado"; mkdir -p "$D"
+          if [ -n "$COMPILACION" ]; then
+            for i in $(seq 1 90); do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$COMPILACION/artifacts" --jq '.artifacts[].name' | grep -q '^Trailer-automatico-Mac-' && break
+              echo "todavia no ha salido la compilacion $COMPILACION"; sleep 30
+            done
+            gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*' --dir "$D"
+          else
+            N="Actualizar_Trailer_automatico_Mac_AppleSilicon_$DESDE.dmg"
+            curl -fsSL "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$DESDE/$N" -o "$D/$N"
+          fi
+          DMG="$(find "$D" -name '*.dmg' | head -1)"; ls -la "$DMG"
+          mkdir -p "$RUNNER_TEMP/disco" && hdiutil attach "$DMG" -nobrowse -noverify -noautoopen -mountpoint "$RUNNER_TEMP/disco" >/dev/null
+          APP="$(find "$RUNNER_TEMP/disco" -maxdepth 2 -name TrailerAutomatico.app | head -1)"
+          ZIP="$(find "$RUNNER_TEMP/disco" -maxdepth 5 -name TrailerAutomatico.zip | head -1)"
+          if [ -n "$APP" ]; then ditto "$APP" /Applications/TrailerAutomatico.app; else ditto -x -k "$ZIP" /Applications/TrailerAutomatico.app; fi       # (el .zip va sin la carpeta)
+          hdiutil detach "$RUNNER_TEMP/disco" -force >/dev/null || true
+          codesign --verify --deep /Applications/TrailerAutomatico.app && echo "firma bien"
+          find /Applications/TrailerAutomatico.app -name version.txt | head -1 | xargs cat
+      # (25-dic, VISTO con la 1.9.148: parada al abrir) con la prueba gratis ya empezada y sin ningun editor, que es como lo tiene un cliente nuevo
+      - name: Que abra y conteste
+        run: python3 PROGRAMA/herramientas/vigilar_red.py --abre --programa /Applications/TrailerAutomatico.app --salida prueba/abre
+      - name: A donde se conecta mientras analiza
+        run: |
+          EXTRA=""
+          [ -z "$COMPILACION" ] && case "$DESDE" in 1.9.14[0-7]|1.9.1[0-3][0-9]) EXTRA="--rojo";; esac
+          python3 PROGRAMA/herramientas/vigilar_red.py --programa /Applications/TrailerAutomatico.app --salida prueba/analiza $EXTRA
+      - name: A donde se conecta mientras hace un video
+        if: ${{ !cancelled() && inputs.compilacion != '' }}
+        run: python3 PROGRAMA/herramientas/vigilar_red.py --programa /Applications/TrailerAutomatico.app --salida prueba/arma --armar --fotos 60 --minutos 2
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: red-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
+  red-windows:
+    if: ${{ inputs.solo == 'red' && inputs.compilacion == '' }}
+    runs-on: windows-2025
+    timeout-minutes: 100
+    env:
+      PYTHONIOENCODING: utf-8
+      DESDE: ${{ inputs.desde }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Instalar la version publicada
+        shell: pwsh
+        run: |
+          $n = "Actualizar_Trailer_automatico_$env:DESDE.exe"
+          Invoke-WebRequest "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$env:DESDE/$n" -OutFile "$env:RUNNER_TEMP\$n"
+          $p = Start-Process "$env:RUNNER_TEMP\$n" -ArgumentList "/silencioso" -PassThru -Wait
+          "instalador: codigo $($p.ExitCode)"
+          $exe = Get-ChildItem $env:LOCALAPPDATA, $env:USERPROFILE\Documents, $env:USERPROFILE\Videos -Recurse -Depth 6 -Filter TrailerAutomatico.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          "programa: $($exe.FullName)"
+          "PROGRAMA_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: A donde se conecta
+        shell: pwsh
+        run: |
+          $extra = $env:DESDE -match '^1\.9\.(14[0-7]|1[0-3]\d)$' ? "--rojo" : "--armar"
+          python PROGRAMA/herramientas/vigilar_red.py --programa $env:PROGRAMA_EXE --salida prueba --administrador $extra
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: red-windows-2025
+          path: prueba/
+          retention-days: 5
+  motor-mac:
+    if: ${{ inputs.solo == 'motor' && inputs.macs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.macs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Preparar (las librerias del programa y su ffmpeg)
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(sysctl -n machdep.cpu.brand_string) · $(($(sysctl -n hw.memsize) / 1073741824)) GB"
+          grep -vE '^(pyinstaller|dmgbuild)' PROGRAMA/compilar/mac/requisitos_mac.txt > "$RUNNER_TEMP/librerias.txt"
+          python3 -m pip install -q --disable-pip-version-check -r "$RUNNER_TEMP/librerias.txt"
+          mkdir -p "$RUNNER_TEMP/ff" prueba
+          for B in ffmpeg ffprobe; do
+            curl -fsSL --retry 4 --retry-delay 10 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$B.zip" -o "$RUNNER_TEMP/$B.zip"
+            unzip -o -q "$RUNNER_TEMP/$B.zip" -d "$RUNNER_TEMP/ff"; chmod +x "$RUNNER_TEMP/ff/$B"
+          done
+          echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
+      - name: Un video sin ningun editor
+        run: python3 PROGRAMA/herramientas/probar_motor_propio.py --mini --salida prueba/motor --ffmpeg "$RUNNER_TEMP/ff" 2>&1 | tee prueba/motor.txt; exit "${PIPESTATUS[0]}"
+      - name: Un paquete de IA pequeno, puesto por el programa
+        if: ${{ !cancelled() }}
+        run: |
+          python3 PROGRAMA/compilar/ia/empaquetar.py mini "$RUNNER_TEMP/paquete"
+          export TRAILER_IA_PAQUETE="$RUNNER_TEMP/paquete/IA/indice.json" TRAILER_IA_SOLO_AQUI=1
+          python3 PROGRAMA/herramientas/probar_paquete_ia.py --piezas "$RUNNER_TEMP/paquete/IA" --en "$RUNNER_TEMP/puesto" 2>&1 | tee prueba/paquete.txt; exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: motor-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
+  motor-windows:
+    if: ${{ inputs.solo == 'motor' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Preparar (las librerias del programa y un ffmpeg)
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_VideoController | ForEach-Object { "tarjeta: $($_.Name)" }
+          Get-Content PROGRAMA/compilar/requisitos.txt | Where-Object { $_ -match '^(PySide6|QtAwesome|numpy|pillow|opencv-python-headless|onnxruntime|certifi|pywin32)' } | Set-Content "$env:RUNNER_TEMP\librerias.txt"
+          python -m pip install -q --disable-pip-version-check -r "$env:RUNNER_TEMP\librerias.txt"
+          choco install ffmpeg -y --no-progress | Select-Object -Last 2
+      - name: Un video sin ningun editor, sin tarjeta NVIDIA
+        shell: pwsh
+        run: python PROGRAMA/herramientas/probar_motor_propio.py --mini --salida prueba/motor; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: motor-windows-2025
+          path: prueba/
+          retention-days: 5
+  estilos-mac:
+    if: ${{ (inputs.solo == '' || inputs.solo == 'estilos') && inputs.macs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.macs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Preparar (librerias y ffmpeg)
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
+          python3 -m pip install -q --disable-pip-version-check PySide6 numpy Pillow
+          python3 -c 'import PySide6; print("PySide6", PySide6.__version__)'
+          mkdir -p "$RUNNER_TEMP/ff"
+          for B in ffmpeg ffprobe; do
+            curl -fsSL --retry 4 --retry-delay 10 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$B.zip" -o "$RUNNER_TEMP/$B.zip" \
+              && unzip -o -q "$RUNNER_TEMP/$B.zip" -d "$RUNNER_TEMP/ff" && chmod +x "$RUNNER_TEMP/ff/$B" || echo "AVISO: no pude bajar $B"
+          done
+          echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
+      - name: En ingles no se queda parado al abrir, con el codigo
+        run: python3 PROGRAMA/herramientas/probar_traductor.py --antes
+      - name: Los dos estilos, con el codigo
+        if: ${{ !cancelled() }}
+        run: python3 PROGRAMA/compilar/mac/probar_estilos.py --salida prueba/codigo
+      - name: Los 3 dias de prueba gratis, con el codigo
+        if: ${{ !cancelled() }}
+        run: python3 PROGRAMA/compilar/mac/probar_dias_gratis.py
+      - name: Los dos estilos, con el programa publicado
+        if: ${{ !cancelled() && inputs.solo == '' }}
+        run: |
+          URL=$(curl -sL https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["estable"]["archivos"]["mac_arm64"]["url"])')
+          curl -sL "$URL" -o "$RUNNER_TEMP/publicado.dmg"
+          python3 PROGRAMA/compilar/mac/probar_estilos.py --programa "$RUNNER_TEMP/publicado.dmg" --salida prueba/publicado
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: estilos-${{ matrix.runner }}
           path: prueba/
           retention-days: 5

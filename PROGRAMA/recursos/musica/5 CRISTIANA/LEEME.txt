@@ -1,0 +1,13 @@
+﻿Estilo CRISTIANA: la música que suena con «Música cristiana» encendida (página Horizontal).
+
+Aquí van canciones cristianas que tengas derecho a usar en los videos de tus clientes.
+Lo más fácil: Ajustes > Música > Cristiana > agregar canción (se copian a tus datos y no se pierden
+al actualizar). El nombre de cada archivo dice para qué sirve:
+
+  01 INTRO - ...       los primeros segundos, con las fotos
+  02 ROMANTICA - ...   preparativos y ceremonia (alabanza suave, piano, himnos)
+  04 EPICA - ...       la parte que sube (adoración con fuerza)
+  03 FIESTA - ...      la fiesta (alabanza alegre)
+
+Mientras no haya ninguna, con «Música cristiana» encendida suena el estilo Clásico (instrumental) y
+nunca el mix de fiesta.

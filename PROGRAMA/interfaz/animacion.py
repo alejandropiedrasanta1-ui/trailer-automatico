@@ -23,8 +23,8 @@ import threading
 import time
 import weakref
 
-from PySide6.QtCore import QObject, Qt, Signal, Slot, QVariantAnimation, QEasingCurve, QPointF, QRectF, QEvent, QTimer
-from PySide6.QtGui import QImage, QPainter, QColor, QPen, QLinearGradient
+from PySide6.QtCore import QObject, Qt, Signal, Slot, QVariantAnimation, QEasingCurve, QPoint, QPointF, QRectF, QEvent, QTimer
+from PySide6.QtGui import QImage, QPainter, QColor, QPen, QLinearGradient, QRegion
 from PySide6.QtWidgets import QWidget
 
 import rutas
@@ -411,28 +411,240 @@ def contar(etiqueta, hasta, formato="{}", ms=700):
     anim.start()
 
 
-class Fundido(QWidget):
-    """Encima de las paginas: la de antes (una foto) se desvanece y se aleja un poco mientras la nueva ya esta."""
+def _tramo(t, a, b):
+    return max(0.0, min(1.0, (t - a) / float(b - a)))
 
-    def __init__(self, sobre):
-        super().__init__(sobre)
+
+class Llegada(QObject):
+    """(24-dic, mejora 2930) Las piezas de una página de widgets entran una tras otra: cada una aparece y sube a su sitio en su
+    tramo (desde, dura), con UN solo reloj. Las que se pintan solas (piezas.Titulo, Adorno, Sala, Astrolabio) llevan `_llega`
+    y se aclaran ellas mismas (piezas.llegando); las de Qt (una etiqueta, un botón) usan un efecto, que en una pieza chica no
+    cuesta. preparar() las esconde ya; empezar() las hace entrar. Nunca se queda una a medias (`_seguro`)."""
+
+    def __init__(self, padre):
+        super().__init__(padre)
+        self._piezas, self._total = [], 1.0
+        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0)
+        self._anim.valueChanged.connect(self._paso)
+        self._anim.finished.connect(self.fin)
+        self._seguro = QTimer(self, singleShot=True, interval=1200)
+        self._seguro.timeout.connect(self.fin)
+
+    def preparar(self, piezas):
+        """piezas = [(widget, desde ms, dura ms)]"""
+        self.fin()
+        self._piezas = [(w, float(d), float(m)) for w, d, m in piezas if w is not None and not w.isHidden()]
+        for w, _, _ in self._piezas:
+            if hasattr(w, "ya"):                     # un título a medio cambiar de texto: ya con el suyo
+                w.ya()
+        self._total = max([d + m for _, d, m in self._piezas] or [1.0])
+        for w, _, _ in self._piezas:
+            self._poner(w, 0.0)
+        if self._piezas:
+            self._seguro.start()
+
+    def empezar(self):
+        if self._piezas and self._anim.state() != QVariantAnimation.State.Running:
+            self._anim.setDuration(int(self._total))
+            self._anim.start()
+
+    def _paso(self, v):
+        t = float(v) * self._total
+        for w, d, m in self._piezas:
+            self._poner(w, _tramo(t, d, d + m))
+
+    def _poner(self, w, k):
+        try:
+            # lo que aún no se ve no recibe clics (24-dic, VISTO por un revisor: el segundo clic de un doble clic en «Volver al
+            # inicio» caía en «Abrir videos terminados», todavía invisible, y abría la carpeta)
+            w.setAttribute(Qt.WA_TransparentForMouseEvents, k < 0.5)
+            if hasattr(w, "_llega"):
+                if w._llega != k:
+                    w._llega = k
+                    w.update()
+                return
+            ef = w.graphicsEffect()
+            if ef is None and k < 1.0:
+                from PySide6.QtWidgets import QGraphicsOpacityEffect
+                ef = QGraphicsOpacityEffect(w)
+                ef._llegada = True
+                w.setGraphicsEffect(ef)
+            if ef is None or not getattr(ef, "_llegada", False):     # (ya tenía el suyo: no se le quita)
+                return
+            if k >= 1.0:
+                w.setGraphicsEffect(None)
+            else:
+                ef.setOpacity(1.0 - (1.0 - k) ** 3)
+        except RuntimeError:                         # la pieza ya no existe
+            pass
+
+    def fin(self):
+        """Todas en su sitio, ya."""
+        self._seguro.stop()
+        piezas, self._piezas = self._piezas, []
+        self._anim.stop()
+        for w, _, _ in piezas:
+            self._poner(w, 1.0)
+
+
+class Fundido(QWidget):
+    """Encima de las paginas: la de antes (una foto) se desvanece y se aleja un poco mientras la nueva ya esta.
+    (24-dic, mejoras 2930 y 2933) irse(): la de antes se va hacia un lado en 0,1 s, ANTES de que se vea la nueva (nunca las dos
+    encimadas); y si una pieza cambia de sitio y de tamaño (el astrolabio al pasar a la sala), viaja de uno a otro."""
+
+    def __init__(self, sobre, ventana=None, encima=()):
+        """sobre: las páginas (ahí caen la foto y el viaje). ventana (24-dic): donde se pinta de verdad, para que nada se corte en
+        el borde de la página (al crecer, el menú le cortaba la punta al astrolabio; la barra se iba sin su curva de abajo).
+        encima: lo que sigue por delante (el menú)."""
+        super().__init__(ventana or sobre)
+        self._sobre, self._encima = sobre, tuple(x for x in encima if x is not None)
+        for x in self._encima:                       # (una vez, al armar la ventana: lo que salga después va por delante)
+            x.raise_()
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.hide()
-        self._pm, self._v = None, 0.0
+        self._pm, self._v, self._espera = None, 0.0, False
         self._anim = QVariantAnimation(self, startValue=1.0, endValue=0.0, duration=280)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._paso)
         self._anim.finished.connect(self._listo)
+        self._ida = None                             # (2930) lo de irse(): None = el fundido de siempre
+        self._reloj_ida = QVariantAnimation(self, startValue=0.0, endValue=1.0)
+        self._reloj_ida.valueChanged.connect(self._paso_ida)
+        self._reloj_ida.finished.connect(self._listo)
 
-    def empezar(self, pm):
+    def _o(self):
+        """Dónde empiezan las páginas dentro de esta pieza."""
+        p = self.parentWidget()
+        return QPoint(0, 0) if self._sobre is p else self._sobre.mapTo(p, QPoint(0, 0))
+
+    def _ponerse(self):
+        self.setGeometry(self.parentWidget().rect())
+        if self._encima:
+            self.stackUnder(self._encima[0])
+        else:
+            self.raise_()
+        self.show()
+
+    def irse(self, pm, ms=100, dx=0, dy=0, viaje=None, al_empezar=None, zona=None, corre=None):
+        """(24-dic) La foto `pm` se va hacia (dx, dy) en `ms`. viaje = (pieza, QRectF de antes, QRectF de ahora, ms): la pieza
+        (con `pintar(p)` y `_viaja`) va de un rectángulo a otro; con un quinto dato (desde, hasta) además se deshace entre esos
+        ms (mejora 2935: se atraviesa, y arranca sin espera). al_empezar: se llama con el primer cuadro ya pintado (ahí
+        entra lo nuevo: animacion.Llegada). zona = QRegion donde hay algo en la foto (sin ella, toda): solo eso, y por donde
+        pasa al irse, se repinta (MEDIDO: repintar la ventana entera en cada cuadro del viaje lo dejaba en 30 por segundo).
+        corre = QPoint que las páginas se movieron desde la foto (se fue un aviso fijo de arriba): se pinta donde estaba."""
+        self._cortar()
+        if (pm is None or pm.isNull()) and viaje is None:
+            self._pm, self._v = None, 0.0             # (lo que aún se iba se apaga: si no, reaparecía 0,25 s después)
+            self.hide()
+            if al_empezar is not None:
+                al_empezar()
+            return
+        self._pm = pm if pm is not None and not pm.isNull() else None
+        pasa, corre = QRegion(), corre or QPoint(0, 0)
+        for r in (zona if zona is not None else QRegion(self._sobre.rect())):
+            pasa |= QRegion(r.united(r.translated(int(dx), int(dy))).adjusted(-4, -4, 4, 4))
+        self._ida = {"ms": float(ms), "dx": dx, "dy": dy, "viaje": viaje, "t": 0.0, "ya": al_empezar, "r": None, "corre": corre,
+                     "zona": pasa.translated(self._o() + corre), "total": float(max(ms, viaje[3] if viaje else 0))}
+        if viaje is not None:
+            viaje[0]._viaja = True
+        self._ponerse()
+        self._espera = True
+        self.update()
+        QTimer.singleShot(250, self._ya)              # si nadie la pinta (tapada, minimizada), sigue igual
+
+    def _cortar(self):
+        """Lo que estaba a medias termina ya (la pieza que viajaba, en su sitio)."""
+        self._anim.stop()
+        self._reloj_ida.stop()
+        ida, self._ida = self._ida, None
+        if ida is not None:
+            if ida["viaje"] is not None:
+                ida["viaje"][0]._viaja = False
+                ida["viaje"][0].update()
+            if ida["ya"] is not None:
+                ida["ya"]()
+
+    def _paso_ida(self, v):
+        ida = self._ida
+        if ida is None:
+            return
+        ida["t"] = float(v) * ida["total"]
+        if self._pm is not None:
+            self.update(ida["zona"])
+            if ida["t"] > ida["ms"]:                 # (la foto ya no se ve: esta fue su última pintada)
+                self._pm = None
+        if ida["viaje"] is None:
+            return
+        r = self._sitio(ida).adjusted(-3, -3, 3, 3).toAlignedRect().translated(self._o())    # donde estaba y donde está
+        self.update(r if ida["r"] is None else r.united(ida["r"]))
+        ida["r"] = r
+
+    @staticmethod
+    def _sitio(ida):
+        """Dónde va la pieza que viaja (algo que se mueve en su sitio: InOutCubic; si se va, OutQuad: responde ya)."""
+        _, a, b, ms = ida["viaje"][:4]
+        u = _tramo(ida["t"], 0.0, ms)
+        k = 4 * u ** 3 if u < 0.5 else 1 - (-2 * u + 2) ** 3 / 2.0
+        if len(ida["viaje"]) > 4:
+            k = 1 - (1 - u) ** 2
+        return QRectF(a.left() + (b.left() - a.left()) * k, a.top() + (b.top() - a.top()) * k,
+                      a.width() + (b.width() - a.width()) * k, a.height() + (b.height() - a.height()) * k)
+
+    def _pintar_ida(self, p):
+        ida = self._ida
+        t = ida["t"]
+        p.translate(QPointF(self._o()))
+        if self._pm is not None:
+            u = _tramo(t, 0.0, ida["ms"])
+            if u < 1.0:
+                s = 1.0 - (1.0 - u) ** 3
+                p.setOpacity((1.0 - u) ** 2)
+                p.drawPixmap(QPointF(round(ida["dx"] * s) + ida["corre"].x(), round(ida["dy"] * s) + ida["corre"].y()), self._pm)
+        if ida["viaje"] is not None:
+            pieza, r = ida["viaje"][0], self._sitio(ida)
+            claro = 1.0 - _tramo(t, *ida["viaje"][4]) if len(ida["viaje"]) > 4 else 1.0
+            if claro <= 0.0:
+                return
+            p.setOpacity(claro)
+            p.save()
+            p.translate(r.topLeft())
+            p.scale(r.width() / max(1.0, float(pieza.width())), r.height() / max(1.0, float(pieza.height())))
+            pieza._claro = claro
+            pieza.pintar(p)
+            pieza._claro = 1.0
+            p.restore()
+
+    def empezar(self, pm, ms=0):
+        """ms (23-dic, mejora 2830): lo que dura; y así el fundido espera al primer cuadro pintado: la página QML que entra
+        tarda hasta 130 ms en pintar la primera vez y se comía el fundido entero."""
         if pm is None or pm.isNull():
             return
+        self._cortar()
         self._pm = pm
-        self.setGeometry(self.parentWidget().rect())
-        self.raise_()
-        self.show()
+        self._espera = bool(ms)
+        self._ponerse()
         self._anim.stop()
-        self._anim.start()
+        if not self._espera:
+            self._anim.start()
+            return
+        # (VISTO cuadro a cuadro: al volver al Inicio la foto entraba con la opacidad con que acabó la vez anterior, 0, y se
+        # encendía dos cuadros después: página nueva, página vieja, página nueva) entera desde el primer cuadro
+        self._anim.setDuration(int(ms))
+        self._v = 1.0
+        QTimer.singleShot(250, self._ya)              # si nadie la pinta (tapada, minimizada), se va igual
+
+    def _ya(self):
+        self._espera = False
+        if self._ida is not None:                     # (24-dic, mejora 2930)
+            if self._reloj_ida.state() != QVariantAnimation.State.Running:
+                ya, self._ida["ya"] = self._ida["ya"], None
+                self._reloj_ida.setDuration(int(self._ida["total"]))
+                self._reloj_ida.start()
+                if ya is not None:
+                    ya()
+            return
+        if self._pm is not None and self._anim.state() != QVariantAnimation.State.Running:
+            self._anim.start()
 
     def _paso(self, v):
         self._v = float(v)
@@ -441,15 +653,26 @@ class Fundido(QWidget):
     def _listo(self):
         self.hide()
         self._pm = None
+        ida, self._ida = self._ida, None
+        if ida is not None and ida["viaje"] is not None:      # llegó: desde aquí se pinta ella (en este mismo cuadro)
+            ida["viaje"][0]._viaja = False
+            ida["viaje"][0].update()
 
     def paintEvent(self, _):
-        if self._pm is None:
+        if self._pm is None and self._ida is None:
             return
+        if self._espera:                              # (mejora 2830) ya se pintó: desde aquí corre el tiempo
+            self._espera = False
+            QTimer.singleShot(0, self._ya)
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
+        if self._ida is not None:
+            self._pintar_ida(p)
+            return
+        p.translate(QPointF(self._o()))
         p.setOpacity(max(0.0, self._v))
         k = 0.97 + 0.03 * self._v                     # se aleja: de 100 % a 97 %
-        c = QPointF(self.width() / 2.0, self.height() / 2.0)
+        c = QPointF(self._sobre.width() / 2.0, self._sobre.height() / 2.0)
         p.translate(c)
         p.scale(k, k)
         p.translate(-c)

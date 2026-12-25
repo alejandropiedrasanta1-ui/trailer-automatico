@@ -45,7 +45,7 @@ def _hora(s):
 def _duracion(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL,
                            creationflags=rutas.SIN_VENTANA)
         return float(r.stdout.strip() or 0)
     except Exception:

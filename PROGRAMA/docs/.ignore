@@ -1,0 +1,4 @@
+# Lo que Grep (ripgrep) NO mira en docs: archivos enormes cuyas coincidencias gastan miles de tokens.
+# mapa.json se consulta con PROGRAMA/herramientas/mapa_codigo.py (mapa, buscar, vigente <palabras>).
+mapa.json
+*MEJORAS*.md

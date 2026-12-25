@@ -8,14 +8,14 @@ description: Arma automáticamente las versiones del tráiler de XV años (1, 3,
 Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRAILERS.command` (Mac) abren `PROGRAMA/interfaz/trailer_xv.py`, una ventana Qt6/PySide6 con un solo botón **▶ ARMAR TODO** (`motor.armar_todo`: analizar → armar → renderizar → masterizar → abrir carpeta). Claude solo hace falta para revisar o corregir.
 
 ## Repositorio público y Mac
-- El repositorio público es https://github.com/AlejandroPiedrasanta/trailer-automatico (rama `main`). El `.gitignore` deja fuera `1 MATERIAL`, `2 VIDEOS TERMINADOS`, `INSTALADORES`, `PROGRAMA/datos`, `recursos/audio` y `FogtwoNo5.ttf`.
-- La música, los SFX y las fuentes con licencia **no se publican en claro**. Van cifrados con AES-256-GCM en `PROGRAMA/recursos_protegidos/protegidos.bin.parteNN` (menos de 90 MB cada uno, por el límite de GitHub).
+- El repositorio público es https://github.com/alejandropiedrasanta1-ui/trailer-automatico (rama `main`). El `.gitignore` deja fuera `1 MATERIAL`, `2 VIDEOS TERMINADOS`, `INSTALADORES`, `PROGRAMA/datos` y `recursos/audio`.
+- La música y los SFX **no se publican en claro** (las letras son todas OFL y van normales; LEMON MILK, desde el 25-dic, no va). Van cifrados con AES-256-GCM en `PROGRAMA/recursos_protegidos/protegidos.bin.parteNN` (menos de 90 MB cada uno, por el límite de GitHub).
   - Script: `compilar/protegidos.py cifrar|descifrar`.
   - La clave solo está en `PROGRAMA/datos/clave_recursos.txt` y en el secreto `TRAILER_CLAVE` del repositorio.
   - Si cambia la música: `python PROGRAMA/compilar/protegidos.py cifrar`, después commit y push.
 - Para compilar en Mac: Actions → «Instaladores Mac» (`gh workflow run "Instaladores Mac"`).
   - Corre en `macos-15` (Apple Silicon) y `macos-15-intel`, con `construir_mac.sh`.
-  - Los .dmg quedan en Artifacts: `gh run download <id> -D "3 INSTALADORES/Mac"`.
+  - Los .dmg quedan en Artifacts: `gh run download <id> -D "INSTALADORES/Mac"`.
 - Para subir workflows, `gh` necesita el permiso `workflow`: `gh auth refresh -h github.com -s workflow`. Lo autoriza la persona.
 
 ## Pantalla de Inicio = la de CineCaptions
@@ -24,7 +24,6 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
   - `estilos_inicio.py`: estilos Nebulosa, **Astrolabio** (por defecto) y Proceso.
   - `orbe_mecanica.py`: el astrolabio de bronce.
   - `ritmo_ui.py`: un reloj alineado con la pantalla.
-  - `boton_go.py`: `BotonGo`, extraído de `un_clic_ui.py`.
 - Adaptadores de lo que esos módulos tomaban de CineCaptions: `qt_kit.py` (`fuente`, `correr_en_hilo`, `icono_linea`), `i18n.py` (`tr`), `ajustes_ui.py` (`go_estilo` del estado), `efectos_ui.py`, `tema.py`, `sfx_audio.py` (sonidos apagados para no meter QtMultimedia) y `registro.aviso`.
 - Solo se cambiaron textos: `PALABRAS`, `EMOJIS`, `NOMBRES_PASO` (Material, DaVinci, Ritmo, Montaje, Render, Audio) y `FRASE`. Las claves de fase siguen siendo las de CineCaptions (timeline, voz, ia, diseno, sfx, resolve), porque cada una enciende una pieza del astrolabio.
 - Cableado en `trailer_xv.py`, como `PanelGo` en CineCaptions:
@@ -45,7 +44,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - **QSS:** un `QPushButton` sin borde (`border: none`) o con radio mayor que la mitad de su alto sale con esquinas rectas. Usa `border: 1px solid transparent` y radio ≤ alto/2.
 
 ## Instalador .exe (Windows) — mismo método que CineCaptions
-- `pwsh -File PROGRAMA\compilar\windows\construir.ps1` hace todo en %TEMP%\trailer_automatico_build y deja `3 INSTALADORES\Windows\Instalar Trailer automatico <version>.exe`. La versión está en `PROGRAMA\version.txt`.
+- `pwsh -File PROGRAMA\compilar\windows\construir.ps1` hace todo en %TEMP%\trailer_automatico_build y deja `INSTALADORES\Windows\Instalar Trailer automatico <version>.exe`. La versión está en `PROGRAMA\version.txt`.
   1. Ícono (`compilar\icono\icono.py`, que dibuja `interfaz\icono_app.py`: la imagen EXACTA que dio la persona: `recursos\icono_fuente.png`, limpiada con `python compilar\icono\icono.py limpiar <imagen>`, que recorta el cuadro y quita el fondo claro y la sombra; sin ese archivo dibuja una versión vectorial).
   2. PyInstaller en modo carpeta, sin consola (`compilar\windows\trailer.spec`). Los `.py` propios van también como datos porque `build_trailers.py` se ejecuta desde su archivo. Incluye `recursos` y `dctl`, más ffmpeg y ffprobe en `ffmpeg\`. Deja fuera librosa, scipy, Qt OpenGL y las traducciones de Qt.
   3. Autoprueba `TrailerAutomatico.exe --tarea verificar <txt>`: si no termina en `OK|`, no se crea el instalador.
@@ -71,7 +70,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - **El disco de la persona** trae solo `Instalar Trailer automatico.app` (centrada en (300, 160), 128 px, fondo `dmg/fondo_instalar.png`; `ajustes_dmg.py -D modo=instalador`) y el paquete oculto. Dentro: `Contents/MacOS/instalar` (Swift, `compilar/mac/instalador/instalador_mac.swift`, lo compila `construir_mac.sh` con `swiftc`), `Resources/TrailerAutomatico.app` y las imágenes del banner de Windows.
 - **La ventana** es nativa (sale al instante) y es la de Windows (`Instalador.cs`): banner con el astrolabio que gira, PASOS, % y barra. Empieza sola: cierra la versión abierta, copia con `ditto` a `/Applications` (o `~/Applications` si no se puede escribir) por «.nuevo» y cambio de nombre, quita la cuarentena, `lsregister`, la fija en el Dock (`defaults export/import com.apple.dock`; si no hay ajustes del Dock no se toca) y corre `TrailerAutomatico --tarea instalar` (avance con `PROGRESO|n|texto`; si falla es aviso: el primer arranque lo repite). Al terminar abre el programa, se cierra y expulsa el disco. Con esa versión ya instalada (y `datos/instalado.txt` igual) solo abre el programa. Solo pide contraseña si la app instalada es de root (.pkg, hasta la 1.5.1). Registro: `datos/registro/instalador_mac.log`. `instalar --demo | --demo-error` simula.
 - **El disco público** (actualizaciones, sin música) sigue de arrastrar: las 1.5.2–1.5.6 buscan `TrailerAutomatico.app` en la raíz. `_instalar_mac` y el `postinstall` del paquete oculto la buscan en la raíz o dentro del instalador.
-- **Compilar desde Windows:** `pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1` (lanza `mac.yml`, espera, baja los .dmg a `3 INSTALADORES/Mac` y las capturas de la ventana a `datos/capturas_mac`). Compila lo subido a GitHub.
+- **Compilar desde Windows:** `pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1` (lanza `mac.yml`, espera, baja los .dmg a `INSTALADORES/Mac` y las capturas de la ventana a `datos/capturas_mac`). Compila lo subido a GitHub.
 
 ## Mac: disco de «Arrástralo a Aplicaciones» (desde la 1.5.2 hasta la 1.5.6; hoy solo el disco público; la persona, 2026-11-14: «así hazlo en Mac», con la captura del disco de CineCaptions 5.91)
 - **Por qué:** instalar en /Applications con un .pkg SIEMPRE pide la contraseña de la Mac; arrastrar no.
@@ -85,15 +84,15 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - En la carpeta de LUT de DaVinci (`/Library/Application Support/Blackmagic Design/DaVinci Resolve/LUT`) ya no hay un instalador de root que dé permiso: si la Mac no deja escribir ahí, el chequeo de arranque lo dice.
 
 ## Actualizaciones (como CineCaptions, pedido 2026-11-13: «todo en su repo pública»)
-- Se publican en el repositorio PÚBLICO `AlejandroPiedrasanta/trailer-automatico-releases` (GitHub Releases): `version.json` firmado (Ed25519) + los instaladores **públicos sin música, SFX ni FogtwoNo5** (`Actualizar_Trailer_automatico_<v>.exe`, `Actualizar_Trailer_automatico_Mac_<arq>_<v>.dmg`). El programa lee `releases/latest/download/version.json`.
+- Se publican en el repositorio PÚBLICO `alejandropiedrasanta1-ui/trailer-automatico-releases` (GitHub Releases): `version.json` firmado (Ed25519) + los instaladores **públicos sin música ni SFX** (`Actualizar_Trailer_automatico_<v>.exe`, `Actualizar_Trailer_automatico_Mac_<arq>_<v>.dmg`). El programa lee `releases/latest/download/version.json`.
 - Publicar: subir `config/version.txt`, commit y push, y `pwsh -File PROGRAMA\herramientas\publicar_version.ps1 -Notas "..."` (compila Windows, compila los .dmg públicos en GitHub con `publico=true`, arma y firma el manifiesto, crea el release).
 - Claves privadas FUERA del repo: `~/TrailerAutomatico_claves/firma_principal.txt` y `firma_reserva.txt` (guardar la de reserva aparte). Las públicas están en `actualizaciones.CLAVES_FIRMA`. Sin clave, nadie puede repartir un instalador a los programas.
-- El instalador COMPLETO (`3 INSTALADORES`) trae la música; al instalarse la guarda aparte en `rutas.PROTEGIDOS` (Windows `%LOCALAPPDATA%\TrailerAutomatico`, Mac `/Users/Shared/TrailerAutomatico`), así las actualizaciones públicas no la borran. El `preinstall` de la Mac rescata la de versiones viejas.
+- El instalador COMPLETO (`INSTALADORES`) trae la música; al instalarse la guarda aparte en `rutas.PROTEGIDOS` (Windows `%LOCALAPPDATA%\TrailerAutomatico`, Mac `/Users/Shared/TrailerAutomatico`), así las actualizaciones públicas no la borran. El `preinstall` de la Mac rescata la de versiones viejas.
 - Programa abierto: busca al abrir y cada 4 h, baja sola la versión nueva y la instala al cerrar (o «Instalar ahora», que la reabre). Ajustes muestra la versión y «Buscar actualizaciones».
 - Programa cerrado: Windows, tarea programada del usuario «Trailer automatico Actualizaciones» (cada 4 h y al iniciar sesión; la quita el desinstalador). Mac, LaunchDaemon `com.cinemaproductions.trailerautomatico.actualizar` de root (lo pone el `postinstall`, lo quita `Desinstalar.command`): instala el .pkg sin contraseña; el archivo `/Users/Shared/TrailerAutomatico/.sin_abrir` le dice al `postinstall` que no abra la app.
 - **1.5.1 publicada el 2026-11-13** (color suave para Rec.709, ruido por toma, reloj sin poner y ceremonia tras una pausa). Probada antes con el programa instalado armando en DaVinci (46 de 46 clips) y con un XV real de 309 fotos, 75 videos y 4 de dron: análisis 10 min, armado de las 4 versiones 11 min (estabiliza hasta 150 tomas por versión), render 9 min, audio a −14.0 LUFS. Después: «Pruebas en varios equipos» 7 de 7 y la Mac subió sola de 1.5.0 a 1.5.1 en 15 s.
   - Un comando de la herramienta Bash de más de unos 8000 caracteres llega cortado («unexpected EOF»): partirlo o escribir el archivo con Write.
-- **1.5.0 publicada el 2026-11-13** («suelta la carpeta y listo», fotos de cámara en la intro). Antes de publicar: instalar la completa aquí y `probar_arrastre.py --programa <exe instalado>`. Después: «Pruebas en varios equipos» (7 de 7) y «Probar instalador Mac» con `vieja=1.4.1` (el servicio la subió sola a 1.5.0 en 14 s, con la música intacta). Si se lanzan a mano las dos compilaciones de Mac (`publico=true` y `false`), bajar los .dmg a `datos/publicar` y a `3 INSTALADORES/Mac` y publicar con `-SinCompilar`.
+- **1.5.0 publicada el 2026-11-13** («suelta la carpeta y listo», fotos de cámara en la intro). Antes de publicar: instalar la completa aquí y `probar_arrastre.py --programa <exe instalado>`. Después: «Pruebas en varios equipos» (7 de 7) y «Probar instalador Mac» con `vieja=1.4.1` (el servicio la subió sola a 1.5.0 en 14 s, con la música intacta). Si se lanzan a mano las dos compilaciones de Mac (`publico=true` y `false`), bajar los .dmg a `datos/publicar` y a `INSTALADORES/Mac` y publicar con `-SinCompilar`.
 - Probado en Windows (2026-11-13): instalación completa → música guardada aparte; actualización en segundo plano con el instalador público (manifiesto local firmado con `TRAILER_URL_ACTUALIZACIONES=file:///...`) → instalado en 31 s, música intacta, autoprueba OK.
 
 ## Pruebas en varios equipos (GitHub Actions)
@@ -205,7 +204,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - **`icono_app._chico`**: a 16–24 px el cuadro de terciopelo y el play de oro con puntas redondeadas (`TRIANGULO_ORO`); también si faltara la imagen. `_vectorial` (el icono de neón de antes) queda sin usar.
 - Para que lo tengan el `.exe`, el `.dmg` y el programa instalado hay que volver a compilar.
 
-## Carpeta del proyecto: solo PROGRAMA y 3 INSTALADORES (1.5.8; 2026-11-16, noche)
+## Carpeta del proyecto: solo PROGRAMA y INSTALADORES (1.5.8; 2026-11-16, noche)
 - **Pedido:** «en la carpeta solo déjame 2 carpetas: 1 del programa y el otro del instalador».
 - **Movido (nada se borró):** `1 MATERIAL` (42 GB) → `PROGRAMA/datos/trabajo/1 MATERIAL`; `2 VIDEOS TERMINADOS/<evento>` y `3 PLANTILLAS EDITABLES/<evento>` → Escritorio `EVENTO TERMINADO - <evento>/VIDEO TERMINADO` y `/PLANTILLAS DE LOS VIDEOS` (BODA 2026-11-07 y XV 2026-11-08, como hace `pasar_adentro` en el instalado); `ARMAR TRAILERS.bat/.command` → `PROGRAMA/herramientas` (`git mv`); el `LEEME.txt` de la raíz era una copia vieja del de `PROGRAMA/config` (`git rm`). `CLAUDE.md` y `.gitignore` con atributo oculto (el Edit le quita el atributo a `CLAUDE.md`: volver a ponerlo).
 - **Código:** `rutas._base` desde el código = `PROGRAMA/datos/trabajo` (antes la raíz) y `_salida` = el Escritorio como instalado (antes la raíz). Los lanzadores entran a `PROGRAMA` estén en `herramientas` o junto a `PROGRAMA` (paquete público de Mac); `empaquetar.py` toma la raíz del proyecto de `dirname(rutas.PROGRAMA)` (antes de `rutas.BASE`) y los lanzadores y el LEEME de su nuevo sitio. Los scripts de compilar ya calculaban la raíz por su cuenta.
@@ -249,7 +248,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - **Estabilidad:** `UMBRAL_TEMBLOR` 0,6 → 0,35 (se estabiliza mucho más), `PESO_TEMBLOR` en `vista` (las tomas firmes ganan), tope de tiempo del estabilizador `max(300, 4 × planos)`. La API no deja cambiar la fuerza del estabilizador (solo `Stabilize()`).
 - **SFX:** objetivos de `mezcla.py` 2–3 dB más bajos (acompañan, no tapan la música); el whoosh entra y sale con fundido.
 - **Análisis:** `vision_ia.VERSION` 3 / `INSTANTES_V` 3: la IA responde aparte `equipo` → `util = false` (toma entera o, en las largas, ±4 s con `ia_tramos`). En la boda se colaba la cámara del camarógrafo en 0:28 del de 1 min. La v2 («equipo en primer plano») tiraba 20 tomas buenas (los votos, la salida de la iglesia) por una cámara al fondo o el celular de un invitado; la v3 solo cuenta el equipo PEGADO al lente que tapa buena parte de la imagen o la pantalla de una cámara, y «ante la duda, útil».
-- **Tiempo estimado:** `motor.estimar_segundos` (medido en la boda: ~60 min para 73 videos / 29 GB / 4 versiones + vertical) y `texto_tiempo`; la ventana lo dice al soltar la carpeta («estará listo en unos 61 min (listo a las 18:15)») y mientras trabaja (`_poner_eta`: al principio lo calculado, luego cada vez más lo real).
+- **Tiempo estimado:** `motor.estimar_partes` (la suma de sus partes; medido en la boda: ~60 min para 73 videos / 29 GB / 4 versiones + vertical) y `texto_tiempo`; la ventana lo dice al soltar la carpeta («estará listo en unos 61 min (listo a las 18:15)») y mientras trabaja (`_poner_eta`: al principio lo calculado, luego cada vez más lo real).
 - **Proxies, caché y plantilla por video:** `entrega/editable.py` (lo llama `motor.preparar_edicion` al final de `armar_todo` y de `renderizar_editado`): proxies H.264 de 540 de alto con la GPU (NVENC/VideoToolbox/AMF/QSV, si no x264) por dentro en `BASE/PROXIES`, enlazados con `LinkProxyMedia`; proyecto con `perfProxyMediaMode=1`, `perfRenderCacheMode=smart` y caché automática; y un proyecto por video (export → import con otro nombre en la carpeta <evento> de la base → borrar las demás líneas y los clips que no usa → `VIDEO FINAL 1 MIN.drp` en PLANTILLAS DE LOS VIDEOS, en lugar del .drt). DaVinci vuelve a EVENTOS CINEMA en Edición.
 - **GPU compartida:** con DaVinci abierto, la IA local queda en el procesador (5–10 veces más lenta): `vision_ia.en_gpu()`; los instantes se dejan para después y la revisión final mira 30 cuadros en vez de 180. `NUM_CTX` 8192 (Ollama cargaba con 64 mil = 10 GB).
 
@@ -290,7 +289,7 @@ TRAILER XV AUTOMATICO/
   ARMAR TRAILERS.bat / .command    el botón
   1 MATERIAL/ FOTOS · VIDEOS · DRON
   2 VIDEOS TERMINADOS/<EVENTO>/    renders masterizados
-  3 INSTALADORES/                  Windows/ (.exe) · Mac/ (.dmg)
+  INSTALADORES/                  Windows/ (.exe) · Mac/ (.dmg)
   PROGRAMA/                        SOLO carpetas (2026-11-13, pedido de la persona):
     interfaz/ nucleo/ analisis/ armado/ entrega/ herramientas/    el código por tema
     config/                        version.txt, perfiles_evento.json, requisitos.txt, LEEME.txt
@@ -371,20 +370,20 @@ La firma «CINEMA PRODUCTIONS / UN FILM DE» no se toca. El tipo se elige en la 
 - **Ruido: cada toma se mide y recibe el nivel que pide SU ruido** (la persona, 2026-11-13: «mejora el ruido en todas las tomas, que sea algo importante» y «para cualquier video que ingrese a la plantilla es el mismo proceso»).
   - `analisis/ruido_tomas.py` mide 3 cuadros de cada video a tamaño de línea de tiempo: pasa-altos por bloques de 16×16 en tres escalas (fina, 2× y 4×, para el ruido de manchas que deja la compresión), solo en los bloques más lisos (percentil 10), y las sombras en proporción a su luz. Guarda en `datos/analisis/ruido_tomas.json` (una vez por video; 74 videos en unos 40 s).
   - `armado/ruido.py` lo pasa a 5 niveles (`UMBRALES` 5, 9, 16 y 28 ×1000) y escribe un DCTL por nivel (`XV_RUIDO_N1..N5.dctl`). El mismo bilateral 5×5: croma siempre; la luz con toda la fuerza solo en las sombras y nunca más de `LUMA_MEDIOS` (0.40) en tonos medios; desde N3 el croma y la luz de las sombras recogen de más lejos (`paso` 2, `grueso`).
-  - «Quitar ruido» (0 a 100) sube o baja un nivel o dos a todas; 0 lo apaga. `motor.aplicar_ruido` lo aplica a las líneas ya armadas, también por toma.
+  - «Quitar ruido» (0 a 100) sube o baja un nivel o dos a todas; 0 lo apaga. El cambio llega al volver a armar.
   - Medido: con ruido puesto a propósito, igual que antes con poco ruido y +0.6 a +1.2 dB con mucho; en las tomas de noche de la boda, dentro de DaVinci, 12 a 21 % menos ruido que el filtro único de antes conservando 97 a 98 % del detalle; las tomas limpias (N1) conservan 98 % del detalle (antes 94 %).
   - Lo que NO sirve (probado): un bilateral «guiado» con el centro alisado borra textura (follaje a 66 %); medir el ruido con la diferencia entre cuadros se confunde con el movimiento de cámara; medir solo en fino no ve el ruido de noche.
   - **Ruido de DaVinci (ajuste guardado por la persona)**: la reducción de ruido propia de DaVinci (temporal) limpia mucho más, pero no se puede configurar por API: `TimelineItem.AddEffect("ofx", ...)` agrega «Reducción de ruido» con valores de fábrica, que no hacen nada, y `Effect` no tiene parámetros; un `.drx` lleva el grado en protobuf comprimido (zstd), sin nombres.
     - Solución: la persona deja el ruido a su gusto en un clip (página Color) y pulsa **Ajustes › Ruido de DaVinci › «Guardar el del clip actual»**. `ruido.capturar_de_resolve` toma el clip bajo el cursor (`GetCurrentVideoItem`), captura su grado (`GrabStill` + `ExportStills` a drx, y borra la captura de la galería) y lo guarda en `datos/ruido_davinci/ruido.drx` con un `ruido.json` (clip, fecha y herramientas vistas con `GetToolsInNode`).
     - Al armar, `ruido.aplicar(item, intensidad, medida, drx)` pone ese grado en cada toma (`ApplyGradeFromDRX(drx, 0)`), deja el DCTL del nodo 1 transparente (`XV_RUIDO_N0.dctl`, etiqueta «RUIDO DE DAVINCI») y el armado vuelve a poner el CDL de cada plano (el grado guardado trae el del clip donde se capturó; sin «Igualar», CDL neutro). No se mide el ruido de los videos.
-    - «Quitar» borra el ajuste y las tomas vuelven al filtro del programa. Con el ajuste guardado, `motor.aplicar_ruido` no toca las líneas: el cambio llega al volver a armar.
+    - «Quitar» borra el ajuste y las tomas vuelven al filtro del programa. Las líneas ya armadas no se tocan: el cambio llega al volver a armar.
     - Probado en una copia de la línea de 1 min (2026-11-13): el grado de un clip se traslada entero a otro (visto con saturación 0.15), no cambia escala ni zoom y la galería queda como estaba. Falta probarlo con un ajuste de ruido real de la persona y medir el tiempo de render.
   - Los nombres de efectos de `GetEffectsList` vienen en el idioma de DaVinci, y en `run_script` los literales con acentos no comparan bien: comparar por trozos sin acentos.
 - `zonas_de` hace empezar IGLESIA o FIESTA en su marcador ACTO (CEREMONIA/ROMANTICA o FIESTA) cuando está a menos de `AJUSTE_ACTO_S` (5 s).
 - Textos nuevos (`textos_extra`): capítulo por momento, frases repartidas según `CADA_FRASE` y «gracias» antes de la tarjeta final, en versiones de 3 min o más. Los textos salen de `perfiles_evento.json` (`capitulos`, `frases`, `gracias`). Cada texto es el PNG transparente `recursos/TEXTO_TRANSPARENTE.png`, que se importa a `06 EFECTOS\GRAFICOS` y se pone en V3 con `AppendToTimeline` (sobrescribe sin mover nada). Se recorta con `SetRightOffset`, lleva `AddFusionComp` con un TextPlus «Template» y `disenar_titulo(..., frase=True)` para las frases del tercio inferior, y entra y sale con `SetFades`. **No uses `InsertFusionTitleIntoTimeline`**: inserta en V1 y empuja toda la timeline (edición con ripple); con las pistas bloqueadas falla.
 - `sfx.py` (`sonorizar`): borra de las pistas CHISPA, CAMPANAS, PUBLICO y PUBLICO 2 los SFX de posición fija, salvo el grito invertido. Luego coloca por momento campanas, pétalos, entrada, chispa, vítores sobre los cortes y aplausos en el cierre, con `SetFades`.
 - `mezcla.py`: tras los whoosh, `nivelar` mide los LUFS del tramo exacto de cada clip de audio (ffmpeg ebur128) y pone `AudioVolume` = objetivo de la pista − medido (MUSICA -18, WHOOSH -22, CAMPANAS/GRITO -23, CHISPA -24, PUBLICO -25). Los trozos < 1 s usan la ganancia de su canción. Caché en `volumen.json`.
-- `ruido.py`: DCTL de ruido con intensidad de 0 a 100 (0 = transparente; el nodo nunca se apaga porque lleva el CDL). `motor.aplicar_ruido` lo cambia en todas las timelines.
+- `ruido.py`: DCTL de ruido con intensidad de 0 a 100 (0 = transparente; el nodo nunca se apaga porque lleva el CDL).
 - Todo clip colocado lleva `Scaling = SCALE_FILL`, sin franjas. Los videos verticales se excluyen (`USAR_VIDEOS_VERTICALES`).
 - `renderizar.py`: renderiza la cola del evento y espera a que termine.
 - `indexar.py`: metadatos, marcadores «MEJOR TOMA», banderas e IntelliSearch (`AnalyzeForIntellisearch`).

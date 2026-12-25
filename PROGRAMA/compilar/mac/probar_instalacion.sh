@@ -18,8 +18,8 @@ foto() { screencapture -x "$SAL/$1.png" 2>/dev/null || true; }
 APP_BIN="TrailerAutomatico.app/Contents/MacOS/TrailerAutomatico"
 : > "$SAL/resultado.txt"
 
-DMG="$(ls "$BASE/3 INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
-[ -f "$DMG" ] || { falla "no hay .dmg en 3 INSTALADORES/Mac"; exit 1; }
+DMG="$(ls "$BASE/INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
+[ -f "$DMG" ] || { falla "no hay .dmg en INSTALADORES/Mac"; exit 1; }
 echo "dmg: $DMG"
 echo "usuario frente a la Mac: $(stat -f%Su /dev/console)"
 MONTAJE="$(hdiutil attach "$DMG" -nobrowse -noverify | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"
@@ -79,7 +79,7 @@ if [ "${PROBAR_ACTUALIZACION:-0}" = 1 ]; then
         [ "$V0" = "$VIEJA" ] && ok "sigue instalada la $VIEJA: el servicio no se metio durante la instalacion" \
             || falla "la version instalada es $V0 y no $VIEJA: el servicio instalo durante la instalacion"
     fi
-    PUBLICADA="$(curl -sL https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download/version.json \
+    PUBLICADA="$(curl -sL https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json \
         | python3 -c 'import json,sys; print(json.load(sys.stdin)["estable"]["version"])' 2>/dev/null)"
     echo "instalada $V0 · publicada $PUBLICADA"
     N_AUD=$(ls /Users/Shared/TrailerAutomatico/audio 2>/dev/null | wc -l | tr -d ' ')

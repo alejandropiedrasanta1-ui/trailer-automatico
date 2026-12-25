@@ -21,7 +21,6 @@ import os
 import re
 import threading
 import time
-import hashlib
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -64,18 +63,34 @@ def _codificador():
 
 def _codificador_buscar():
     try:
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=30,
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, errors="replace", timeout=30,
                            creationflags=rutas.SIN_VENTANA)
         hay = r.stdout
     except Exception:
         hay = ""
-    for c, extra in (("h264_nvenc", ["-preset", "p4", "-rc", "vbr", "-cq", "26", "-b:v", "0"]),
+    # (8-dic, mejora 13) NVENC p1: MEDIDO 1,0 s contra 1,4-1,6 s (p4) por 30 s de toma 2520x1080; pesa un 23 % mas,
+    # pero el proxy es solo para editar (el render sale del original)
+    for c, extra in (("h264_nvenc", ["-preset", "p1", "-rc", "vbr", "-cq", "26", "-b:v", "0"]),
                      ("h264_videotoolbox", ["-b:v", "6M"]),
                      ("h264_amf", ["-quality", "speed", "-b:v", "6M"]),
                      ("h264_qsv", ["-preset", "veryfast", "-b:v", "6M"])):
-        if c in hay:
-            return c, extra
-    return "libx264", ["-preset", "veryfast", "-crf", "24"]
+        if c in hay and _codifica(c, extra):
+            return c, list(extra)
+    return X264[0], list(X264[1])
+
+
+X264 = ("libx264", ["-preset", "veryfast", "-crf", "24"])
+
+
+def _codifica(c, extra):
+    """¿Codifica de verdad en este equipo? (25-dic, VISTO sin tarjeta NVIDIA: ningún proxy) ffmpeg trae «h264_nvenc» en su lista
+    en cualquier PC: se prueba con 3 cuadros."""
+    try:
+        return subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=960x540:r=30",
+                               "-frames:v", "3", "-pix_fmt", "yuv420p", "-c:v", c] + list(extra) + ["-f", "null", "-"], capture_output=True,
+                              timeout=40, creationflags=rutas.SIN_VENTANA).returncode == 0
+    except Exception:
+        return False
 
 
 def carpeta_proxies():
@@ -166,10 +181,79 @@ def ruta_proxy(original):
     return p
 
 
+_mejora = rutas.mejora
+
+
+def _orden_proxies(videos):
+    """(15-dic, mejora 1339) Los proxies que más cuestan van primero: 4:2:2 / 10 bits (los que traban al editar,
+    rendimiento._video_dificil) y luego por tamaño, de mayor a menor; con 2-4 a la vez el último que queda solo es uno
+    chico. Apagada: el orden del media pool."""
+    videos = list(videos)
+    if not _mejora(1339):
+        return videos
+    try:
+        import rendimiento
+        dificil = rendimiento._video_dificil
+    except Exception:
+        dificil = lambda r: False
+
+    def clave(r):
+        try:
+            return (not dificil(r), -os.path.getsize(r))
+        except OSError:
+            return (True, 0)
+    return sorted(videos, key=clave)
+
+
+_SONDAS = {}
+
+
+def _sonda(ruta):
+    """(15-dic, mejora 1344) UNA ffprobe por archivo con todo lo que piden los proxies (duración, fps, timecode,
+    rotación, tamaño, códec de audio) en vez de una por dato (hasta 6 por video; cada proceso cuesta 80-150 ms con el
+    antivirus). Se recuerda mientras el archivo no cambie. None (apagada o ffprobe falló): cada dato pregunta como antes."""
+    if not _mejora(1344):
+        return None
+    try:
+        st = os.stat(ruta)
+        clave = (os.path.normcase(ruta), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+    if clave not in _SONDAS:
+        try:
+            import json
+            r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:format_tags=timecode:stream="
+                                "codec_type,codec_name,width,height,r_frame_rate:stream_tags=timecode,rotate:"
+                                "stream_side_data=rotation", "-of", "json", ruta], capture_output=True, text=True,
+                               errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
+            d = json.loads(r.stdout or "{}")
+        except Exception:
+            return None
+        if not d.get("streams"):                 # disco dormido o archivo raro: no se recuerda
+            return None
+        _SONDAS[clave] = d
+    return _SONDAS[clave]
+
+
+def _flujo(d, tipo):
+    return next((s for s in d.get("streams") or [] if s.get("codec_type") == tipo), {})
+
+
+def _rot_de(s):
+    rot = [x.get("rotation") for x in s.get("side_data_list") or [] if "rotation" in x]
+    return rot[0] if rot else (s.get("tags") or {}).get("rotate", 0)
+
+
 def _duracion(ruta):
+    d = _sonda(ruta)
+    if d is not None:
+        try:
+            return float((d.get("format") or {}).get("duration") or 0)
+        except (TypeError, ValueError):
+            return 0.0
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         return float(r.stdout.strip() or 0)
     except Exception:
         return 0.0
@@ -177,10 +261,15 @@ def _duracion(ruta):
 
 def _timecode(ruta):
     """El codigo de tiempo del video (camaras Sony: «06:46:40:27» en su pista de datos), o ''."""
+    d = _sonda(ruta)
+    if d is not None:
+        tcs = [(s.get("tags") or {}).get("timecode") for s in d.get("streams") or []]
+        tcs.append(((d.get("format") or {}).get("tags") or {}).get("timecode"))
+        return next((t.strip() for t in tcs if t and t.strip()), "")
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream_tags=timecode:format_tags=timecode",
                             "-of", "default=nw=1:nk=1", ruta],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         return next((l.strip() for l in r.stdout.splitlines() if l.strip()), "")
     except Exception:
         return ""
@@ -194,10 +283,15 @@ def _tc_para(original, start_tc=None):
     tc = _timecode(original)
     if not tc:
         return ""
+    d = _sonda(original)
+    if d is not None:
+        if _flujo(d, "video").get("r_frame_rate") in ("30000/1001", "60000/1001"):
+            tc = tc[:8] + ";" + tc[9:]
+        return tc
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                             "-of", "default=nw=1:nk=1", original],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         if r.stdout.strip() in ("30000/1001", "60000/1001"):
             tc = tc[:8] + ";" + tc[9:]
     except Exception:
@@ -208,10 +302,17 @@ def _tc_para(original, start_tc=None):
 @_por_archivo
 def _fps(ruta):
     """Cuadros por segundo (r_frame_rate) del archivo, o 0."""
+    d = _sonda(ruta)
+    if d is not None:
+        try:
+            a, b = ((_flujo(d, "video").get("r_frame_rate") or "").split("/") + ["1"])[:2]
+            return float(a) / float(b or 1)
+        except (TypeError, ValueError, ZeroDivisionError):
+            return 0.0
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                             "-of", "default=nw=1:nk=1", ruta],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         a, b = (r.stdout.strip().split("/") + ["1"])[:2]
         return float(a) / float(b or 1)
     except Exception:
@@ -244,10 +345,13 @@ def _retiempo(ruta, fps):
 
 
 def _audio_proxy(proxy):
+    d = _sonda(proxy)
+    if d is not None:
+        return (_flujo(d, "audio").get("codec_name") or "").strip()
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name",
                             "-of", "default=nw=1:nk=1", proxy],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         return r.stdout.strip()
     except Exception:
         return ""
@@ -273,9 +377,9 @@ def arreglar_proxy(proxy, original, start_tc=None, fps=None):
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", proxy, "-map", "0:v:0",
                             "-map", "0:a?"] + video + ["-c:a", "pcm_s16le"] + (["-timecode", tc] if tc else []) +
                            ["-movflags", "+faststart", tmp],
-                           capture_output=True, text=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=600, creationflags=rutas.SIN_VENTANA)
         if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
-            os.replace(tmp, proxy)
+            rutas.reemplazar(tmp, proxy, hasta=5.0)      # (corto: son segundos y puede tenerlo abierto DaVinci, clip por clip)
             _REHECHOS.add(proxy)
             return True
     except Exception:
@@ -332,10 +436,17 @@ _REHECHOS = set()                   # proxies rehechos en esta sesion (hay que v
 @_por_archivo
 def _girado(ruta):
     """True si el video lleva rotacion de 90/270 (celular en vertical: 3840x2160 con rotation -90)."""
+    d = _sonda(ruta)
+    if d is not None:
+        s = _flujo(d, "video")
+        try:
+            return abs(int(float(_rot_de(s) or 0))) % 180 == 90, s.get("width") or 0, s.get("height") or 0
+        except (TypeError, ValueError):
+            return False, 0, 0
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height:stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
-                           capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
         import json
         s = (json.loads(r.stdout).get("streams") or [{}])[0]
         rot = [d.get("rotation") for d in s.get("side_data_list") or [] if "rotation" in d]
@@ -348,10 +459,16 @@ def _girado(ruta):
 @_por_archivo
 def _rotacion(ruta):
     """(1.8.7) La rotacion que trae el video ("-180", "90"...) como texto («0» de verdad no es un fallo de ffprobe)."""
+    d = _sonda(ruta)
+    if d is not None:
+        try:
+            return str(int(float(_rot_de(_flujo(d, "video")) or 0)))
+        except (TypeError, ValueError):
+            return "0"
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
-                           capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
         import json
         s = (json.loads(r.stdout).get("streams") or [{}])[0]
         rot = [d.get("rotation") for d in s.get("side_data_list") or [] if "rotation" in d]
@@ -366,6 +483,23 @@ def _de_cabeza(ruta):
         return abs(int(_rotacion(ruta))) % 360 == 180
     except (TypeError, ValueError):
         return False
+
+
+def _giro_cuda(ruta):
+    """(15-dic, mejora 1342) El transpose_cuda que deja de pie un video de celular girado 90/270 (rotation -90 ->
+    «clock», 90 -> «cclock»: lo mismo que hace ffmpeg al girarlo solo en el camino lento), o None (apagada o sin giro)."""
+    if not _mejora(1342):
+        return None
+    try:
+        return {270: "clock", 90: "cclock"}.get(int(float(_rotacion(ruta))) % 360)
+    except (TypeError, ValueError):
+        return None
+
+
+def _de_pie(ruta):
+    """El proxy quedó como lo ve DaVinci en un celular vertical: más alto que ancho y sin marca de giro."""
+    g, w, h = _girado(ruta)
+    return not g and h > w > 0 and _rotacion(ruta) == "0"
 
 
 _CANDADOS = {}
@@ -428,29 +562,42 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
         # era lo lento (4 veces el tiempo real). Con la tarjeta NVIDIA todo el camino (leer, achicar y comprimir) va a
         # 12 veces; leyendo con la tarjeta y achicando con el procesador, a 7. Si no puede, sigue el camino de antes.
         rapidas = []
+        giro = _giro_cuda(original) if c == "h264_nvenc" and girado else None
         if c == "h264_nvenc" and not girado:            # girado: la via toda en la tarjeta no gira (salia acostado)
             rapidas.append(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-hwaccel", "cuda",
                             "-hwaccel_output_format", "cuda", "-i", original, "-map", "0:v:0", "-map", "0:a?",
                             "-vf", "scale_cuda=-2:%d:format=nv12%s" % (ALTO_PROXY, retiempo), "-c:v", c] + extra +
                            ["-c:a", "pcm_s16le", "-movflags", "+faststart"] + con_tc + [tmp])
+        elif giro:
+            # (15-dic, mejora 1342) el celular en vertical también todo en la tarjeta: se endereza a mano con
+            # transpose_cuda (ffmpeg no gira los cuadros que quedan en la tarjeta) y sin la marca de giro del original
+            # (-display_rotation 0), como sale por el camino lento: derecho y de pie
+            rapidas.append(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-hwaccel", "cuda",
+                            "-hwaccel_output_format", "cuda", "-noautorotate", "-display_rotation:v:0", "0",
+                            "-i", original, "-map", "0:v:0", "-map", "0:a?",
+                            "-vf", "transpose_cuda=dir=%s,scale_cuda=-2:%d:format=nv12%s" % (giro, ALTO_PROXY, retiempo),
+                            "-c:v", c] + extra + ["-c:a", "pcm_s16le", "-movflags", "+faststart"] + con_tc + [tmp])
         if c != "libx264":
             rapidas.append(orden[:4] + ["-hwaccel", "auto"] + orden[4:])
         if cabeza:                                       # (1.8.7) sin enderezar: igual que el original en DaVinci
             for cmd in rapidas + [orden]:
                 cmd.insert(cmd.index("-i"), "-noautorotate")
         for rapida in rapidas:
-            r = subprocess.run(rapida, capture_output=True, text=True, timeout=7200, creationflags=rutas.SIN_VENTANA)
+            r = subprocess.run(rapida, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
             if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
-                os.replace(tmp, destino)
+                if giro and "transpose_cuda" in " ".join(rapida) and not _de_pie(tmp):
+                    continue                             # (mejora 1342) no quedó de pie: el camino de siempre
+                rutas.reemplazar(tmp, destino)
                 return destino
-        r = subprocess.run(orden, capture_output=True, text=True, timeout=7200, creationflags=rutas.SIN_VENTANA)
+        r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
         if r.returncode != 0 and c != "libx264":         # la GPU no pudo (formato raro): con el procesador
-            orden[orden.index(c)] = "libx264"
-            r = subprocess.run(orden, capture_output=True, text=True, timeout=7200, creationflags=rutas.SIN_VENTANA)
+            i = orden.index(c)                            # (con las opciones de x264: con las de la GPU tampoco salía)
+            orden[i:i + 1 + len(extra)] = [X264[0]] + X264[1]
+            r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
         if r.returncode != 0 or not os.path.exists(tmp):
             log("Aviso: no se pudo hacer el proxy de %s (%s)" % (os.path.basename(original), (r.stderr or "")[-120:]))
             return None
-        os.replace(tmp, destino)
+        rutas.reemplazar(tmp, destino)
         return destino
     except Exception as ex:
         log("Aviso: no se pudo hacer el proxy de %s (%s)" % (os.path.basename(original), ex))
@@ -498,10 +645,16 @@ PARALELO_RENDER = 2
 _ADELANTO = {}
 
 
-def adelantar(project, log=print):
+def adelantar(project, log=print, ya_sin_render=False):
     """Lanza en segundo plano los proxies que faltan de las lineas del proyecto. Llamar con DaVinci libre (lee el media
     pool); lo que hace despues es solo ffmpeg. No devuelve nada; proxies_y_cache espera."""
-    if not rutas.proxies_activos() or os.environ.get("TRAILER_PROXIES_EN_RENDER") == "0":
+    # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») los proxies usan la tarjeta
+    # (NVENC y CUDA, lo mismo que el render): ya no van mientras se renderiza salvo TRAILER_PROXIES_EN_RENDER=1;
+    # proxies_y_cache los hace despues
+    # (4-dic, revisión con agentes: tras el render los proxies —NVDEC/NVENC, 51 s a 5,7 min— esperaban a que se
+    # terminara cada video —masterizar, procesador— y a las plantillas) ya_sin_render: el render ya acabó y empiezan
+    # A LA VEZ que se termina cada video
+    if not rutas.proxies_activos() or (not ya_sin_render and os.environ.get("TRAILER_PROXIES_EN_RENDER") != "1"):
         return
     esperar_adelanto(log)                    # (revision) el de un render anterior (Renderizar lo editado, video a video)
     try:
@@ -526,10 +679,11 @@ def adelantar(project, log=print):
         if rutas.PARAR.is_set():             # (revision) «Cancelar»: los que faltan no se empiezan
             return None
         return hacer_proxy(o, log, cod, tc, fps)
-    futuros = [ex.submit(uno, o, tc, fps) for o, (tc, fps) in faltan.items()]
+    futuros = [ex.submit(uno, o, *faltan[o]) for o in _orden_proxies(faltan)]
     ex.shutdown(wait=False, cancel_futures=False)
     _ADELANTO["trabajo"] = (futuros, t0)
-    log("Proxies en segundo plano mientras se renderiza: %d videos." % len(faltan))
+    log("Proxies en segundo plano %s: %d videos." % ("mientras se termina cada video" if ya_sin_render else
+                                                     "mientras se renderiza", len(faltan)))
 
 
 def esperar_adelanto(log=print):
@@ -598,9 +752,10 @@ def _hacer_y_enlazar(project, videos, log):
         # (23-nov, la persona: «que no se quede parado»; VISTO: 116 s en «Haciendo proxies…» sin decir nada) por donde va,
         # al menos cada 6 s: al hacerlos y al enlazarlos
         hechos, dicho = {}, time.time()
+        orden = _orden_proxies(videos)
         with ThreadPoolExecutor(PARALELO) as ex:
-            for k, (o, p) in enumerate(zip(list(videos), ex.map(
-                    lambda o: hacer_proxy(o, log, cod, tcs.get(o), fpss.get(o)), list(videos))), 1):
+            for k, (o, p) in enumerate(zip(orden, ex.map(
+                    lambda o: hacer_proxy(o, log, cod, tcs.get(o), fpss.get(o)), orden)), 1):
                 hechos[o] = p
                 if time.time() - dicho >= 6.0 and k < len(videos):
                     dicho = time.time()
@@ -760,7 +915,7 @@ def _exportar_drp(pm, nombre, drp):
         if os.path.exists(tmp):
             os.remove(tmp)
         if pm.ExportProject(nombre, tmp, True) and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
-            os.replace(tmp, drp)
+            rutas.reemplazar(tmp, drp)
             return True
     except OSError:
         pass
@@ -770,50 +925,6 @@ def _exportar_drp(pm, nombre, drp):
     except OSError:
         pass
     return False
-
-
-def _recortar_base(pm, tmp, carpeta, lineas, log):
-    """Una copia del proyecto con SOLO las lineas del evento y sus clips, exportada a otro .drp: cada plantilla por
-    video se importa de esta (mucho mas chica) en vez del proyecto entero. Devuelve su ruta, o None."""
-    import vigia_davinci
-    nombre = "%s - BASE" % carpeta
-    salida = tmp.replace(".drp", "_evento.drp")
-    t0 = time.time()
-    try:
-        with vigia_davinci.vigilar("copia del evento", tope=180):
-            _borrar_proyecto(pm, nombre)
-            if not pm.ImportProject(tmp, nombre):
-                return None
-            p = pm.LoadProject(nombre)
-            if p is None:
-                return None
-            mp = p.GetMediaPool()
-            quedan, otras = [], []
-            for i in range(1, p.GetTimelineCount() + 1):
-                t = p.GetTimelineByIndex(i)
-                (quedan if t.GetName() in lineas else otras).append(t)
-            if otras:
-                mp.DeleteTimelines(otras)
-            usados = set()
-            for t in quedan:
-                usados |= _usados(t)
-            sobran = [c for c in _clips(mp.GetRootFolder()) if c.GetUniqueId() not in usados
-                      and not _es_linea(c, [t.GetName() for t in quedan])]
-            for k in range(0, len(sobran), 200):
-                mp.DeleteClips(sobran[k:k + 200])
-            pm.SaveProject()
-            ok = pm.ExportProject(nombre, salida, True)
-            pm.CloseProject(p)
-            _borrar_proyecto(pm, nombre)
-        if ok:
-            log("Copia solo con este evento: %d lineas, %d clips fuera, %.1f MB en %.0f s." % (
-                len(quedan), len(sobran), os.path.getsize(salida) / 1e6, time.time() - t0))
-            return salida
-    except vigia_davinci.Trabado:
-        raise
-    except Exception as ex:
-        log("Aviso: no se pudo hacer la copia chica del evento (%s): uso el proyecto entero." % ex)
-    return None
 
 
 def proyecto_por_video(resolve, evento, lineas, log=print, desde=None):
@@ -834,7 +945,10 @@ def proyecto_por_video(resolve, evento, lineas, log=print, desde=None):
     except vigia_davinci.Trabado:
         raise                       # (1.8.0) DaVinci colgado: que lo vea el motor, no «sigo por el de siempre»
     except Exception as ex:
-        log("Aviso: plantillas por el camino rápido: %s; sigo por el de siempre." % ex)
+        import traceback
+        donde = traceback.extract_tb(ex.__traceback__)[-1]
+        log("Aviso: plantillas por el camino rápido: %s (%s:%d); sigo por el de siempre." % (
+            ex, os.path.basename(donde.filename), donde.lineno))
     return hechos + (_proyecto_por_video(resolve, evento, lineas, log) if lineas else [])
 
 
@@ -952,6 +1066,25 @@ def _ordenar_linea(tl):
     return quitadas
 
 
+def _asentar(p, nt, minimo=1.5, tope=6.0):
+    """(8-dic, VISTO en el registro de DaVinci: el 15 min de la boda 27-nov con 56 títulos y 38 efectos de Fusion)
+    DaVinci se CAYÓ dos veces medio segundo después de «Current timeline (00) is changed»: la plantilla rápida ya movía
+    clips y borraba pistas mientras la línea recién importada aún cargaba sus Fusion. Cada caída = reabrir DaVinci
+    (~1 min) y repetir. Aquí se espera a que la línea esté asentada: un mínimo y luego hasta que sus clips no cambien."""
+    time.sleep(minimo)
+    t_fin, antes = time.time() + max(0.0, tope - minimo), None
+    while True:
+        try:
+            nt = p.GetCurrentTimeline() or nt
+            ahora = tuple(len(nt.GetItemListInTrack("video", i) or []) for i in range(1, nt.GetTrackCount("video") + 1))
+        except Exception:
+            ahora = None
+        if ahora is not None and ahora == antes or time.time() >= t_fin:
+            return nt
+        antes = ahora
+        time.sleep(0.5)
+
+
 def _por_drt(resolve, evento, lineas, log=print):
     """(18-nov, MEDIDO en la boda) El camino de siempre importaba el proyecto ENTERO (85 MB de project.xml) por cada
     video y luego le borraba casi todo: ~70 s por plantilla y un .drp de 41 MB. Aqui: la linea se exporta a .drt (0,3 s),
@@ -983,8 +1116,14 @@ def _por_drt(resolve, evento, lineas, log=print):
         mapa = {}
         log("Aviso: no se pudo leer el orden del media pool (%s): las plantillas quedan sin carpetas." % ex)
     log("Orden del media pool leído: %d clips en %.1f s." % (len(mapa), time.time() - t_mapa))
-    pm.SaveProject()
+    rutas.guardar_proyecto(pm)
     hechos, fallan = [], [l for l in lineas if l not in drts]
+    # (8-dic noche, mejora 70) en qué PASO de qué video va: si DaVinci se cae o se traba, el registro lo dice (antes
+    # solo «'NoneType' object is not callable (editable.py:1103)», la línea del `finally`)
+    va = {"paso": "abrir la carpeta", "video": "", "t": time.time()}
+
+    def paso(que):
+        va["paso"], va["t"] = que, time.time()
     try:
         pm.GotoRootFolder()
         if carpeta not in (pm.GetFolderListInCurrentFolder() or []):
@@ -994,6 +1133,8 @@ def _por_drt(resolve, evento, lineas, log=print):
             video = rutas.nombre_video(linea)
             nombre = "%s - %s" % (carpeta, video)
             t0 = time.time()
+            va["video"] = video
+            paso("borrar el proyecto de antes")
             try:
                 # (2-dic) tope 90 s: MEDIDAS del 19-nov al 1-dic, 6-16 s cada una (la de 30 min con 307 clips, 15 s)
                 with vigia_davinci.vigilar("plantilla de %s" % video, tope=90):
@@ -1001,11 +1142,13 @@ def _por_drt(resolve, evento, lineas, log=print):
                         _borrar_proyecto(pm, viejo)
                     if not _borrar_proyecto(pm, nombre):
                         nombre = "%s (%s)" % (nombre, time.strftime("%H%M%S"))
+                    paso("crear el proyecto")
                     p = pm.CreateProject(nombre)
                     if p is None:
                         fallan.append(linea)
                         continue
                     t_crear = time.time()
+                    paso("poner los ajustes")
                     # (1.8.0) todos los ajustes del proyecto nuevo de una vez (GetSetting() sin clave) en vez de uno
                     # por uno: solo se cambian los que difieren
                     nuevos = p.GetSetting() or {}
@@ -1017,16 +1160,20 @@ def _por_drt(resolve, evento, lineas, log=print):
                             pass
                     t_aj = time.time()
                     mp = p.GetMediaPool()
+                    paso("importar la línea")
                     nt = mp.ImportTimelineFromFile(drts[linea], {"timelineName": linea, "importSourceClips": True})
                     if nt is None:
                         pm.CloseProject(p)
                         _borrar_proyecto(pm, nombre)
                         fallan.append(linea)
                         continue
+                    paso("asentar la línea importada")
                     p.SetCurrentTimeline(nt)
+                    nt = _asentar(p, nt)
                     if nt.GetName() != linea:         # (19-nov) DaVinci le pone el nombre del .drt («00»)
                         nt.SetName(linea)
                     t_imp = time.time()
+                    paso("ordenar el media pool y las pistas")
                     try:
                         movidos = _ordenar_pool(mp, mapa) if mapa else 0
                     except Exception as ex:
@@ -1037,13 +1184,20 @@ def _por_drt(resolve, evento, lineas, log=print):
                     except Exception as ex:
                         vacias = []
                         log("Aviso: no se pudieron ordenar las pistas de %s (%s)." % (video, ex))
+                    try:                              # (5-dic) el Super Scale es del clip y llega aquí como lo dejó el
+                        import calidad                # ÚLTIMO render (el vertical): en SU proyecto cada video queda con
+                        calidad.ajustar_linea(nt)     # las tomas como ESA línea las necesita
+                    except Exception as ex:
+                        log("Aviso: no se pudo dejar el Super Scale de %s como su línea lo pide (%s)." % (video, ex))
                     t_ord = time.time()
+                    paso("enlazar los proxies")
                     try:
                         proxies_y_cache(p, lambda m: None)     # los proxies ya hechos y la cache de render
                     except Exception:
                         pass
                     t_prox = time.time()
-                    pm.SaveProject()
+                    paso("guardar y exportar el .drp")
+                    rutas.guardar_proyecto(pm)
                     drp = os.path.join(destino, video + ".drp")
                     if _exportar_drp(pm, nombre, drp):
                         hechos.append(drp)
@@ -1056,19 +1210,35 @@ def _por_drt(resolve, evento, lineas, log=print):
                                 time.time() - t_prox))
                     else:
                         fallan.append(linea)
+                    paso("cerrar el proyecto")
                     pm.CloseProject(p)
             except vigia_davinci.Trabado:
+                log("Plantilla de %s: DaVinci se trabó en «%s», a los %.0f s de empezar ese paso (%.0f s de la "
+                    "plantilla)." % (video, va["paso"], time.time() - va["t"], time.time() - t0))
                 raise
             except Exception as ex:
-                log("Aviso: la plantilla rápida de %s falló (%s): va por el camino de siempre." % (video, ex))
+                log("Aviso: la plantilla rápida de %s falló en «%s» a los %.0f s (%s): va por el camino de siempre."
+                    % (video, va["paso"], time.time() - va["t"], ex))
                 fallan.append(linea)
+    except vigia_davinci.Trabado:
+        raise
+    except Exception as ex:                          # DaVinci caído: que se sepa en qué paso (y no el del `finally`)
+        log("Plantillas por video: DaVinci dejó de contestar en «%s»%s (%s)." % (
+            va["paso"], " de %s" % va["video"] if va["video"] else "", ex))
+        raise
     finally:
-        pm.GotoRootFolder()
+        try:                                         # (8-dic) con DaVinci caído esto fallaba y tapaba el error de verdad
+            pm.GotoRootFolder()
+        except Exception:
+            pass
         try:                                     # (1.9.39) el proyecto del evento vive en la carpeta del evento
             import motor
             motor.cargar_proyecto(pm, nombre_p, carpeta)
         except Exception:
-            pm.LoadProject(nombre_p)
+            try:
+                pm.LoadProject(nombre_p)
+            except Exception:
+                pass
         import shutil
         shutil.rmtree(tmp, ignore_errors=True)
     return hechos, fallan
@@ -1094,7 +1264,7 @@ def _proyecto_por_video(resolve, evento, lineas, log=print):
             return []
     except Exception:
         pass
-    pm.SaveProject()
+    rutas.guardar_proyecto(pm)
     destino = rutas.plantillas_evento(evento)
     os.makedirs(destino, exist_ok=True)
     tmp = os.path.join(tempfile.gettempdir(), "trailer_proyecto_%d.drp" % os.getpid())
@@ -1108,16 +1278,9 @@ def _proyecto_por_video(resolve, evento, lineas, log=print):
         if carpeta not in (pm.GetFolderListInCurrentFolder() or []):
             pm.CreateFolder(carpeta)
         pm.OpenFolder(carpeta)
-        # (18-nov, probado) la copia chica NO sirvio: pesaba lo mismo (42,6 MB; lo pesado es project.xml, no los clips)
-        # y las lineas se perdian por el camino. Apagada hasta revisar el filtro de tipo de clip.
-        if False and len(lineas) >= 3:
-            chico = _recortar_base(pm, tmp, carpeta, lineas, log)
-            if chico:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-                tmp = chico
+        # (18-nov, probado) una copia chica del proyecto (solo las lineas del evento y sus clips) para importar de ella
+        # cada video NO sirvio: pesaba lo mismo (42,6 MB; lo pesado es project.xml, no los clips) y las lineas se perdian
+        # por el camino (`_recortar_base`, apagada desde entonces; quitada el 25-dic).
         for linea in lineas:
             video = rutas.nombre_video(linea)
             nombre = "%s - %s" % (carpeta, video)
@@ -1172,7 +1335,7 @@ def _proyecto_por_video(resolve, evento, lineas, log=print):
                     mp.DeleteClips(sobran[k:k + 200])
                 marca("clips")
                 cache(p, lambda m: None)
-                pm.SaveProject()
+                rutas.guardar_proyecto(pm)
                 marca("guardar")
                 drp = os.path.join(destino, video + ".drp")
                 if _exportar_drp(pm, nombre, drp):

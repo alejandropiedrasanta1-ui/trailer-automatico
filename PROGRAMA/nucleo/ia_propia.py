@@ -20,7 +20,7 @@ Y la ventana: plan() -> lo que falta; bajar(progreso, parar, log) lo baja; resum
 
 Variables: TRAILER_IA_DESCARGA=0 (no baja nada), TRAILER_URL_IA=<base> (las piezas de otro sitio, p. ej. file:///...),
 TRAILER_IA_MANIFIESTO=<ruta> (otro manifiesto), TRAILER_SIN_CINECAPTIONS=1 (hace como si no estuviera CineCaptions),
-TRAILER_IA_GEMMA=1|0 (fuerza bajar o no la grande).
+TRAILER_IA_GEMMA=1|0 (fuerza bajar o no la grande). USE_HUB_KERNELS (la lee transformers) queda en 0: ver abajo.
 """
 import hashlib
 import json
@@ -36,6 +36,12 @@ if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rutas
 
+# (24-dic, VISTO: el motor de CineCaptions pasó a transformers 5.27.1 sin el paquete «kernels», que esa versión usa de
+# fábrica en cada from_pretrained, y NINGÚN modelo cargaba: «Kernels are not available») Son funciones compiladas que
+# transformers baja del hub por su cuenta; el programa no usa ninguna. Aquí, porque quien abre python_torch() o
+# python_voz() pasa por este archivo y su ayudante hereda el entorno. Si la persona la puso a mano, manda la suya.
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+
 CARPETA = os.path.join(rutas.DATOS, "ia")
 BAJANDO = os.path.join(CARPETA, "bajando")
 INSTALADO = os.path.join(CARPETA, "instalado.json")
@@ -46,10 +52,39 @@ _candado = threading.Lock()
 
 # lo que busca cada IA en la cache de Hugging Face (la de CineCaptions) y los archivos sin los que no sirve
 HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.json", "tokenizer.json")),
+      # (6-dic) Gemma 4 E2B, la chica: la mitad de memoria de video (vision_ia.gemma_cinecaptions la elige)
+      "gemma_chica": ("models--google--gemma-4-E2B-it", ("model.safetensors", "config.json", "tokenizer.json")),
+      # (6-dic) Gemma 4 12B: la SEGUNDA MIRADA de lo dudoso (vision_ia.segunda_mirada); NO está en el manifiesto (24 GB):
+      # solo se usa si está en DATOS/ia/modelos/gemma_12b o en la caché de Hugging Face
+      "gemma_12b": ("models--google--gemma-4-12B-it", ("model.safetensors", "config.json", "tokenizer.json")),
       "clip": ("models--openai--clip-vit-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
       "siglip": ("models--google--siglip2-base-patch16-224", ("model.safetensors", "config.json")),
+      # (16-dic, mejoras 2302 y 2303; la persona: «dame más IAs para que analicen el video en local») las grandes, solo
+      # si están en DATOS/ia/modelos (no se bajan solas: plan() va por el manifiesto, no por esta lista)
+      "siglip_grande": ("models--google--siglip2-so400m-patch14-384", ("model.safetensors", "config.json",
+                                                                        "tokenizer.json")),
+      "xclip_grande": ("models--microsoft--xclip-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
+      # (17-dic, mejora 2355) DINOv3 grande: el repo pide la aprobación de Meta; solo si está en DATOS/ia/modelos
+      # (17-dic, mejora 2356) VideoPrism LvT grande (Apache 2.0): el formato de transformers está en refs/pr/2 del repo
+      "videoprism_lvt": ("models--google--videoprism-lvt-large-f8r288", ("model.safetensors", "config.json",
+                                                                         "tokenizer.json")),
+      "dinov3_grande": ("models--facebook--dinov3-vitl16-pretrain-lvd1689m", ("model.safetensors", "config.json")),
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),
       "whisper": ("models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", ("model.bin", "config.json", "tokenizer.json")),
+      "whisper_grande": ("models--Systran--faster-whisper-large-v3", ("model.bin", "config.json", "tokenizer.json")),
+      # (25-dic, mejoras 3053 y 3054; la persona: «agrega más IAs locales») las que oyen: quién escribe lo que se dice
+      # (Apache-2.0) y quién habla (OpenMDW-1.1). Se abren con transformers 5.27 o más nuevo: conoce()
+      "cohere_transcribe_2": ("models--CohereLabs--cohere-transcribe-2.0", ("model.safetensors", "config.json",
+                                                                             "tokenizer.json")),
+      "nemotron3_diarization": ("models--nvidia--Nemotron-3-Diarization", ("model.safetensors", "config.json")),
+      # (25-dic, mejora 3061) las personas enteras —de espaldas, de noche, en grupo— para el vertical: D-FINE X las encuentra y
+      # ViTPose++ les pone la cabeza y los hombros. Apache-2.0 las dos: van en el instalador (YOLO26 no podía)
+      "dfine_x": ("models--ustc-community--dfine-xlarge-obj2coco", ("model.safetensors", "config.json",
+                                                                       "preprocessor_config.json")),
+      "vitpose_large": ("models--usyd-community--vitpose-plus-large", ("model.safetensors", "config.json",
+                                                                          "preprocessor_config.json")),
+      "florence_grande": ("models--florence-community--Florence-2-large", ("model.safetensors", "config.json",
+                                                                             "tokenizer.json")),     # (mejora 2357)
       "florence": ("models--florence-community--Florence-2-base", ("model.safetensors", "config.json", "tokenizer.json"))}
 
 
@@ -67,7 +102,7 @@ def variante():
     if rutas.ES_WIN:
         try:
             import rendimiento
-            return "win-cuda" if rendimiento.vram_gb() > 0 else "win-cpu"
+            return "win-cuda" if rendimiento.cuda_sirve() else "win-cpu"
         except Exception:
             return "win-cpu"
     if rutas.ES_MAC:
@@ -91,7 +126,10 @@ def _cinecaptions(motor):
         base = os.path.expanduser("~/Library/Application Support/CineCaptions")
     else:
         base = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CineCaptions")
-    return _python_en(os.path.join(base, motor))
+    py = _python_en(os.path.join(base, motor))
+    if py and rutas.CASA:                # (24-dic) con carpeta elegida, el motor de otro programa se usa pero no se le deja nada
+        os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    return py
 
 
 def _instalado():
@@ -120,6 +158,15 @@ def python_voz():
     """El Python con faster-whisper: el propio (DATOS/ia/motor_voz) o el de CineCaptions (motor_compat)."""
     _completar_cambios()
     return _python_en(os.path.join(CARPETA, "motor_voz")) or _cinecaptions("motor_compat")
+
+
+def conoce(py, familia):
+    """¿El transformers de ese Python trae esa familia de modelos («cohere_asr_v2», «nemotron3_diarization»…)? Un equipo con
+    el motor de una versión anterior todavía no: entonces se sigue con la IA de antes."""
+    base = os.path.dirname(os.path.abspath(py))
+    sitios = [os.path.join(base, "Lib", "site-packages")] if rutas.ES_WIN else \
+        [os.path.join(os.path.dirname(base), "lib", "python3.14", "site-packages")]
+    return any(os.path.isdir(os.path.join(s, "transformers", "models", familia)) for s in sitios)
 
 
 def es_propio(py):
@@ -153,6 +200,22 @@ def modelo(nombre):
     return _snapshot_hf(repo, archivos)
 
 
+def gemma_elegida():
+    """(id, carpeta) de la Gemma que usa este equipo: la chica (E2B, «gemma_chica») en las tarjetas de menos de 20 GB
+    si ya está bajada —o si es la única que hay—; si no, la E4B («gemma»). (None, None) si no hay ninguna.
+    TRAILER_GEMMA_CHICA=1|0 lo fuerza (rendimiento.gemma_chica)."""
+    # (8-dic, la persona: «elimina las IA pequeñas para garantizar que no las use») la chica (E2B) ya NO se elige nunca,
+    # aunque esté en el disco o sea la única: la que mira todo es la 12B (vision_ia.solo_grande) y, donde no está, la E4B
+    grande = modelo("gemma")
+    return ("gemma", grande) if grande else (None, None)
+
+
+def _gemma_que_baja():
+    """El paquete de Gemma que le toca a este equipo: las tarjetas de menos de 20 GB bajan la chica (9,6 GB) EN LUGAR
+    de la E4B (15 GB), aunque la E4B ya esté (la de CineCaptions): con la chica la tarjeta no queda llena."""
+    return "gemma"                   # (8-dic) la chica no se baja nunca: «solo usa los modelos grandes»
+
+
 def origen(ruta):
     return "propia" if es_propio(ruta) else "de CineCaptions"
 
@@ -180,9 +243,15 @@ def _gemma_cabe():
         if rutas.ES_MAC:
             import equipo
             return float(equipo.datos().get("ram_gb") or 0) >= GEMMA_RAM_MAC_GB
-        return rendimiento.vram_gb() >= rendimiento.GRANDE_MIN_GB
+        return rendimiento.vram_cuda_gb() >= rendimiento.GRANDE_MIN_GB
     except Exception:
         return False
+
+
+def _su_variante(pid, var):
+    """El motor de la voz (ctranslate2) sí conoce las NVIDIA que PyTorch ya no: con una GTX 10xx se queda el de siempre."""
+    import rendimiento
+    return "win-cuda" if pid == "motor_voz" and var == "win-cpu" and rendimiento.cuda_vieja() else var
 
 
 def _entrada(p, var):
@@ -206,6 +275,91 @@ def _tam(entrada):
     return int(entrada.get("tam") or 0)
 
 
+def _ya_completo(pid, entrada):
+    """(6-dic) El modelo ya está entero en su carpeta propia (cada archivo del manifiesto con su tamaño) aunque no lo
+    haya bajado el programa: copiado a mano o devuelto por restaurar_pc. Sin esto se bajaba otra vez (10 GB)."""
+    carpeta = os.path.join(CARPETA, "modelos", pid)
+    try:
+        return all(os.path.getsize(os.path.join(carpeta, a["nombre"])) == int(a["tam"]) for a in entrada["archivos"])
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
+def _liviano():
+    try:
+        import rendimiento
+        return rendimiento.liviano()
+    except Exception:
+        return False
+
+
+def _del_paquete():
+    """Los nombres de config/ia.json que ya puso el instalador (alguno, aligerado: su huella es otra): no se vuelven a bajar."""
+    try:
+        import paquete_ia
+        ya = set(paquete_ia._registro())
+    except Exception:
+        return set()
+    return ya | {n for n, x in (("motor", "motor_cuda"), ("motor", "motor_cpu"), ("motor", "motor_mac"), ("motor_voz", "motor_voz_mac"),
+                                ("gemma", "gemma_12b_qat"), ("gemma", "gemma_e4b_qat")) if x in ya}
+
+
+def _plan_paquete():
+    """(25-dic) Las IA vienen con el instalador (paquete_ia.py). Lo que le falte a este equipo —se dejó para después, cambió de tarjeta, o la
+    versión nueva trae una más— en la forma de plan(), si sus piezas están a mano (un USB con la carpeta IA) o ya se publicaron.
+    None: aún no están publicadas (paquete_ia.PUBLICADAS), o no hay de dónde sacarlas: como siempre, por config/ia.json."""
+    try:
+        import paquete_ia
+        if not paquete_ia.PUBLICADAS:
+            return None
+        ind = paquete_ia.indice()
+        if ind is None or not paquete_ia.nivel():
+            return None
+        ias = paquete_ia.falta(ind)
+        if ias and not paquete_ia._base(ind):
+            donde = paquete_ia.buscar([p for ia in ias for p in ia["piezas"]])
+            ias = [ia for ia in ias if all(p["n"] in donde for p in ia["piezas"])]
+            if not ias:
+                return None
+        return [(dict(ia, que=ia["nombre"]), {"paquete": True}, sum(p["tam"] for p in ia["piezas"])) for ia in ias]
+    except Exception:
+        return None
+
+
+def _poner_paquete(pl, progreso, parar, log):
+    """bajar() con las del paquete: lo mismo que hace el instalador, contándoselo a la ventana."""
+    import paquete_ia
+
+    class Aviso:
+        nombre = ""
+
+        def linea(self, que, *x):
+            if que == "IA":
+                self.nombre = str(x[3])
+                if log:
+                    log("IA: poniendo %s" % self.nombre)
+            elif que == "BYTES" and progreso:
+                progreso(int(x[0]), int(x[1]), self.nombre)
+            elif que == "AVISO" and log:
+                log("IA: %s" % x[0])
+
+        def progreso(self, *_):
+            pass
+
+        def parar(self):
+            return parar is not None and parar.is_set()
+    try:
+        paquete_ia.poner(Aviso())
+    except paquete_ia.Fallo as ex:
+        if ex.codigo == "cancelado":
+            raise Cancelado()
+        if ex.codigo != "faltan_piezas":
+            raise IOError(str(ex))
+    quedan = {ia["id"] for ia in paquete_ia.falta(paquete_ia.indice())}
+    return {"hechos": [p["id"] for p, _, _ in pl if p["id"] not in quedan],
+            "fallos": [(p["id"], "faltan sus piezas") for p, _, _ in pl if p["id"] in quedan], "bytes": sum(x[2] for x in pl)}
+
+
 def plan(forzar=False):
     """Lo que falta bajar en este equipo: [(paquete, entrada, bytes)] en orden (motores primero, Gemma al final).
     No baja lo que CineCaptions ya trae (salvo forzar o TRAILER_SIN_CINECAPTIONS=1), ni Gemma donde no se usaria
@@ -215,16 +369,25 @@ def plan(forzar=False):
     var = variante()
     if not var:
         return []
-    m, hechos = manifiesto(), _instalado()
+    pk = None if forzar else _plan_paquete()
+    if pk is not None:
+        return pk
+    m, hechos, puestas = manifiesto(), _instalado(), _del_paquete()
     falta, motores = [], {"motor": python_torch(), "motor_voz": python_voz()}
     for p in m.get("paquetes") or []:
         pid = p["id"]
-        if pid == "gemma" and not _gemma_cabe():
+        if pid in ("gemma", "gemma_chica") and (not _gemma_cabe() or pid != _gemma_que_baja()):
             continue
-        e = _entrada(p, var)
+        if p.get("espera") and not forzar:
+            continue                                           # (25-dic) aún no toca bajarla sola: solo si viene en el instalador
+        if var not in (p.get("solo") or [var]) or pid == "cohere_transcribe_2" and _liviano():
+            continue                                           # (25-dic) 4,3 GB que ese equipo no usaría: escribe Whisper
+        e = _entrada(p, _su_variante(pid, var))
         if not e:
             continue
-        if (hechos.get(pid) or {}).get("huella") == _huella(e):
+        if (hechos.get(pid) or {}).get("huella") == _huella(e) or pid in puestas:
+            continue
+        if "archivos" in e and not forzar and _ya_completo(pid, e):
             continue
         if not forzar:
             if pid in motores and motores[pid] and not es_propio(motores[pid]):
@@ -300,7 +463,8 @@ def _bajar_url(url, ruta, tam, av):
                 cab = {"User-Agent": "TrailerAutomatico"}
                 if hay:
                     cab["Range"] = "bytes=%d-" % hay
-                origen_f = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=60)
+                origen_f = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=60,
+                                                  context=rutas.contexto_ssl() if url.startswith("https:") else None)
                 desde = hay if getattr(origen_f, "status", 200) == 206 else 0
             with origen_f, open(ruta, "r+b" if desde and os.path.exists(ruta) else "wb") as dest:
                 if desde != hay:                     # el servidor no siguio: de cero
@@ -407,10 +571,10 @@ def _completar_cambios():
         for n in os.listdir(CARPETA):
             if n.endswith(".nuevo"):
                 _cambiar(os.path.join(CARPETA, n), os.path.join(CARPETA, n[:-6]))
-        mods = os.path.join(CARPETA, "modelos")
-        for n in (os.listdir(mods) if os.path.isdir(mods) else []):
-            if n.endswith(".nuevo"):
-                _cambiar(os.path.join(mods, n), os.path.join(mods, n[:-6]))
+        for mods in (os.path.join(CARPETA, *x) for x in (("modelos",), ("gguf",), ("llama_cpp",), ("earshot", "hf"))):
+            for n in (os.listdir(mods) if os.path.isdir(mods) else []):
+                if n.endswith(".nuevo"):
+                    _cambiar(os.path.join(mods, n), os.path.join(mods, n[:-6]))
     except OSError:
         pass
 
@@ -442,6 +606,7 @@ def _paquete(p, e, base, av, log):
         for a in e["archivos"]:
             av.texto = "%s · %s" % (p.get("que") or pid, a["nombre"])
             dest, ya = os.path.join(tmp, a["nombre"]), os.path.join(final, a["nombre"])
+            os.makedirs(os.path.dirname(dest), exist_ok=True)      # (25-dic) un modelo con carpetas dentro (Cohere)
             if not os.path.exists(dest) and os.path.exists(ya) and os.path.getsize(ya) == a["tam"]:
                 try:                    # una actualizacion que cambia otro archivo: este no se vuelve a bajar
                     os.link(ya, dest)   # (enlace duro: si no coincide, se baja a .parte y se reemplaza, sin tocarlo)
@@ -483,6 +648,8 @@ def bajar(progreso=None, parar=None, log=None, forzar=False, pl=None):
         pl = plan(forzar) if pl is None else pl
         if not pl:
             return {"hechos": [], "fallos": [], "bytes": 0}
+        if pl[0][1].get("paquete"):
+            return _poner_paquete(pl, progreso, parar, log)
         total = sum(x[2] for x in pl)
         os.makedirs(CARPETA, exist_ok=True)
         libre = shutil.disk_usage(CARPETA).free

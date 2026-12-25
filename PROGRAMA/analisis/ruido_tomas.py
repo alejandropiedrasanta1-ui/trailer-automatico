@@ -30,8 +30,52 @@ CACHE = os.path.join(rutas.ANALISIS, "ruido_tomas.json")
 _candado = rutas.__dict__.setdefault("_RUIDO_CANDADO", threading.Lock())      # (1.8.1) el mismo en todas las cargas
 
 
+# (15-dic, mejora 1869, la auditoría de lo vertical) Un video VERTICAL se llevaba también a 1920x1080 «llenando»: un
+# 4K vertical (2160x3840 visto) quedaba a 0,89 de su tamaño y recortado a la franja del medio, y un 4K horizontal a 0,5.
+# MEDIDO con el MISMO video, con y sin la marca de giro (e8/medir_ab.py): con grano, luz 5,6 contra 8,8 y sombra 5,5
+# contra 28,2 (nivel 2 contra 5); muy comprimido, como un celular, 0,45 contra 0,02: la vertical salía con OTRO ruido
+# por estar de pie (en la boda 27-nov, las verticales del iPhone 2,9 y su horizontal 13,1), y eso cambia su peso en el
+# plan (build_trailers._peso_ruido) y su reducción de ruido. Ahora cada toma se mide al tamaño de SU línea: la vertical
+# a 1080x1920 (la línea 9:16), entera, a la misma escala que la horizontal: el mismo video da lo mismo (5,6 y 5,6;
+# 0,45 y 0,46). Lo ya medido no se vuelve a medir (la clave no cambia).
+VERTICAL_LINEA = "scale='if(gt(ih,iw),%d,%d)':'if(gt(ih,iw),%d,%d)':force_original_aspect_ratio=increase:flags=bicubic," \
+    "crop='if(gt(ih,iw),%d,%d)':'if(gt(ih,iw),%d,%d)'" % ((ALTO, ANCHO, ANCHO, ALTO) * 2)
+
+
+def _de_pie():
+    try:
+        import mejoras
+        return mejoras.activa(1869)
+    except Exception:
+        return True
+
+
+def _ppm(b):
+    """La imagen de un PPM (P6, 8 bits) en RGB float, o None."""
+    import re
+    import numpy as np
+    # (23-dic, VISTO en el XV 19-dic: una vertical oscura «faltaba» en cada análisis) tras el 255 va UN separador y luego
+    # la imagen: con split() se perdían los primeros píxeles si valían 9-13 o 32, y con ellos el cuadro entero
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", b or b"")
+    if m is None:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    if len(b) - m.end() < w * h * 3:
+        return None
+    return np.frombuffer(b, np.uint8, w * h * 3, m.end()).reshape(h, w, 3).astype(np.float32) / 255.0
+
+
 def _cuadro(ruta, t):
     import numpy as np
+    if _de_pie():
+        cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-ss", "%.2f" % t, "-i", ruta,
+               "-frames:v", "1", "-vf", VERTICAL_LINEA, "-f", "image2pipe", "-c:v", "ppm", "-pix_fmt", "rgb24", "-"]
+        try:
+            b = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA).stdout
+        except Exception:
+            return None
+        x = _ppm(b)
+        return x if x is not None and x.shape[0] * x.shape[1] == ANCHO * ALTO else None
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-ss", "%.2f" % t, "-i", ruta, "-frames:v", "1",
            "-vf", "scale=%d:%d:force_original_aspect_ratio=increase:flags=bicubic,crop=%d:%d" % (ANCHO, ALTO, ANCHO, ALTO),
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
@@ -131,11 +175,28 @@ def leer_cache():
 
 
 def _guardar(cache):
+    """(15-dic) Como analizar_material._guardar_json: un temporal por proceso e hilo (el motor y el armado guardan este
+    archivo a la vez: con un solo «.tmp» chocaban) y os.replace con reintento si Windows lo tiene abierto."""
+    import time
     os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    tmp = CACHE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cache, f)
-    os.replace(tmp, CACHE)
+    tmp = "%s.%d-%d.tmp" % (CACHE, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cache, f)
+        for vez in range(80):
+            try:
+                os.replace(tmp, CACHE)
+                return
+            except PermissionError:
+                if vez == 79:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 # clave -> threading.Event de los videos que se estan midiendo ahora. En rutas (un solo modulo para todos): build_trailers
@@ -174,21 +235,171 @@ def _uno(t):
         ev.set()
 
 
+ALIAS_BYTES = 65536    # lo que cambia el tamaño al escribir los metadatos visibles (MEDIDO: 31 a 535 bytes)
+
+
+def _partes(k):
+    """(versión, carpeta, tamaño, fecha) de una clave «v2|ruta|tamaño|fecha»: lo que queda al renombrar en su sitio."""
+    try:
+        v, resto = k.split("|", 1)
+        ruta, tam, mt = resto.rsplit("|", 2)
+        return v, os.path.dirname(ruta), int(tam), int(mt)
+    except ValueError:
+        return None
+
+
+def _con_alias():
+    """Mejora 983 de las 1000 (una segunda llave), para el ruido."""
+    try:
+        import mejoras
+        return mejoras.activa(1983)
+    except Exception:
+        return True
+
+
+def _por_historia():
+    """Mejora 2354: el ruido ya medido se reconoce por la historia de nombres del archivo."""
+    try:
+        import mejoras
+        return mejoras.activa(2354)
+    except Exception:
+        return True
+
+
+def _de_antes(k, indice, repetidas):
+    """La medida guardada del MISMO archivo con otro nombre y metadatos: misma carpeta y fecha, tamaño a menos de
+    ALIAS_BYTES. Si dos archivos de la carpeta tienen hoy la misma fecha, solo con el tamaño exacto. None si hay dudas."""
+    x = _partes(k)
+    if not x:
+        return None
+    v, carpeta, tam, mt = x
+    cand = indice.get((v, carpeta, mt)) or []
+    exactas = [m for t, m in cand if t == tam]
+    if exactas:
+        cand = exactas
+    elif repetidas.get((carpeta, mt), 0) > 1:
+        return None
+    else:
+        cand = [m for t, m in cand if abs(t - tam) <= ALIAS_BYTES]
+    if cand and all(m == cand[0] for m in cand):
+        return cand[0]
+    return None
+
+
+def _nombres_de_antes():
+    """{ruta nueva (normcase): ruta vieja (normcase)} de los renombrados del programa (datos/analisis/nombres.json)."""
+    try:
+        with open(os.path.join(rutas.ANALISIS, "nombres.json"), encoding="utf-8") as f:
+            hist = json.load(f)
+    except Exception:
+        return {}
+    atras = {}
+    for e in hist if isinstance(hist, list) else ():
+        for par in (e or {}).get("cambios") or ():
+            try:
+                atras[os.path.normcase(os.path.abspath(par[1]))] = os.path.normcase(os.path.abspath(par[0]))
+            except (TypeError, IndexError):
+                pass
+    return atras
+
+
+def _por_su_historia(k, por_nombre, atras, otros=()):
+    """(17-dic, mejora 2354) La medida del MISMO archivo por sus NOMBRES, en cualquier carpeta: el de hoy, los que tuvo
+    antes de que el programa lo renombrara (nombres.json) y el de la cámara (nombre_original del análisis), con la
+    misma fecha y el tamaño a menos de ALIAS_BYTES (los metadatos visibles). Como la caché del análisis («nombre|tamaño»,
+    sin carpeta): aguanta que la persona mueva o renombre la carpeta del evento. VISTO en la XV del 13-dic: sus videos,
+    copiados del celular en el mismo par de segundos, comparten fecha (_de_antes no sabía cuál era cuál) y la carpeta
+    pasó de «D:\\13 XV\\VIDEO\\drive-download…\\Videos» a «D:\\13 DIC\\Videos»: al volver a ese evento se midió otra
+    vez el ruido de los 36. Medido con lo guardado: sin esto 4 de 34 reconocidos; con esto, ver mapa id=tiempos."""
+    x = _partes(k)
+    if not x:
+        return None
+    v, _carpeta, tam, mt = x
+    ruta = os.path.normcase(os.path.abspath(k.split("|", 1)[1].rsplit("|", 2)[0]))
+    nombres, vistas = [os.path.basename(ruta)], set()
+    for _ in range(40):                              # hacia atrás, los nombres que tuvo
+        if ruta in vistas:
+            break
+        vistas.add(ruta)
+        ruta = atras.get(ruta)
+        if not ruta:
+            break
+        nombres.append(os.path.basename(ruta))
+    nombres += [os.path.normcase(str(o)) for o in otros if o]
+    cand = []
+    for n in dict.fromkeys(nombres):
+        cand += [m for t, m in por_nombre.get((v, n, mt)) or () if abs(t - tam) <= ALIAS_BYTES]
+    if cand and all(m == cand[0] for m in cand):
+        return cand[0]
+    return None
+
+
 def _faltan(videos):
+    """(15-dic) Lo ya medido también se reconoce RENOMBRADO y con los metadatos escritos: la clave lleva ruta, tamaño y
+    fecha; al armar, los videos se renombran en su carpeta (motor.migrar_claves pasa las claves «nombre|tamaño», no
+    estas) y los metadatos visibles cambian el tamaño en unos bytes (la fecha la conservan). VISTO en la boda del 5-dic
+    (datos del instalado): 89 de sus 97 videos 4K medidos DOS veces, con el nombre de la cámara y con el nuevo, y las
+    89 medidas idénticas (~4,5 s de ffmpeg por video). Ahora se reusa la medida y queda guardada con la clave nueva."""
     cache = leer_cache()
-    res, faltan = {}, []
-    for ruta, dur in videos:
+    res, faltan, nuevos, indice, repetidas = {}, [], {}, None, None
+    por_nombre, atras = None, {}
+    for video in videos:
+        ruta, dur, otros = video[0], video[1], tuple(video[2:])  # (ruta, dur[, nombre de la cámara])
         k = _clave(ruta)
         if k is None:
             continue
         if isinstance(cache.get(k), dict):
             res[os.path.normcase(ruta)] = cache[k]
+            continue
+        if indice is None:
+            indice, repetidas = {}, {}
+            for kc, m in (cache.items() if _con_alias() else ()):
+                x = _partes(kc) if isinstance(m, dict) else None
+                if x:
+                    indice.setdefault((x[0], x[1], x[3]), []).append((x[2], m))
+            for carpeta in {os.path.dirname(os.path.abspath(v2[0])) for v2 in videos}:
+                try:                                 # TODA la carpeta, no solo lo que se pide ahora
+                    for e in os.scandir(carpeta):
+                        if e.is_file():
+                            x = (os.path.normcase(carpeta), int(e.stat().st_mtime))
+                            repetidas[x] = repetidas.get(x, 0) + 1
+                except OSError:
+                    pass
+        m = _de_antes(k, indice, repetidas)
+        if m is None and _por_historia():
+            if por_nombre is None:
+                por_nombre, atras = {}, _nombres_de_antes()
+                for kc, mc in cache.items():
+                    x = _partes(kc) if isinstance(mc, dict) else None
+                    if x:
+                        nc = os.path.basename(kc.split("|", 1)[1].rsplit("|", 2)[0])
+                        por_nombre.setdefault((x[0], nc, x[3]), []).append((x[2], mc))
+            m = _por_su_historia(k, por_nombre, atras, otros)
+        if m is not None:
+            res[os.path.normcase(ruta)] = nuevos[k] = m
         elif all(k != x[2] for x in faltan):
             faltan.append((ruta, dur, k))
+    if nuevos:
+        with _candado:
+            try:
+                c = leer_cache()
+                c.update(nuevos)
+                _guardar(c)
+            except Exception:
+                pass
     return res, faltan
 
 
-def adelantar(videos, hilos=2):
+def _a_la_vez(minimo, tope, parte):
+    """(4-dic) segun el procesador (rendimiento.a_la_vez); el i5-12400 queda en los de antes (2 y 4)."""
+    try:
+        import rendimiento
+        return rendimiento.a_la_vez(minimo, tope, parte)
+    except Exception:
+        return minimo
+
+
+def adelantar(videos, hilos=None):
     """(1.8.1, MEDIDO en DaVinci: en el armado del XV, 1 + 15 min, «Midiendo el ruido» paraba 160 de 404 s) Mide en
     segundo plano, desde que empieza el armado, el ruido de los videos que se pueden usar: mientras DaVinci abre, ordena
     el media pool y escucha las voces, ya queda medido. medir_varios no repite lo que se esta midiendo: lo espera.
@@ -196,6 +407,7 @@ def adelantar(videos, hilos=2):
     _, faltan = _faltan(videos)
     if not faltan:
         return 0
+    hilos = hilos or _a_la_vez(2, 4, 1 / 3.0)          # i7-14700F: 4 (va de fondo: lo pesado del armado sigue)
 
     def correr():
         try:
@@ -207,11 +419,12 @@ def adelantar(videos, hilos=2):
     return len(faltan)
 
 
-def medir_varios(videos, log=None, hilos=4):
+def medir_varios(videos, log=None, hilos=None):
     """videos: [(ruta, duracion)]. Devuelve {ruta normalizada: medida}; mide solo los que no estan en el cache (los que
     ya se estan midiendo en segundo plano, los espera)."""
     res, faltan = _faltan(videos)
     if faltan:
+        hilos = hilos or _a_la_vez(4, 8, 0.5)          # (4-dic, MEDIDO 12 videos: 4 a la vez 4,5 s, 8 3,5 s)
         if log:
             log("Midiendo el ruido de %d videos..." % len(faltan))
         with ThreadPoolExecutor(max_workers=max(1, int(hilos))) as ex:
@@ -219,8 +432,3 @@ def medir_varios(videos, log=None, hilos=4):
                 if isinstance(m, dict):
                     res[os.path.normcase(ruta)] = m
     return res
-
-
-def de_ruta(ruta, dur=None):
-    """Medida de un solo video (del cache, o midiendolo ahora)."""
-    return medir_varios([(ruta, dur)]).get(os.path.normcase(ruta))

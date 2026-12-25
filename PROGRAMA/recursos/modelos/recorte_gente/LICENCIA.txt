@@ -1,0 +1,74 @@
+RECORTE DE PERSONA (armado/recorte.py): BiRefNet_lite
+=====================================================
+
+Qué es:      BiRefNet_lite (red Swin-T), de Peng Zheng y otros, "Bilateral Reference for High-Resolution Dichotomous
+             Image Segmentation" (CAAI Artificial Intelligence Research, 2024).
+Código:      https://github.com/ZhengPeng7/BiRefNet   (rama main, revisión f795b9a2a2a864aee77c33c8fe4d51348f720fbf)
+Pesos:       https://huggingface.co/ZhengPeng7/BiRefNet_lite   (revisión 2ae66b9b0d60c56f52edeb37328a1fa5e425bfcc,
+             model.safetensors, 177.634.392 bytes)
+Licencia:    MIT, el código y los pesos. Leída en su sitio el 25-dic-2026:
+             https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE  y la ficha del modelo en Hugging Face («license: mit»).
+             Sobre venderlo, el autor lo dice por escrito en el LEEME de GitHub, apartado «Commercial Use of the Released
+             Weights»: los pesos publicados se pueden usar en algo comercial cumpliendo la MIT, aunque parte de las fotos
+             con que se entrenó eran solo para investigación (es la valoración del autor, no un consejo legal).
+Cambios:     los pesos, de 32 a 16 bits; exportada a ONNX a 1024 x 576 y 576 x 1024; la convolución deformable, escrita con
+             operadores normales de ONNX. No se ha vuelto a entrenar.
+Archivos:    nombre, bytes y sha256 (herramientas/licencias.py avisa si uno cambia). Los pesos los usan los cuatro grafos.
+             pesos_1.bin  47645952  57aa25c6d963c17059282efadd5d77778a01877810a467cb904c7c27f73e7eca
+             pesos_2.bin  43195136  8b52f6ece486cdea4a6ec05ea81edc08bd66fb18e0fb426e239632f7126fb9d0
+             tarjeta_h.onnx  288162  b91e544e018ed2486b452079fb62d486071c1e177c96130f43b6dbd2be63f962
+             tarjeta_v.onnx  294204  675e2a8e885cb0d9f3689341f93503e0bcd2798e0289736796d65e5bf2fc8b84
+             cpu_h.onnx  306820  f5eccf4544fe4ed1299dbe3d16bd43afface3d5e3655718299a038f22c6f486a
+             cpu_v.onnx  306820  481cd967066de769bece13ddda8cd622cd1c90328cad663c4ddb0f6c76bd6411
+
+Este texto tiene que viajar con el programa: no borrar este archivo.
+
+
+------------------------------------------------------------------------------ BiRefNet
+MIT License
+
+Copyright (c) 2024 ZhengPeng
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+------------------------------------------------------------------------------ Swin Transformer (la base de la red)
+https://github.com/microsoft/Swin-Transformer
+
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE

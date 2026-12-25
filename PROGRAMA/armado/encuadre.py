@@ -176,6 +176,32 @@ def cara(ruta, t):
     return res
 
 
+def caras_en(ruta, t):
+    """(25-dic, mejora 2961) [[x, y, ancho, alto]] de 0 a 1 de TODAS las caras del cuadro del segundo t; None si no se pudo mirar."""
+    k = _clave("caras", ruta, t)
+    with _candado:
+        c = _leer()
+        if k and k in c:
+            return c[k]
+    jpg = _cuadro(ruta, t)
+    if not jpg:
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        import caras
+        img = np.asarray(Image.open(io.BytesIO(jpg)).convert("RGB"))
+        h, w = img.shape[:2]
+        res = [[round(float(v), 4) for v in (x / w, y / h, cw / w, ch / h)] for x, y, cw, ch, _p, _s in caras.detectar(img, 0.03)]
+    except Exception:
+        return None
+    with _candado:
+        if k:
+            _leer()[k] = res
+            _guardar()
+    return res
+
+
 def sujeto_aereo(ruta, t):
     """(cx, cy) de 0 a 1 de lo importante de una toma de dron en el segundo t, o None (nada claro o sin IA)."""
     k = _cercano(TIPO_AEREO, ruta, t, AEREO_CERCA_S)        # (2-dic) lo ya visto a menos de 1 s vale
@@ -187,6 +213,8 @@ def sujeto_aereo(ruta, t):
         if k and k in c:
             return c[k] if isinstance(c[k], list) else None
     res = None
+    if os.environ.get("TRAILER_PLAN_VISTA") == "1":   # (5-dic) «Qué entra al video»: nunca arranca la IA grande
+        return None
     if _IA["gastado"] >= IA_TOPE_S:          # (2-dic) sin tiempo de IA en esta versión: al centro, sin guardar
         _IA["saltados"] += 1
         return None
@@ -381,19 +409,61 @@ def _por_la_ia(ruta, t, prompt=None):
     return [round(cx, 4), round(cy, 4), round(alto, 4)]
 
 
+# (18-dic, mejora 2374; LR-ASD, MIT, IJCV 2025: la boca y el SONIDO a la vez, con el motor local de esta PC) PROBADO con
+# la 017 del XV 13-dic (la festejada habla con micrófono, 4 caras de 5-8 % del alto): ella -0,44 y -0,30 de puntaje medio
+# en 4 s con pausas (ventaja de 1,67 y 1,38 sobre la segunda); en la prédica de la 010, con el pastor fuera de cuadro,
+# un invitado de la última fila daba -0,65 con 1,12 de ventaja (falso; el método de la boca también
+# elegía a un invitado). Gana la cara con al menos ASD_MIN y ASD_VENTAJA sobre la segunda; si es la única cara, solo si
+# habla claro (puntaje > 0). Si no está claro, como antes: la boca que se mueve y la IA de vista
+ASD_VENTANA_S = 4.0
+ASD_VENTAJA = 1.3
+ASD_MIN = -0.5
+
+
+def _asd_si():
+    try:
+        import mejoras
+        import ia_local
+        return bool(mejoras.activa(2374)) and ia_local.asd_disponible()
+    except Exception:
+        return False
+
+
+def _por_asd(ruta, t):
+    """(mejora 2374) (cx, cy, alto) de 0 a 1 de quien habla en t según LR-ASD (ASD_VENTANA_S alrededor), o None."""
+    try:
+        import ia_local
+        cs = ia_local.quien_habla(ruta, max(0.0, t - ASD_VENTANA_S / 2.0), ASD_VENTANA_S)
+    except Exception:
+        return None
+    if not cs:
+        return None
+    cs = sorted(cs, key=lambda c: -c[3])
+    mejor = cs[0]
+    if len(cs) == 1:
+        return [mejor[0], mejor[1], mejor[2]] if mejor[3] > 0 else None
+    if mejor[3] < ASD_MIN or mejor[3] - cs[1][3] < ASD_VENTAJA:
+        return None
+    return [mejor[0], mejor[1], mejor[2]]
+
+
 def quien_habla(ruta, t):
     """(1.8.7) (cx, cy, alto) de 0 a 1 de la cara de QUIEN HABLA en el segundo t, o None si no esta claro (entonces el
     plano no se acerca: abierto da mas contexto que una cara cualquiera). MEDIDO en NUESTRA BODA: con la cara mas
     grande del cuadro se centraba al padrino mientras hablaba el sacerdote, y la IA de vista sola, con un cuadro, no
     sabia quien bendecia. Primero la boca que se mueve (_por_la_boca); si no esta clara, la IA de vista con una cara
     dentro de su caja (_por_la_ia)."""
-    k = _cercano("habla5", ruta, t, HABLA_CERCA_S) or _clave("habla5", ruta, t)   # (2-dic) lo visto a < 0,5 s
+    asd = _asd_si()
+    tipo = "habla6" if asd else "habla5"         # (mejora 2374) con LR-ASD, otra cuenta (no la de la boca sola)
+    k = _cercano(tipo, ruta, t, HABLA_CERCA_S) or _clave(tipo, ruta, t)   # (2-dic) lo visto a < 0,5 s
     with _candado:
         c = _leer()
         if k and k in c:
             return c[k]
     try:
-        res = _por_la_boca(ruta, t)
+        res = _por_asd(ruta, t) if asd else None
+        if res is None:
+            res = _por_la_boca(ruta, t)
         if res is None:
             res = _ia_con_tope(_por_la_ia, ruta, t)
             if res is False:             # sin IA de vista: no se guarda (se mira otra vez la proxima)

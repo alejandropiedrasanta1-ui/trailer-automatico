@@ -29,7 +29,7 @@ COLOR = {"MAQUILLAJE": QColor("#8B57E0"), "IGLESIA": QColor("#1FA36A"), "FIESTA"
 COLOR_OSCURO = {"MAQUILLAJE": QColor("#5B33A8"), "IGLESIA": QColor("#0F7A4D"), "FIESTA": QColor("#A82E6C")}
 NOMBRE = {"MAQUILLAJE": "Maquillaje", "IGLESIA": "Iglesia", "FIESTA": "Fiesta"}
 ICONO = {"MAQUILLAJE": "pincel", "IGLESIA": "iglesia", "FIESTA": "fiesta"}
-TENUE = QColor("#8FA3A8")
+TENUE = QColor("#97ABB0")
 # momentos clave (etiquetas de vision_ia y «aplausos» del oido): texto e icono
 CLAVES = {"entrada": ("Entrada", "brillo"), "anillos": ("Anillos", "anillo"), "votos": ("Votos", "anillo"),
           "beso": ("Beso", "corazon"), "aplausos": ("Aplausos", "aplausos"), "brindis": ("Brindis", "copa"),
@@ -46,7 +46,10 @@ def hhmm(minutos):
     return "%02d:%02d" % ((minutos // 60) % 24, minutos % 60)
 
 
+@piezas.reloj_a_la_vista
 class LineaDia(QWidget):
+    # (15-dic, mejora 1191, MEDIDO: 21 despertares por segundo SIEMPRE, con la página Material escondida desde la 1.6)
+    # su reloj de 33 ms corre solo mientras se ve (reloj_a_la_vista lo arranca al mostrarse)
     limites_cambiados = Signal(dict)
     cuentas_vivas = Signal(dict)
     pide_minis = Signal(list)
@@ -70,7 +73,6 @@ class LineaDia(QWidget):
         self._destellos = []         # (1.6.0) [(pastilla, punto de la toma, punto de la pastilla)] de los momentos clave
         self._reloj = QTimer(self, interval=33)
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start()
         self.reescalar()
 
     def _tic(self):

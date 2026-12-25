@@ -1,0 +1,31 @@
+# El Python de las IAs SOLO DE ESTA PC (DATOS/ia_local/venv; nunca va al instalador): YOLO26, SAM 2.1, Qwen3, pyannote, Depth Anything 3.
+# Al día el 25-dic-2026. Lo pone PROGRAMA/herramientas/actualizar_librerias.ps1, que guarda lo de antes para volver.
+# torch, torchvision, torchaudio y torchcodec FIJOS: no hay torchvision para torch 2.15 ni 2.16 (la última, 0.29.2, es para 2.14.1) y
+# torchcodec 1.0 pide otro torch. Lo demás es lo último de PyPI.
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch==2.14.1+cu132
+torchvision==0.29.2+cu132
+torchaudio==2.11.1+cu132
+torchcodec==0.17.0+cu132
+ultralytics==8.4.255
+ultralytics-platform==0.2.22
+ultralytics-thop==2.2.7
+pyannote.audio==4.2.0
+transformers==5.27.1
+accelerate==1.16.0
+huggingface_hub==2.8.0
+tokenizers==0.23.3
+safetensors==0.8.0
+opencv-python==5.1.0.95
+numpy==2.5.5
+pillow==13.0.0
+scipy==1.18.1
+scikit-learn==1.10.0
+protobuf==7.37.1
+filelock==4.7.0
+httpcore2==2.18.2
+httpx2==2.18.2
+Pygments==2.21.1
+regex==2026.12.23
+typer==0.29.5
+mpmath==1.3.0                  # sympy 1.14 (lo pide torch) pide <1.4

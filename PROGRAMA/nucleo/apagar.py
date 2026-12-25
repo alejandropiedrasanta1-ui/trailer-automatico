@@ -16,7 +16,6 @@ programa se cae) y matar «ollama serve» dejaba vivo a su hijo, el que tiene el
 - restos(): al abrir. Lo anotado por un programa que ya no existe y sigue vivo, fuera.
 """
 import os
-import sys
 import json
 import time
 import threading
@@ -69,7 +68,7 @@ def _procesos():
         return out
     try:
         import subprocess
-        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, errors="replace", timeout=5)
         for linea in r.stdout.splitlines():
             partes = linea.split(None, 2)
             if len(partes) == 3 and partes[0].isdigit() and partes[1].isdigit():
@@ -82,10 +81,19 @@ def _procesos():
 def _creado(pid):
     """Hora de creación del proceso (para no confundirlo con otro que reusó el pid), o None si no existe."""
     if os.name != "nt":
+        # (17-dic, auditoría) en Mac devolvía 0,0 para CUALQUIER proceso vivo: tras un reinicio, el número anotado de un
+        # proceso nuestro que ya no existe podía ser el de otro programa y «restos» lo terminaba. La hora de arranque
+        # que da ps (al segundo, siempre igual para el mismo proceso) los distingue
         try:
             os.kill(pid, 0)
-            return 0.0
         except OSError:
+            return None
+        try:
+            import subprocess
+            r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
+                               errors="replace", timeout=5)
+            return r.stdout.strip() or None
+        except Exception:
             return None
     import ctypes
     from ctypes import wintypes
@@ -209,7 +217,7 @@ def soltar_ia(espera=3.0):
         return 0
     import urllib.request
     bases = {vision_ia.URL, "http://127.0.0.1:%d" % vision_ia.PUERTO_PROPIO,
-             "http://127.0.0.1:%d" % getattr(vision_ia, "PUERTO_GEMMA", 11440)}
+             vision_ia.url_gemma()}
     hechos = []
 
     def uno(base):
@@ -234,6 +242,25 @@ def soltar_ia(espera=3.0):
     for h in hilos:
         h.join(max(0.0, fin - time.time()))
     return len(hechos)
+
+
+def cerrar_ia(log=None):
+    """(4-dic, la persona: «cuando esté renderizando quita todas las IA locales... que solo trabaje el renderizado»)
+    Antes del render: la IA suelta la memoria de video y se CIERRAN los servidores de IA que arrancó el programa (Gemma,
+    nuestro Ollama, el motor CLIP...), los de la ventana y los del armado (anotados «IA: ...»). El Ollama de la persona
+    solo suelta su modelo. Si después hace falta (la revisión con IA del video final), cada uno se vuelve a abrir solo.
+    Devuelve cuántos procesos cerró. (4-dic) Primero se cierran (cerrar suelta su memoria al instante; pedirles que
+    descarguen el modelo tardaba hasta 5,7 s) y después solo queda pedírselo al Ollama de la persona."""
+    with _candado:
+        lista = _leer()
+    n = 0
+    for x in lista:
+        if str(x.get("que", "")).startswith("IA:") and _creado(x.get("pid", 0)) == x.get("creado"):
+            n += matar_arbol(x["pid"])
+    soltar_ia(espera=2.0)
+    if n and log:
+        log("Para el render: %d proceso(s) de la IA local cerrados; DaVinci tiene la tarjeta y el procesador para él solo." % n)
+    return n
 
 
 # --------------------------------------------------------------------------------------------- al cerrar / al abrir

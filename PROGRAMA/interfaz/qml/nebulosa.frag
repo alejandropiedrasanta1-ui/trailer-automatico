@@ -1,8 +1,9 @@
 #version 440
 // (1.7.7, la persona eligio «Nebulosa esmeralda») El fondo del programa: gas cosmico con ruido fractal deformado
 // (domain warping), un brillo dorado en lo mas denso y estrellas que titilan. Corre en la tarjeta de video (Qt Quick
-// ShaderEffect): la ventana de widgets NO se repinta por esto. Se compila a nebulosa.frag.qsb con
-//   pyside6-qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -o nebulosa.frag.qsb nebulosa.frag
+// ShaderEffect): la ventana de widgets NO se repinta por esto. Se compila con
+//   python PROGRAMA/herramientas/sombreador.py PROGRAMA/interfaz/qml/nebulosa.frag
+// (con la versión de Windows ya compilada dentro: 23-dic, MEDIDO, su primer pintado baja de 32 ms a 0,6; los mismos píxeles)
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {

@@ -1,12 +1,19 @@
 # Motor de las IA grandes (Gemma 4, CLIP, SigLIP 2, WavLM): lo que usan servidor_gemma.py y motor_clip.py.
-# Las mismas versiones que el motor_qwen de CineCaptions (probado en Windows con RTX 5070 Ti). torch va aparte
-# (preparar_ia.py elige el indice: cu132 / cpu en Windows, PyPI en Mac).
-transformers==5.24.1
+# Nacieron del motor_qwen de CineCaptions; desde el 17-dic van más nuevas (probado en Windows con RTX 5070 Ti). torch va aparte
+# (preparar_ia.py elige el indice: cu132 / cpu en Windows, PyPI en Mac), y con el torchvision.
+transformers==5.27.1
 accelerate==1.16.0
 safetensors==0.8.0
 tokenizers==0.23.3
-huggingface_hub==2.5.0
+huggingface_hub==2.8.0
 numpy==2.5.5
 pillow==13.0.0
 sentencepiece==0.2.3
-protobuf==7.36.2
+protobuf==7.37.1
+# (25-dic) un solo Python para todas: lo que piden las personas enteras (D-FINE + ViTPose++), SAM 2.1, la profundidad de las fotos y quién
+# habla (motor_local.py, que antes tenía su propio Python solo en una PC), y el oído (AST y CLAP)
+scipy==1.18.1
+opencv-python-headless==5.1.0.95; sys_platform == "win32"
+opencv-python-headless==5.0.0.93; sys_platform == "darwin"        # la 5.1 pide macOS 15
+einops==0.8.2
+soxr==1.2.0

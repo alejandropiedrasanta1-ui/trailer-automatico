@@ -5,6 +5,9 @@
 #   publico = true: la version para las actualizaciones publicas (sin musica, SFX ni fuente con licencia), la que sube
 #   PROGRAMA/herramientas/publicar_version.ps1 al repositorio trailer-automatico-releases.
 name: Instaladores Mac
+# (20-dic) el nombre dice cuál es: con las dos lanzadas en el mismo segundo, publicar_version.ps1 y
+# construir_desde_windows.ps1 tomaban la MISMA y a la publicación le faltaba su «Actualizar_».dmg
+run-name: Instaladores Mac ${{ inputs.publico && 'publico' || 'completo' }}
 on:
   workflow_dispatch:
     inputs:
@@ -12,6 +15,10 @@ on:
         description: "Version publica para actualizaciones (sin musica)"
         type: boolean
         default: false
+      equipo:
+        description: "En que Mac se compila: macos-15 (la de siempre) | macos-26, si la otra esta atascada. Las librerias son las mismas (requisitos_mac.txt)"
+        type: string
+        default: macos-15
 jobs:
   mac:
     strategy:
@@ -19,16 +26,21 @@ jobs:
       matrix:
         include:
           - nombre: AppleSilicon
-            runner: macos-15
+            runner: ${{ inputs.equipo }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
+      # (5-dic) el instalador completo ya no cabia en el disco de la Mac de GitHub: fuera lo que no se usa
+      - name: Liberar espacio
+        run: |
+          df -h / | tail -1
+          sudo rm -rf "$HOME/Library/Android/sdk" "$HOME/.android" /usr/local/share/dotnet "$HOME/.dotnet" 2>/dev/null || true
+          df -h / | tail -1
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
-      - name: ffmpeg de respaldo (si no se puede bajar el estatico)
-        run: brew install ffmpeg || true
+          python-version: '3.14'      # (4-dic) como Windows (compression.zstd)
+      # (4-dic) sin el ffmpeg de Homebrew: la app lleva el suyo (estatico) y la autoprueba revisa ESE
       - name: Compilar
         env:
           TRAILER_PYTHON: python3
@@ -36,6 +48,31 @@ jobs:
           TRAILER_SIN_MUSICA: ${{ inputs.publico && '1' || '0' }}
           TRAILER_CLAVE: ${{ !inputs.publico && secrets.TRAILER_CLAVE || '' }}
         run: bash PROGRAMA/compilar/mac/construir_mac.sh
+      # (25-dic, PASO con la 1.9.146: la descarga del .dmg se corto y se publico el trozo, con SU huella) la huella y el tamano de lo que
+      # salio de aqui, junto al .dmg y en la hoja de la ejecucion: lo bajado se compara con esto antes de publicarlo. Y que se monta
+      - name: La huella del .dmg
+        run: |
+          cd "INSTALADORES/Mac"
+          for f in *.dmg; do
+            hdiutil attach "$f" -nobrowse -noverify -readonly -mountpoint "$RUNNER_TEMP/mira" >/dev/null
+            hdiutil detach "$RUNNER_TEMP/mira" -force -quiet
+            shasum -a 256 "$f" | tee "$f.sha256"
+            echo "$f · $(stat -f%z "$f") bytes · sha256 $(cut -c1-64 "$f.sha256")" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      # (25-dic) el programa RECIEN compilado, con sus dos estilos («Isla» y el de siempre): se pinta, se mueve, se cierra
+      # (compilar/mac/probar_estilos.py). Las fotos van en su propio Artifact; si algo falla no detiene el instalador: se ve ahi
+      - name: Los dos estilos de la ventana
+        id: estilos
+        continue-on-error: true
+        timeout-minutes: 15
+        run: python3 PROGRAMA/compilar/mac/probar_estilos.py --programa trailer_automatico_mac/dist/TrailerAutomatico.app --salida estilos --solo ${{ inputs.publico && 'isla,clasico' || 'isla,clasico,retina,recorrido,primera' }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.estilos.outcome != 'skipped' }}
+        with:
+          name: Estilos-ventana-${{ matrix.nombre }}${{ inputs.publico && '-publico' || '' }}
+          path: estilos
+          if-no-files-found: ignore
+          retention-days: 5
       # la ventana nativa del instalador (1.5.7) en una simulacion, para ver el diseno sin instalar nada
       - name: Capturas de la ventana del instalador
         if: ${{ !inputs.publico }}
@@ -61,6 +98,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: Trailer-automatico-Mac-${{ matrix.nombre }}${{ inputs.publico && '-publico' || '' }}
-          path: "3 INSTALADORES/Mac/*.dmg"
+          path: |
+            INSTALADORES/Mac/*.dmg
+            INSTALADORES/Mac/*.sha256
+            INSTALADORES/Mac/*.macos
           if-no-files-found: error
           retention-days: 3

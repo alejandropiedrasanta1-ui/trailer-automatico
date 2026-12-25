@@ -27,8 +27,6 @@ TRANSICIONES = {
     "negro": ["mWedding 2 Transition Dim"],
     "desaturar": ["mWedding 2 Transition Desaturation"],
 }
-# (de la medida de la referencia: plantilla_ref) como cambia la imagen en el corte -> el rol de la transicion
-ROL_DE_CAMBIO = {"fundido": "suave", "destello": "luz", "negro": "negro", "desenfoque": "suave", "gris": "desaturar"}
 _CACHE = {"drfx": None, "n": {}}
 
 
@@ -105,7 +103,9 @@ TITULOS = {
     "nombres": ["mWedding 2 Title 03", "mWedding Title 04", "mWedding Lower3rd 04", "mWedding Lower3rd 10"],
     "fecha": ["mWedding 2 Date 01"],
     "capitulo": ["mWedding 2 Title 03", "mWedding 2 Title 04", "mWedding Title 06"],
-    "frase": ["mWedding 2 Description 01", "mWedding 2 Title 07", "mWedding Title 13", "mWedding 2 Description 02"],
+    # (18-dic) sin «mWedding Title 13»: su frase es diminuta junto a su palabra vertical, que ocupa el 70 % del alto y no
+    # deja agrandarla (MEDIDO: a lo más ×1,27, la frase en ~2 % del alto: no se lee)
+    "frase": ["mWedding 2 Description 01", "mWedding 2 Title 07", "mWedding 2 Description 02"],
     "gracias": ["mWedding 2 Title 06", "mWedding Title 07"],
     "final": ["mWedding 2 Date 02", "mWedding Lower3rd 05"],
     "icono": ["mWedding Add-on %02d" % k for k in range(1, 11)],
@@ -178,7 +178,12 @@ def valor(campo, datos):
             v = "“%s”" % v.strip("\"“”")
     else:
         v = datos.get(base) or ""
-    return v.upper() if campo.isupper() or campo.split("_")[0].isupper() else v
+    if campo.isupper() or campo.split("_")[0].isupper():
+        return v.upper()
+    if base in ("nombres", "nombres_lineas", "lugar", "principal", "secundario", "palabra", "frase", "frase_comillas"):
+        import letra_cabe                            # (25-dic) ese renglón es de minúsculas en el título (muchos, manuscritos): no en MAYÚSCULAS
+        v = letra_cabe.como_se_escribe(v, "script", nombres, base != "frase" and v.replace("\n", " ") == nombres, base == "lugar")
+    return v
 
 
 INTROS = ["mWedding 2 Intro %02d" % k for k in range(1, 8)]     # efectos: van sobre la primera toma (AddEffect)
@@ -222,15 +227,8 @@ _ESTILO_NORMAL = ("regular", "normal", "book", "roman")
 
 
 def _carpetas_fuentes():
-    if os.name == "nt":
-        ap, pd = os.environ.get("APPDATA", ""), os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
-        return [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
-                os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
-                os.path.join(ap, "Blackmagic Design", "DaVinci Resolve", "Support", "Fusion", "Fonts"),
-                os.path.join(pd, "Blackmagic Design", "DaVinci Resolve", "Fusion", "Fonts")]
-    h = os.path.expanduser("~")
-    return ["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
-            os.path.join(h, "Library", "Fonts")]
+    import rutas
+    return rutas.carpetas_fuentes_equipo()
 
 
 def _nombres_tabla(f, base):
@@ -339,14 +337,28 @@ def cuadros_animacion(texto):
 
 
 def utilizable(nombre, dur=None, texto=None):
-    """None si el título del pack sirve (todas sus letras en el equipo); si no, el motivo. (Un clip más corto que su
-    animación sí sirve: titulo_en_item alarga el rango de su composición, PROBADO en DaVinci.)"""
+    """None si el título del pack sirve (todas sus letras en el equipo y, con la mejora 2507, su animación cabe en un
+    clip de `dur` cuadros); si no, el motivo. (Apagada la 2507, un clip más corto se aceptaba alargando el rango de su
+    composición en titulo_en_item: el 21-dic eso no bastó y el render falló.)"""
     texto = texto if texto is not None else setting("Titles", nombre)
     if not texto:
         return "no está en el pack"
     faltan = faltan_fuentes(texto)
     if faltan:
         return "falta la letra %s en el equipo" % ", ".join(faltan)
+    # (21-dic, mejora 2507; VISTO dos veces el 21-dic: el VIDEO DRON «Failed» al 95 % con «KFS cannot get Parameter for
+    # Fotogramas clave at time 110» —su tarjeta final de 92 cuadros con un título de 120, aunque el rango de la
+    # composición ya llegaba a 122—) alargar la composición no siempre basta: el título va solo si su animación cabe
+    # en el clip; si no, otro del mismo papel o el diseño propio
+    try:
+        import mejoras
+        estricto = mejoras.activa(2507)
+    except Exception:
+        estricto = True
+    if estricto and dur:
+        n_anim = cuadros_animacion(texto)
+        if n_anim and n_anim > int(dur):
+            return "su animación (%d cuadros) no cabe en el clip de %d" % (n_anim, int(dur))
     return None
 
 
@@ -369,14 +381,76 @@ def _estilo_instalado(familia, estilo):
     return None
 
 
+# (25-dic) Las letras que el programa no puede repartir (rutas.EN_LUGAR_DE): {familia: {fina/gruesa: (familia, estilo, cuánto crece su Size para
+# que la letra mida lo mismo, lo que se le quita al espacio entre letras para que el renglón ocupe lo mismo)}}. MEDIDO en DaVinci en el crédito
+# de la intro: sin lo segundo, «UN FILM DE» se pegaba a «CINEMA PRODUCTIONS». LEMON MILK dibuja las minúsculas como mayúsculas y su pareja
+# no: el texto pasa a mayúsculas
+PAREJAS = {"lemon milk": {"fina": ("Outfit", "Light", 1.087, 0.012), "gruesa": ("Outfit", "ExtraBold", 1.055, 0.0)}}
+
+
+def _pareja(familia, estilo):
+    """Lo que va en lugar de esa letra en ESTE equipo (un valor de PAREJAS), o None si está instalada o no es de esas."""
+    if not isinstance(familia, str):
+        return None
+    # sin estilo escrito es la gruesa: así viene «CINEMA PRODUCTIONS» en el molde
+    f, e = " ".join(familia.lower().split()), " ".join((estilo if isinstance(estilo, str) else "Bold").lower().split())
+    p, hay = PAREJAS.get(f), fuentes_del_equipo()
+    if p is None or not hay or (f, e) in hay:
+        return None
+    return p["fina" if "light" in e or "thin" in e or e in _ESTILO_NORMAL else "gruesa"]
+
+
+def parejas_de_letra(timeline, log=print):
+    """(25-dic) En la línea ACTIVA —la copia del evento, nunca la plantilla—: cada texto de Fusion con una letra que no se puede repartir y que
+    este equipo no tiene pasa a su pareja. Sin eso Fusion no procesa la composición (el crédito de la intro) y el render falla al 4 %.
+    Donde la letra esté instalada no toca nada. Devuelve cuántos textos cambió."""
+    if not any(_pareja(f, e) for f in PAREJAS for e in ("Light", "Regular", "Bold")):
+        return 0
+    n = 0
+    for pista in range(1, int(timeline.GetTrackCount("video") or 0) + 1):
+        for it in timeline.GetItemListInTrack("video", pista) or []:
+            try:
+                comps = [it.GetFusionCompByIndex(k) for k in range(1, int(it.GetFusionCompCount() or 0) + 1)]
+            except Exception:
+                continue
+            for comp in comps:
+                for tipo, pres in (("MultiText", ["Text%d." % k for k in range(1, 9)]), ("TextPlus", [""])):
+                    try:
+                        herrs = list((comp.GetToolList(False, tipo) or {}).values())
+                    except Exception:
+                        continue
+                    for h in herrs:
+                        for pre in pres:
+                            try:
+                                otra = _pareja(h.GetInput(pre + "Font"), h.GetInput(pre + "Style"))
+                                if not otra:
+                                    continue
+                                texto, tam = h.GetInput(pre + "StyledText"), h.GetInput(pre + "Size")
+                                h.SetInput(pre + "Font", otra[0])
+                                h.SetInput(pre + "Style", otra[1])
+                                if isinstance(texto, str) and texto != texto.upper():
+                                    h.SetInput(pre + "StyledText", texto.upper())
+                                h.SetInput(pre + "Size", (tam if isinstance(tam, (int, float)) else 0.08) * otra[2])
+                                if otra[3]:
+                                    aire = h.GetInput(pre + "CharacterSpacing")
+                                    h.SetInput(pre + "CharacterSpacing", (aire if isinstance(aire, (int, float)) else 1.0) - otra[3])
+                                n += 1
+                            except Exception:
+                                continue
+    if n:
+        log("«%s»: %d textos con la letra Outfit: la de la plantilla no está en este equipo." % (timeline.GetName(), n))
+    return n
+
+
 def arreglar_titulos(timeline, log=print):
     """(2-dic) ANTES DEL RENDER, en la línea ACTIVA (quien llama la pone): lo que haría fallar el render de un título
     de Fusion se arregla en su sitio (VISTO: 3 videos de 3 «Failed» por esto):
       - un título (composición sin MediaIn) con un KeyStretcher cuya animación pasa del final: el rango de la
         composición se alarga hasta ella (PROBADO: la tarjeta final de 72 cuadros con GlobalEnd 130 se dibuja entera);
+      - una letra que el programa no reparte (LEMON MILK) y el equipo no tiene: su pareja (parejas_de_letra);
       - un Text+ con una letra que no está en el equipo: otro estilo instalado de esa familia (Lato Regular -> Light).
     Devuelve cuántos arregló."""
-    rango = letra = 0
+    rango, letra = 0, parejas_de_letra(timeline, log)
     vistas = set()
     for pista in range(1, int(timeline.GetTrackCount("video") or 0) + 1):
         for it in timeline.GetItemListInTrack("video", pista) or []:
@@ -420,7 +494,7 @@ def arreglar_titulos(timeline, log=print):
                 except Exception:
                     continue
     if rango or letra:
-        log("Antes del render: «%s»: %d títulos con su animación completa y %d textos con otra letra de su familia." % (
+        log("Antes del render: «%s»: %d títulos con su animación completa y %d textos con otra letra." % (
             timeline.GetName(), rango, letra))
     return rango + letra
 
@@ -519,6 +593,125 @@ def llenar(macro, ranuras_, datos):
 
 
 VELO = 0.4                       # lo oscuro del velo detras de los titulos del pack (0 = sin velo)
+# (8-dic, la persona: «aparece una sombra en el centro cuando salen los captions») el velo era un óvalo fijo en el
+# CENTRO del cuadro (0,95 x 0,5) que salía entero antes que las letras, aunque la frase fuera abajo. Ahora su forma
+# es la propia letra desenfocada (Blur del macro): una sombra suave pegada a cada letra, que entra con ella y va
+# donde vaya el texto. Si el Blur no se puede poner, queda el óvalo de antes.
+VELO_SOMBRA = 0.6                # lo oscuro de la sombra pegada a las letras
+VELO_SOMBRA_BLUR = 10            # cuánto se desenfoca la letra para hacer su sombra (px)
+# (18-dic, la persona: «que los textos se lean bien»; PROBADO en DaVinci, proyecto PRUEBA TEXTOS: la frase de
+# «mWedding 2 Description 01» —serif fina— sobre el vestido blanco no se leía; la letra desenfocada usada TAL CUAL de
+# máscara daba una sombra casi nula: una letra fina desenfocada 14 px se queda en ~5 % de alfa) la letra desenfocada
+# pasa por una BitmapMask (su alfa, High VELO_SOMBRA_ALTO: lo que pase de eso, sombra entera) con el borde difuminado
+# (SoftEdge VELO_SOMBRA_BORDE): un halo oscuro y suave pegado a las letras, que entra y sale con ellas (no un óvalo ni
+# una caja). (la persona, al verla con High 0,12, desenfoque 18 y 0,8: «no tan brusco las sombras»: manchas oscuras
+# alrededor de la letra script; 0,5/30/0,55 ya no se veía; 0,15/10/borde 0,02/0,6 = suave y se lee sobre el encaje)
+VELO_SOMBRA_ALTO = 0.15
+VELO_SOMBRA_BORDE = 0.02
+VELO_SOMBRA_SIN_MASCARA = (14, 0.9)   # (desenfoque, oscuro) si no hay BitmapMask: la sombra de antes
+# (18-dic, la persona: «MÁS GRANDE EL TEXTO, CASI NI SE LEE») MEDIDO en DaVinci (proyecto PRUEBA TEXTOS: cada título
+# sobre negro con textos de una XV, y otra vez con «Content Scale» 1,5 para saber desde dónde crece; herramienta en el
+# mapa, tema pack): cuánto se agranda cada título con su «Content Scale» (la letra principal en ~5 % del alto del cuadro;
+# los de letra ya grande casi no cambian) · dónde quedan sus letras a escala 1 (x0, x1, y0, y1, fracción del cuadro, y
+# hacia abajo) · el punto desde el que crece (su «Content Position», y hacia abajo) · el largo de cada línea (CAMPOS) con
+# que se midió: si el texto real es más largo, la caja se ensancha igual. Nunca se sale: pasado el margen se corre
+# («Content Position») y, si no cabe, se achica (hasta ESCALA_TITULO_MIN). En vertical, ver agrandar()
+TAMANO_TITULO = {
+    "mWedding 2 Title 03":         (1.3, (0.252, 0.748, 0.313, 0.691), (0.5, 0.5), [4, 23, 22]),
+    "mWedding Title 04":           (1.35, (0.139, 0.602, 0.447, 0.557), (0.5, 0.5), [12, 7]),
+    "mWedding Lower3rd 04":        (1.6, (0.075, 0.351, 0.707, 0.858), (0.214, 0.785), [7, 23]),
+    "mWedding Lower3rd 10":        (1.7, (0.173, 0.286, 0.731, 0.831), (0.177, 0.794), [7, 11]),
+    "mWedding 2 Date 01":          (1.25, (0.398, 0.601, 0.381, 0.658), (0.5, 0.5), [9, 11]),
+    "mWedding 2 Title 04":         (1.1, (0.241, 0.758, 0.469, 0.533), (0.5, 0.5), [23]),
+    "mWedding 2 Description 01":   (2.4, (0.358, 0.641, 0.867, 0.891), (0.5, 0.874), [36]),
+    "mWedding 2 Title 07":         (1.0, (0.157, 0.843, 0.469, 0.548), (0.5, 0.5), [34]),
+    "mWedding Title 13":           (1.25, (0.416, 0.841, 0.153, 0.848), (0.5, 0.5), [12, 36]),
+    "mWedding 2 Description 02":   (2.0, (0.354, 0.645, 0.849, 0.876), (0.5, 0.858), [36]),
+    "mWedding 2 Title 06":         (1.1, (0.170, 0.828, 0.472, 0.549), (0.5, 0.5), [33, 7]),
+    "mWedding Title 07":           (2.0, (0.322, 0.608, 0.330, 0.631), (0.5, 0.5), [2, 33]),
+    "mWedding 2 Date 02":          (1.4, (0.355, 0.643, 0.467, 0.886), (0.5, 0.5), [14, 7, 9]),
+    "mWedding Lower3rd 05":        (2.0, (0.130, 0.254, 0.757, 0.859), (0.192, 0.793), [10, 7]),
+}
+MARGEN_TITULO = (0.05, 0.06)     # (a los lados, arriba y abajo) que las letras no pasen de ahí
+MARGEN_TITULO_V = (0.05, 0.08)   # en vertical (arriba y abajo, lo que tapan las apps del celular)
+ESCALA_TITULO_MIN = 0.6
+ESCALA_TITULO_MIN_V = 0.3        # en vertical se achica más antes que cortar las letras
+ESCALAS_PUESTAS = {}             # nombre: la última escala puesta (para las pruebas)
+
+
+def _largo_linea(s):
+    return max([len(x) for x in str(s or "").splitlines()] or [0])
+
+
+def agrandar(comp, macro, nombre, datos):
+    """(18-dic) El título del pack a su tamaño legible (TAMANO_TITULO), sin que sus letras salgan del cuadro: corre su
+    «Content Position» si se pasa del margen y lo achica si ni así cabe. Devuelve la escala puesta o None."""
+    medida = TAMANO_TITULO.get(nombre)
+    if not medida or macro is None:
+        return None
+    try:
+        an = float(comp.GetPrefs("Comp.FrameFormat.Width") or 0)
+        al = float(comp.GetPrefs("Comp.FrameFormat.Height") or 0)
+    except Exception:
+        an = al = 0.0
+    if an <= 0 or al <= 0:                       # sin saber el cuadro: se queda como viene
+        return None
+    # (18-dic, MEDIDO en una línea 1080x1920, PRUEBA TEXTOS) en vertical el «mLetterbox» del título (modo llenar, 1)
+    # agranda su diseño 16:9 hasta el alto: la letra guarda su tamaño respecto del alto, pero solo se ve el centro del
+    # ancho del diseño (v = 31,6 %): los títulos se cortaban por los lados y los Lower3rd quedaban fuera del cuadro.
+    # Todo se cuenta en el diseño 16:9: lo visible es [0,5 - v/2, 0,5 + v/2] de ancho y el alto entero
+    v, (mx, my), piso = 1.0, MARGEN_TITULO, ESCALA_TITULO_MIN
+    if al > an:
+        mx, my = MARGEN_TITULO_V
+        piso = ESCALA_TITULO_MIN_V
+        try:
+            cajas = list((comp.GetToolList(False, "Letterbox") or {}).values())
+            llenar = all(int(c.GetInput("Mode") or 0) == 1 for c in cajas) if cajas else True
+        except Exception:
+            llenar = True
+        if llenar:
+            v = min(1.0, (an / al) * (1080.0 / 1920.0))
+    lo_x, hi_x = 0.5 - v / 2 + mx * v, 0.5 + v / 2 - mx * v
+    lo_y, hi_y = my, 1 - my
+    esc, (x0, x1, y0, y1), (px, py), refs = medida
+    ids = {}
+    for i in (macro.GetInputList() or {}).values():
+        a = i.GetAttrs()
+        ids.setdefault(a.get("INPS_Name"), (a.get("INPS_ID"), i))
+    if "Content Scale" not in ids or ids["Content Scale"][1].GetConnectedOutput() is not None:
+        return None                              # sin el control (o animado): no se toca
+    r = 1.0
+    for campo, ref in zip(CAMPOS.get(nombre, []), refs):
+        if ref:
+            r = max(r, _largo_linea(valor(campo, datos)) / float(ref))
+    cx, w = (x0 + x1) / 2.0, (x1 - x0) * r
+    x0, x1 = cx - w / 2.0, cx + w / 2.0
+    esc = max(piso, min(esc, (hi_x - lo_x) / max(w, 1e-3), (hi_y - lo_y) / max(y1 - y0, 1e-3)))
+
+    def corrimiento(a, b, p, lo, hi):
+        a, b = p + (a - p) * esc, p + (b - p) * esc
+        if b - a > hi - lo:                      # ni en el piso cabe (un texto larguísimo): centrado
+            return (lo + hi) / 2.0 - (a + b) / 2.0
+        return (lo - a) if a < lo else (hi - b) if b > hi else 0.0
+    dx, dy = corrimiento(x0, x1, px, lo_x, hi_x), corrimiento(y0, y1, py, lo_y, hi_y)
+    pos = ids.get("Content Position")
+    if dx or dy:
+        if pos is not None and pos[1].GetConnectedOutput() is None:
+            v = macro.GetInput(pos[0])
+            v = [v[k] for k in sorted(v)] if isinstance(v, dict) else list(v)
+            macro.SetInput(pos[0], {1: float(v[0]) + dx, 2: float(v[1]) - dy, 3: 0.0})   # (en Fusion, y hacia arriba)
+        else:                                    # no se puede correr: lo que quepa desde su punto
+            for a, b, p, lo, hi in ((x0, x1, px, lo_x, hi_x), (y0, y1, py, lo_y, hi_y)):
+                if not lo < p < hi:                  # su punto queda fuera de lo visible: ni agrandado entra
+                    return None
+                if a < p:
+                    esc = min(esc, (p - lo) / (p - a))
+                if b > p:
+                    esc = min(esc, (hi - p) / (b - p))
+            esc = max(piso, esc)
+    macro.SetInput(ids["Content Scale"][0], round(esc, 3))
+    ESCALAS_PUESTAS[nombre] = (round(esc, 3), round(dx, 3), round(dy, 3))
+    return esc
 
 
 def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
@@ -575,10 +768,40 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
         except Exception:
             pass
         llenar_campos(macro, ranuras_vivas(macro), nombre, datos)
+        try:                                         # (18-dic) a un tamaño que se lea, sin salirse del cuadro
+            agrandar(comp, macro, nombre, datos)
+        except Exception:
+            pass
         salida = comp.FindTool("MediaOut1")
         mezcla = comp.FindTool("VeloMerge")
         if mezcla is not None:
             mezcla.ConnectInput("Foreground", macro)
+            try:                                    # (8-dic) la sombra sigue a las letras, no un óvalo en el centro
+                velo_t = comp.FindTool("Velo")
+                blur = comp.FindTool("VeloSombra") or comp.AddTool("Blur", -32768, -32768)
+                if velo_t is not None and blur is not None:
+                    blur.SetAttrs({"TOOLS_Name": "VeloSombra"})
+                    blur.SetInput("XBlurSize", float(VELO_SOMBRA_BLUR))
+                    blur.ConnectInput("Input", macro)
+                    mascara = blur
+                    try:                            # (18-dic) la letra desenfocada, reforzada (VELO_SOMBRA_ALTO)
+                        bm = comp.FindTool("VeloLetras") or comp.AddTool("BitmapMask", -32768, -32768)
+                        bm.SetAttrs({"TOOLS_Name": "VeloLetras"})
+                        if bm.ConnectInput("Image", blur) is not False:
+                            for k_, v_ in (("Channel", "Alpha"), ("Low", 0.0), ("High", float(VELO_SOMBRA_ALTO)),
+                                           ("SoftEdge", float(VELO_SOMBRA_BORDE))):
+                                bm.SetInput(k_, v_)
+                            mascara = bm
+                    except Exception:
+                        mascara = blur
+                    oscuro = float(VELO_SOMBRA)
+                    if mascara is blur:                  # sin BitmapMask: la sombra de antes
+                        blur.SetInput("XBlurSize", float(VELO_SOMBRA_SIN_MASCARA[0]))
+                        oscuro = float(VELO_SOMBRA_SIN_MASCARA[1])
+                    if velo_t.ConnectInput("EffectMask", mascara) is not False:
+                        velo_t.SetInput("TopLeftAlpha", oscuro)
+            except Exception:
+                pass
         if salida is not None:
             salida.ConnectInput("Input", mezcla or macro)
         try:
@@ -674,7 +897,7 @@ def carpetas_packs():
     """Donde viven los packs de video de la persona (PLUGINS: fuera del repo). TRAILER_PACKS_DIR, DATOS/packs (en el
     programa instalado, un enlace a PLUGINS) y, desde el codigo, la carpeta PLUGINS al lado de PROGRAMA."""
     import rutas
-    # (1.9.40) la carpeta vive en PROGRAMA/plugins (la raiz solo lleva PROGRAMA y 3 INSTALADORES); PLUGINS en la raiz,
+    # (1.9.40) la carpeta vive en PROGRAMA/plugins (la raiz solo lleva PROGRAMA y INSTALADORES); PLUGINS en la raiz,
     # por si queda de antes
     out = [os.environ.get("TRAILER_PACKS_DIR") or "", os.path.join(rutas.DATOS, "packs"),
            os.path.join(rutas.PROGRAMA, "plugins"), os.path.join(os.path.dirname(rutas.PROGRAMA), "PLUGINS")]

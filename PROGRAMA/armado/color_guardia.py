@@ -37,7 +37,6 @@ MAS_NEGROS = 1.5                         # % de negros aplastados que puede suma
 SAT_TOPE = 1.12                          # (1.9.28: 1,20 -> 1,12 con VIVEZA 1,10; caras saturadas) color relativo p95 del final contra la toma (1.8.7: 1,0; MEDIDO: quitar una
                                          # dominante sube el color un 4 % en la mediana y el guardia deshacia la
                                          # correccion en 24 de 145 planos; los casos de +16-20 % se siguen frenando)
-SAT_MARGEN = 0.004
 LUZ_REL = 0.10                           # (1.8.7) color relativo = radio Cb/Cr / (luz + esto): lo oscuro no se dispara
 SAT_MARGEN_REL = 0.01
 EXPOSICION_MAX = 0.10                    # cuanto pueden moverse los medios (igualar sin desfigurar)

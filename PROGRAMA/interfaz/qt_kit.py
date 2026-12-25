@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """qt_kit.py - Lo minimo del kit de interfaz de CineCaptions que usa la escena de Inicio (escena_go, estilos_inicio,
-orbe_mecanica, boton_go): fuentes en pixeles, trabajo en un hilo e iconos de linea."""
+orbe_mecanica): fuentes en pixeles, trabajo en un hilo e iconos de linea."""
 import threading
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -49,10 +49,42 @@ class _Mensajero(QObject):
             try:
                 self._al_terminar(r, e)
             except Exception:
-                pass
+                # (17-dic, auditoría) antes se perdía sin rastro (79 llamadas): un error en un «listo» dejaba un botón o
+                # una marca trabados y nadie sabía por qué. Al registro, sin tumbar la ventana
+                try:
+                    import logging
+                    logging.getLogger("trailer").exception("Error al terminar un trabajo en hilo (%s)" % getattr(
+                        self._al_terminar, "__qualname__", "?"))
+                except Exception:
+                    pass
 
 
 _VIVOS = set()
+
+
+class Avisador(QObject):
+    """(22-dic) Como _Mensajero, pero para MUCHAS veces: lo que un hilo va contando llega a funcion(...) EN EL HILO DE LA
+    VENTANA. Se crea en ese hilo y se llama desde cualquiera; quien lo usa lo guarda mientras dure el trabajo."""
+    dice = Signal(object)
+
+    def __init__(self, funcion):
+        super().__init__()
+        self._funcion = funcion
+        self.dice.connect(self._llega)
+
+    @Slot(object)
+    def _llega(self, datos):
+        try:
+            self._funcion(*datos)
+        except Exception:
+            import logging
+            logging.getLogger("trailer").exception("Error al contar el avance de un hilo")
+
+    def __call__(self, *datos):
+        try:
+            self.dice.emit(datos)
+        except RuntimeError:                         # la ventana ya se cerró
+            pass
 
 
 def correr_en_hilo(contexto, trabajo, al_terminar, baja=False):
@@ -65,7 +97,12 @@ def correr_en_hilo(contexto, trabajo, al_terminar, baja=False):
             r, e = trabajo(), None
         except BaseException as ex:
             r, e = None, ex
-        m.listo.emit(r, e)
+        try:
+            m.listo.emit(r, e)
+        except RuntimeError:
+            # (17-dic, VISTO 14-dic: «Error en el hilo … RuntimeError: Signal source has been deleted» al cerrar con un
+            # trabajo en su hilo) la ventana ya no está: no hay a quién entregarlo, y no es un error de la persona
+            _VIVOS.discard(m)
     threading.Thread(target=correr, daemon=True).start()
 
 

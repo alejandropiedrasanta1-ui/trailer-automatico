@@ -1,0 +1,16 @@
+# Librerías del programa en Mac (Apple Silicon), con su versión EXACTA (Python 3.14): las mismas de Windows (compilar/requisitos.txt).
+# Las instala construir_mac.sh. Al día el 25-dic-2026. MediaPipe, nunca: manda métricas a Google.
+# macOS mínimo que piden sus binarios (LC_BUILD_VERSION, mirado dentro de cada rueda): PySide6 6.12 y onnxruntime 1.32, macOS 14;
+# OpenCV 5.1, macOS 15 (compilada en la Mac de GitHub con macOS 15, en una con macOS 14 no se podría confiar en ella): por eso 5.0.
+PySide6==6.12.1
+numpy==2.5.5
+pillow==13.0.0
+onnxruntime==1.32.0
+opencv-python-headless==5.0.0.93
+certifi==2026.11.20
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+cryptography==51.0.1
+# el disco .dmg. Hay 2.0.0 (ya sin hdiutil, que Apple quita en macOS 27; y falla si un archivo no cupo, en vez de dejar el disco a medias),
+# pero pide probarla en una Mac: con ella, en dmg/ajustes_dmg.py, size va en «MiB» (la «m» pasó a ser decimal)
+dmgbuild==1.6.7

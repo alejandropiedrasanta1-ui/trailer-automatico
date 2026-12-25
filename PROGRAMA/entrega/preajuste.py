@@ -12,6 +12,9 @@ manda en H.265) y h264_passes editados, importado (resolve.ImportRenderPreset) y
     recursos/render/TRAILER AUTOMATICO 1080p.xml   H.265 NVIDIA, Main10, 1920x1080, 25 000 kb/s, 2 pasadas, AAC 320
     recursos/render/TRAILER AUTOMATICO 4K.xml      lo mismo en 3840x2160 a 80 000 kb/s (Ajustes > «Entregar en 4K»)
 
+(16-dic, mejora 2107, la persona: «SIEMPRE USA ESTE») Primero va «H.265 Master», el de DaVinci: los dos de arriba
+quedan solo si DaVinci no lo tiene o no carga.
+
 Si el preajuste ya existe en DaVinci se usa el que hay (la persona puede retocarlo en Entrega y guardarlo con el mismo
 nombre): solo se importa si falta.
 """
@@ -31,8 +34,45 @@ def _formato_bien(project):
         return True
 
 
+MAESTRO = "H.265 Master"      # (mejora 2107) el preajuste de DaVinci que la persona quiere SIEMPRE
+
+
+_mejora = rutas.mejora
+
+
+def _poner_maestro(project, cuatro_k, log):
+    """(mejora 2107, 16-dic, la persona —con la captura del menú de Entrega—: «H.265 Master… SIEMPRE USA ESTE») El
+    preajuste «H.265 Master» que trae DaVinci, en todo render (versiones, plantillas, vertical, «Renderizar lo editado»):
+    se carga y se pone el tamaño (1920x1080, o 3840x2160 con «Entregar en 4K»; el vertical lo pone después quien llama,
+    como siempre). Lo demás (formato, códec, calidad, audio) es el del preajuste. True si quedó; si DaVinci no lo tiene o
+    no carga un video, False y va el preajuste de antes (TRAILER AUTOMATICO 1080p/4K)."""
+    if MAESTRO not in (project.GetRenderPresetList() or []):
+        if log:
+            log("Aviso: DaVinci no tiene el preajuste «%s»: va «%s»." % (MAESTRO, NOMBRE_4K if cuatro_k else NOMBRE))
+        return False
+    if not project.LoadRenderPreset(MAESTRO) or not _formato_bien(project):
+        if log:
+            log("Aviso: el preajuste «%s» no cargó un video: va «%s»." % (MAESTRO, NOMBRE_4K if cuatro_k else NOMBRE))
+        return False
+    project.SetRenderSettings({"FormatWidth": 3840 if cuatro_k else 1920, "FormatHeight": 2160 if cuatro_k else 1080})
+    try:
+        fc = project.GetCurrentRenderFormatAndCodec() or {}
+        print("Render con «%s» de DaVinci (%s %s%s)." % (MAESTRO, fc.get("format"), fc.get("codec"),
+                                                         ", 4K" if cuatro_k else ""))
+    except Exception:
+        pass
+    return True
+
+
 def poner(resolve, project, cuatro_k=False, log=None):
     """Elige el preajuste de entrega en la pagina Entrega del proyecto. True si quedo puesto."""
+    if _mejora(2107):
+        try:
+            if _poner_maestro(project, cuatro_k, log):
+                return True
+        except Exception as ex:
+            if log:
+                log("Aviso: preajuste «%s»: %s" % (MAESTRO, ex))
     nombre = NOMBRE_4K if cuatro_k else NOMBRE
     try:
         if nombre not in (project.GetRenderPresetList() or []):

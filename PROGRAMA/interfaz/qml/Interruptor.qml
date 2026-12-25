@@ -11,7 +11,15 @@ Item {
     onSiChanged: v = si
     signal cambiado(bool si)
     function px(v) { return Math.round(v * escala) }
+    readonly property bool _resorte: typeof pulido !== "undefined" && !!pulido.m1102 && !(typeof quieto !== "undefined" && quieto)
     width: px(96); height: px(52)
+    // (23-dic, mejora 2832) con el teclado: Tab llega aquí, Espacio o Enter lo cambian, y un aro dice dónde se está
+    activeFocusOnTab: typeof pulido !== "undefined" && !!pulido.m2832
+    function cambia() { i.v = !i.v; i.cambiado(i.v) }
+    Keys.onSpacePressed: cambia()
+    Keys.onReturnPressed: cambia()
+    Keys.onEnterPressed: cambia()
+    Anillo { de: i; aire: i.px(7); grosor: i.px(4) }
 
     Vidrio {
         anchors.fill: parent
@@ -28,11 +36,16 @@ Item {
         width: parent.height - px(10); height: width; radius: width / 2
         y: px(5)
         x: i.v ? i.width - width - px(5) : px(5)
-        Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+        // (15-dic, mejora 1102) la perilla llega con un resorte corto (OutBack 1,2 en 240 ms); con «quieto», sin rebote
+        Behavior on x { NumberAnimation { duration: i._resorte ? 240 : 170
+                                          easing.type: i._resorte ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.2 } }
         // (1.9.32, «elegante como el instalador») encendido: pista blanca y perilla casi negra
+        // (mejora 1102) y la perla cambia de color mientras va (antes saltaba de blanca a negra al primer cuadro)
         gradient: Gradient {
-            GradientStop { position: 0.0; color: i.v ? "#2A3033" : "#FFFFFF" }
-            GradientStop { position: 1.0; color: i.v ? "#101415" : "#DCE4E7" }
+            GradientStop { position: 0.0; color: i.v ? "#2A3033" : "#FFFFFF"
+                Behavior on color { enabled: i._resorte; ColorAnimation { duration: 200; easing.type: Easing.OutCubic } } }
+            GradientStop { position: 1.0; color: i.v ? "#101415" : "#DCE4E7"
+                Behavior on color { enabled: i._resorte; ColorAnimation { duration: 200; easing.type: Easing.OutCubic } } }
         }
         scale: zona.pressed ? 0.9 : 1
         Behavior on scale { NumberAnimation { duration: zona.pressed ? 90 : 300; easing.type: zona.pressed || (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
@@ -40,5 +53,5 @@ Item {
         layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.5; shadowOpacity: 0.4; shadowVerticalOffset: 2 }
     }
     MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-        onClicked: { i.v = !i.v; i.cambiado(i.v) } }
+        onClicked: i.cambia() }
 }

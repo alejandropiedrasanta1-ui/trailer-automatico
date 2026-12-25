@@ -35,18 +35,19 @@ import zipfile
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROGRAMA = os.path.dirname(os.path.dirname(AQUI))
 MANIFIESTO = os.path.join(PROGRAMA, "config", "ia.json")
-REPO = "AlejandroPiedrasanta/trailer-automatico-releases"
+REPO = "alejandropiedrasanta1-ui/trailer-automatico-releases"
 TAG = "ia-1"
 PIEZA_MB = 1900
-TORCH = "2.15.0"
+TORCH = "2.16.0"
+TORCHVISION = "0.29.2"          # (25-dic) las que miran personas (D-FINE, ViTPose++, SAM 2.1) lo piden; vale para torch 2.14 o más nuevo
 INDICE_TORCH = {"win-cuda": ("https://download.pytorch.org/whl/cu132", "+cu132"),
                 "win-cpu": ("https://download.pytorch.org/whl/cpu", "+cpu"),
                 "mac-arm64": (None, "")}
-PYTHON_WIN = "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip"
+PYTHON_WIN = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 GET_PIP = "https://bootstrap.pypa.io/get-pip.py"
-PYTHON_MAC = ("https://github.com/astral-sh/python-build-standalone/releases/download/20261026/"
-              "cpython-3.14.10%2B20261026-aarch64-apple-darwin-install_only_stripped.tar.gz",
-              "95eb8c87d16af37c54e9765e31d8c56c0d8ffa9968ea0f704f73a9b83f84e9f9")
+PYTHON_MAC = ("https://github.com/astral-sh/python-build-standalone/releases/download/20261215/"
+              "cpython-3.14.11%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+              "31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c")
 
 # id -> (repo de Hugging Face, que es, motor que lo usa, licencia)
 MODELOS = [
@@ -56,8 +57,15 @@ MODELOS = [
     ("whisper", "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "Whisper large-v3-turbo (la voz)", "motor_voz", "MIT"),
     ("florence", "florence-community/Florence-2-base", "Florence-2 (qué se ve en cada foto)", "motor", "MIT"),
     ("gemma", "google/gemma-4-E4B-it", "Gemma 4 E4B (la IA que ve las tomas)", "motor", "Apache-2.0"),
+    # (6-dic) la chica: la mitad de memoria de video; la bajan las tarjetas de menos de 20 GB EN LUGAR de la E4B
+    # (ia_propia.plan, rendimiento.gemma_chica). Si no esta en la cache de Hugging Face, su entrada del manifiesto se deja como esta
+    ("gemma_chica", "google/gemma-4-E2B-it", "Gemma 4 E2B (la IA que ve las tomas, la chica)", "motor", "Apache-2.0"),
 ]
 SOBRAN = {"README.md", ".gitattributes"}
+# (3-dic, la persona: «optimizaciones para computadoras de bajos recursos») lo que lleva de mas cada variante: sin NVIDIA,
+# CLIP y SigLIP van por ONNX Runtime con DirectML (la tarjeta Intel/AMD que haya; MEDIDO 17x mas rapido que torch en el
+# procesador, misma huella) y onnx para exportarlos la primera vez (motor_clip._onnx)
+EXTRA_VARIANTE = {"win-cpu": ["onnxruntime-directml==1.24.4", "onnx==1.24.0"]}
 # lo que trae el motor_qwen de CineCaptions para SU voz (Qwen3-ASR, japones, coreano...) y este programa no usa
 SOBRAN_PAQUETES = ["nagisa", "dyNET38", "soynlp", "librosa", "numba", "llvmlite", "scikit-learn", "scipy", "Cython",
                    "soundfile", "soxr", "pooch", "lazy-loader", "msgpack", "threadpoolctl", "joblib", "rich", "typer",
@@ -193,10 +201,12 @@ def _armar(variante, voz, raiz):
     pip = [py, "-m", "pip", "install", "--no-cache-dir", "--no-warn-script-location", "--disable-pip-version-check"]
     if voz:
         subprocess.run(pip + ["-r", os.path.join(AQUI, "motor_voz.txt")], check=True)
+        sin_pyav(py)
     else:
         indice, etiqueta = INDICE_TORCH[variante]
-        subprocess.run(pip + ["torch==" + TORCH + etiqueta] + (["--index-url", indice] if indice else []), check=True)
-        subprocess.run(pip + ["-r", os.path.join(AQUI, "motor.txt")], check=True)
+        subprocess.run(pip + ["torch==" + TORCH + etiqueta, "torchvision==" + TORCHVISION + etiqueta]
+                       + (["--index-url", indice] if indice else []), check=True)
+        subprocess.run(pip + ["-r", os.path.join(AQUI, "motor.txt")] + EXTRA_VARIANTE.get(variante, []), check=True)
     # lo que no hace falta en el equipo de la persona (menos que bajar)
     for r, ds, fs in os.walk(base):
         for d in list(ds):
@@ -204,6 +214,19 @@ def _armar(variante, voz, raiz):
                 shutil.rmtree(os.path.join(r, d), ignore_errors=True)
                 ds.remove(d)
     return py
+
+
+def sin_pyav(py):
+    """(25-dic) faster-whisper pide PyAV, que solo sirve para abrir archivos (motor_whisper.py ya le pasa el sonido leído) y trae x264 y
+    x265, que son GPL: se cambia por un módulo vacío. PROBADO: transcribe igual, de una en una y por lotes."""
+    subprocess.run([py, "-m", "pip", "uninstall", "-y", "--disable-pip-version-check", "av"], check=True)
+    sitio = subprocess.run([py, "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], capture_output=True, text=True,
+                           check=True).stdout.strip()
+    with open(os.path.join(sitio, "av.py"), "w", encoding="utf-8") as f:
+        f.write(PYAV_VACIO)
+
+
+PYAV_VACIO = "# Vacío a propósito: faster_whisper importa PyAV, pero aquí el sonido le llega ya leído (Tráiler automático).\n"
 
 
 def _empacar(carpeta, archivo, mac):
@@ -234,7 +257,8 @@ def motor(variante, voz, piezas, desde=None):
             py = os.path.join(base, "bin", "python3.14") if mac else os.path.join(base, "python.exe")
             pip = [py, "-m", "pip", "--disable-pip-version-check"]
             subprocess.run(pip + ["install", "--no-cache-dir", "--no-warn-script-location", "-r",
-                                  os.path.join(AQUI, "motor_voz.txt" if voz else "motor.txt")], check=True)
+                                  os.path.join(AQUI, "motor_voz.txt" if voz else "motor.txt")]
+                           + ([] if voz else EXTRA_VARIANTE.get(variante, [])), check=True)
             if SOBRAN_PAQUETES and not voz:
                 subprocess.run(pip + ["uninstall", "-y"] + SOBRAN_PAQUETES, check=False)
         else:

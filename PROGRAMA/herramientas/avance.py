@@ -17,6 +17,11 @@ LINEA = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s+(\w+)\s+(.*)$")
 INICIO = "== Analizando material =="
 # etapas que no llevan «== ==» en el registro: (nombre, como empieza la linea)
 MARCAS = (("IA: primera vista", "La IA local mira"), ("IA: cuadro por cuadro", "La IA local revisa cada toma"),
+          ("IA: de principio a fin", "La IA ve de principio a fin"),
+          ("IA: cámara lenta", "La IA revisa cada medio segundo"),
+          ("IA: mejores momentos", "La IA de las tomas mira ahora"),
+          ("Oido: lo que se dice", "Voces: Whisper escucha"), ("Juez: tomas elegidas", "Voces: "),     # (23-dic, mejora 2820)
+          ("Juez: tomas elegidas", "El juez mira las tomas"),
           ("Oido", "El oído (earshot) escucha"), ("Media pool", "Media pool:"),
           ("Personas (DaVinci)", "Reconociendo a las personas"))
 
@@ -97,6 +102,10 @@ def main():
         fin = ls[-1][0]
         for (f, n), sig in zip(etapas, etapas[1:] + [(fin, None)]):
             print("%6.1f min  %s" % ((sig[0] - f).total_seconds() / 60.0, n))
+        # (23-dic, mejora 2820) el paso «Analizar» de la ventana lleva dentro los videos, la IA, el oído y el juez
+        davinci = next((f for f, _, t in ls if t.startswith("== Conectando con DaVinci")), None)
+        if davinci:
+            print("%6.1f min  (Analizar, entero: hasta conectar con DaVinci)" % ((davinci - ls[0][0]).total_seconds() / 60.0))
         print("%6.1f min  TOTAL" % ((fin - ls[0][0]).total_seconds() / 60.0))
         return
     ahora = datetime.datetime.now()

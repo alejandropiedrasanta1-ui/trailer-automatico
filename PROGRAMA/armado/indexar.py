@@ -130,7 +130,7 @@ def guardar(r, p):
     """Guarda el proyecto, salvo que sea uno sin nombre (Resolve sacaria «Crear proyecto» y la API se colgaria)."""
     try:
         if not motor._sin_titulo(p.GetName()):
-            r.GetProjectManager().SaveProject()
+            motor.rutas.guardar_proyecto(r.GetProjectManager())
     except Exception:
         pass
 

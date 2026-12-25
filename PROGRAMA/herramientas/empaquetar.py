@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-empaquetar.py - Crea "3 INSTALADORES/Mac/Trailer automatico (Mac).zip": el programa listo para copiar a una Mac
+empaquetar.py - Crea "INSTALADORES/Mac/Trailer automatico (Mac).zip": el programa listo para copiar a una Mac
 (o a otra PC), sin el material ni los videos del evento.
 
   - ARMAR TRAILERS.command con permiso de ejecucion (el doble clic funciona al descomprimir en la Mac) y el LEEME.
@@ -23,13 +23,13 @@ RAIZ_ZIP = "TRAILER AUTOMATICO"
 SALTAR = {"datos", "__pycache__", "compilar", ".cf"}
 
 
-RAIZ = os.path.dirname(rutas.PROGRAMA)        # la carpeta del proyecto (solo PROGRAMA y 3 INSTALADORES, 16-nov)
+RAIZ = os.path.dirname(rutas.PROGRAMA)        # la carpeta del proyecto (solo PROGRAMA y INSTALADORES, 16-nov)
 HERRAMIENTAS = os.path.join(rutas.PROGRAMA, "herramientas")
 
 
 def empaquetar(log=print):
-    os.makedirs(os.path.join(RAIZ, "3 INSTALADORES", "Mac"), exist_ok=True)
-    destino = os.path.join(RAIZ, "3 INSTALADORES", "Mac", NOMBRE)
+    os.makedirs(os.path.join(RAIZ, "INSTALADORES", "Mac"), exist_ok=True)
+    destino = os.path.join(RAIZ, "INSTALADORES", "Mac", NOMBRE)
     tmp = destino + ".tmp"
     n = 0
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
@@ -40,11 +40,6 @@ def empaquetar(log=print):
             info.external_attr = ((0o100755 if ejecutable else 0o100644) << 16)
             with open(origen, "rb") as f:
                 z.writestr(info, f.read())
-
-        def carpeta_vacia(nombre):
-            info = zipfile.ZipInfo(RAIZ_ZIP + "/" + nombre.rstrip("/") + "/")
-            info.external_attr = (0o40755 << 16) | 0x10
-            z.writestr(info, b"")
         # (16-nov) los lanzadores viven en PROGRAMA/herramientas y el LEEME en PROGRAMA/config; en el paquete van a la
         # vista, junto a PROGRAMA (los lanzadores sirven en los dos sitios). El material va por dentro (datos/trabajo).
         for f, p in (("ARMAR TRAILERS.command", os.path.join(HERRAMIENTAS, "ARMAR TRAILERS.command")),

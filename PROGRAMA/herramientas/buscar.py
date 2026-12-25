@@ -40,6 +40,7 @@ def buscar(palabras):
         for t in ev.get("tomas") or []:
             texto = _plano(" ".join([ev.get("evento", ""), t.get("nombre") or "", t.get("momento") or "",
                                      t.get("tipo") or "", t.get("escena") or "", " ".join(t.get("etiquetas") or []),
+                                     t.get("que_pasa") or "", " ".join(t.get("vistas") or []),
                                      " ".join(t.get("clave") or []), "vertical" if t.get("vertical") else "horizontal",
                                      "bonita" if (t.get("belleza") or 0) >= 8 else ""]))
             if all(p in texto for p in palabras):

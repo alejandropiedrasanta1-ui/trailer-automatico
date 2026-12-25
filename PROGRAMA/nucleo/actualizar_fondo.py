@@ -29,7 +29,6 @@ import actualizaciones as act
 NOMBRE_TAREA = "Trailer automatico Actualizaciones"
 ETIQUETA_MAC = "com.cinemaproductions.trailerautomatico.actualizar"
 APP_MAC = "/Applications/TrailerAutomatico.app"
-BIN_MAC = APP_MAC + "/Contents/MacOS/TrailerAutomatico"
 COMPARTIDO_MAC = "/Users/Shared/TrailerAutomatico"
 SIN_ABRIR_MAC = COMPARTIDO_MAC + "/.sin_abrir"      # el postinstall no abre la app ni cierra el Instalador (lo hace este servicio)
 CADA_H = 4
@@ -138,11 +137,11 @@ def programa_abierto():
         except Exception:
             return False
     try:
-        r = subprocess.run(["pgrep", "-f", bin_instalado()], capture_output=True, text=True, timeout=15)
+        r = subprocess.run(["pgrep", "-f", bin_instalado()], capture_output=True, text=True, errors="replace", timeout=15)
         for pid in r.stdout.split():
             if int(pid) == os.getpid():
                 continue
-            a = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, timeout=15).stdout
+            a = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, errors="replace", timeout=15).stdout
             if a.strip() and "--tarea" not in a:
                 return True
     except Exception:
@@ -172,9 +171,9 @@ def instalando():
 def usuario_mac():
     """(nombre, uid) de quien esta frente a la Mac, o None."""
     try:
-        nombre = subprocess.run(["stat", "-f%Su", "/dev/console"], capture_output=True, text=True, timeout=10).stdout.strip()
+        nombre = subprocess.run(["stat", "-f%Su", "/dev/console"], capture_output=True, text=True, errors="replace", timeout=10).stdout.strip()
         if nombre and nombre != "root":
-            return nombre, int(subprocess.run(["id", "-u", nombre], capture_output=True, text=True, timeout=10).stdout.strip())
+            return nombre, int(subprocess.run(["id", "-u", nombre], capture_output=True, text=True, errors="replace", timeout=10).stdout.strip())
     except Exception:
         pass
     return None
@@ -201,14 +200,11 @@ def notificar(texto, titulo="Tráiler automático"):
         _log("no se pudo avisar: %s" % ex)
 
 
-def _ps(t):
-    return "'" + str(t).replace("'", "''") + "'"
-
-
 # ------------------------------------------------------------------ instalar
 def _instalar_windows(ruta):
     """Lanza el instalador en silencio y vuelve: el instalador cierra esta tarea (se llama igual) y reemplaza el programa."""
-    subprocess.Popen([ruta, "/silencioso", "/noabrir"], cwd=os.path.dirname(ruta), close_fds=True,
+    import actualizaciones
+    subprocess.Popen([ruta, "/silencioso", "/noabrir"] + actualizaciones.donde_esta(), cwd=os.path.dirname(ruta), close_fds=True,
                      creationflags=0x00000008 | 0x00000200 | SIN_VENTANA)
 
 
@@ -223,7 +219,7 @@ def _reemplazar_app(origen, destino=None):
     for p in (nuevo, viejo):
         shutil.rmtree(p, ignore_errors=True)
     try:
-        r = subprocess.run(["/usr/bin/ditto", origen, nuevo], capture_output=True, text=True, timeout=1800)
+        r = subprocess.run(["/usr/bin/ditto", origen, nuevo], capture_output=True, text=True, errors="replace", timeout=1800)
         if r.returncode != 0:
             raise RuntimeError("ditto: %s" % (r.stderr or "").strip()[-200:])
         subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", nuevo], capture_output=True, timeout=300)
@@ -252,7 +248,7 @@ def _instalar_mac(dmg, reabrir=False):
         open(SIN_ABRIR_MAC, "w").close()
     try:
         r = subprocess.run(["hdiutil", "attach", dmg, "-nobrowse", "-noverify", "-readonly", "-mountpoint", montaje],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, errors="replace", timeout=300)
         if r.returncode != 0:
             raise RuntimeError("no se pudo abrir el .dmg: %s" % r.stderr[-200:])
         pkgs = [f for f in os.listdir(montaje) if f.endswith(".pkg")]
@@ -262,12 +258,12 @@ def _instalar_mac(dmg, reabrir=False):
             # disco de «Doble clic para instalar» (1.5.7): la app va comprimida dentro del instalador
             descomprimido = tempfile.mkdtemp(prefix="trailer_zip_")
             app = os.path.join(descomprimido, "TrailerAutomatico.app")
-            r = subprocess.run(["/usr/bin/ditto", "-x", "-k", zip_app, app], capture_output=True, text=True, timeout=1800)
+            r = subprocess.run(["/usr/bin/ditto", "-x", "-k", zip_app, app], capture_output=True, text=True, errors="replace", timeout=1800)
             if r.returncode != 0:
                 raise RuntimeError("no se pudo descomprimir el programa del .dmg: %s" % r.stderr[-200:])
         if root and pkgs:
             r = subprocess.run(["/usr/sbin/installer", "-pkg", os.path.join(montaje, pkgs[0]), "-target", "/"],
-                               capture_output=True, text=True, timeout=1800)
+                               capture_output=True, text=True, errors="replace", timeout=1800)
             _log("installer: %s" % (r.stdout + r.stderr).strip()[-300:])
             if r.returncode != 0:
                 raise RuntimeError("el instalador fallo")
@@ -379,6 +375,31 @@ def _correr_windows():
     return 0
 
 
+def _es_el_mismo(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.abspath(a) == os.path.abspath(b)
+
+
+def _instalar_pedido_mac(p):
+    """Instala la version que el programa ya bajo y pidio al cerrarse. True si quedo puesta.
+    (25-dic, prueba del boton en macOS 15) Sin el servicio de root, el .dmg ya esta EN esta carpeta: copiarlo sobre si mismo
+    era un error («are the same file»): el programa se cerraba, no se instalaba nada y no volvia a abrirse."""
+    r = act.comprobar()
+    if r["estado"] != "nueva":
+        _log("pedido sin version nueva: %s" % r.get("mensaje", r["estado"]))
+        return False
+    destino = os.path.join(carpeta_estado(), act.nombre_de(r["archivo"]))
+    dmg = str(p.get("dmg") or "")
+    if os.path.isfile(dmg) and not os.path.islink(dmg) and not _es_el_mismo(dmg, destino):
+        shutil.copy2(dmg, destino)                       # se copia a la carpeta de root y se comprueba ahi
+    if not (os.path.exists(destino) and act.sha256_de(destino) == r["archivo"]["sha256"]):
+        destino = act.descargar(r["archivo"], carpeta=carpeta_estado())
+    _log("instalando %s (pedido del programa)" % r["version"])
+    return bool(_instalar_mac(destino, reabrir=bool(p.get("reabrir"))))
+
+
 def _correr_mac():
     if not _es_root():
         if servicio_root_mac():
@@ -392,18 +413,12 @@ def _correr_mac():
     if pedidos:                                          # el programa pidio instalar una version ya bajada
         p = pedidos[-1]
         _esperar_cierre(p.get("pid"))
-        r = act.comprobar()
-        if r["estado"] != "nueva":
-            _log("pedido sin version nueva: %s" % r.get("mensaje", r["estado"]))
-            return 0
-        destino = os.path.join(carpeta_estado(), act.nombre_de(r["archivo"]))
-        dmg = str(p.get("dmg") or "")
-        if os.path.isfile(dmg) and not os.path.islink(dmg):
-            shutil.copy2(dmg, destino)                   # se copia a la carpeta de root y se comprueba ahi
-        if not (os.path.exists(destino) and act.sha256_de(destino) == r["archivo"]["sha256"]):
-            destino = act.descargar(r["archivo"], carpeta=carpeta_estado())
-        _log("instalando %s (pedido del programa)" % r["version"])
-        _instalar_mac(destino, reabrir=bool(p.get("reabrir")))
+        puesta = False
+        try:
+            puesta = _instalar_pedido_mac(p)
+        finally:
+            if not puesta and p.get("reabrir"):          # sin internet, disco lleno...: el de antes sigue ahi, que se vuelva a abrir
+                _como_usuario(["/usr/bin/open", APP_MAC if _es_root() else app_instalada()])
         return 0
     if not _puede_reintentar(e):
         return 0
@@ -503,7 +518,7 @@ def _asegurar_agente_mac():
     os.replace(plist + ".tmp", plist)
     if cargado:
         subprocess.run(["/bin/launchctl", "bootout", objetivo], capture_output=True, timeout=30)
-    r = subprocess.run(["/bin/launchctl", "bootstrap", "gui/%d" % os.getuid(), plist], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["/bin/launchctl", "bootstrap", "gui/%d" % os.getuid(), plist], capture_output=True, text=True, errors="replace", timeout=60)
     if r.returncode != 0:
         raise RuntimeError("launchctl: %s" % (r.stderr or r.stdout).strip()[:200])
     return "programada cada %d h" % CADA_H
@@ -555,14 +570,3 @@ def _crear_tarea(exe):
         raise RuntimeError((r.stderr or r.stdout).strip()[:200])
     return "programada cada %d h" % CADA_H
 
-
-def quitar_programada():
-    if rutas.ES_MAC:
-        subprocess.run(["/bin/launchctl", "bootout", "gui/%d/%s" % (os.getuid(), ETIQUETA_MAC)], capture_output=True, timeout=30)
-        try:
-            os.remove(plist_usuario())
-        except OSError:
-            pass
-    if rutas.ES_WIN:
-        subprocess.run(["schtasks", "/Delete", "/TN", NOMBRE_TAREA, "/F"], capture_output=True, timeout=30,
-                       creationflags=SIN_VENTANA)

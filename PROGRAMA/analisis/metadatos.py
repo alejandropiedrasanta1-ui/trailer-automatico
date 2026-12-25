@@ -19,13 +19,38 @@ El archivo crece unos cientos de bytes: quien lo llama (analizar_material) cambi
 
     python PROGRAMA/analisis/metadatos.py leer <video>
     python PROGRAMA/analisis/metadatos.py restaurar <video>
+    python PROGRAMA/analisis/metadatos.py restaurar --carpeta <carpeta>   (todo lo de la carpeta, y quita «:trailer»)
+    python PROGRAMA/analisis/metadatos.py comprobar <archivo>             (¿se abre y lo escrito se lee desde fuera?)
+    python PROGRAMA/analisis/metadatos.py todo <archivo>                  (lo de dentro o, si no, lo del archivo de al lado)
+
+(21-dic, «100 mejoras de análisis y metadatos», 65-75, cada una con su interruptor 2465-2475) El comentario empieza con
+un RESUMEN de una línea y lleva DECIDIDO POR TI, LUGAR, los grupos de los datos derivados (derivados.lineas), VERSIÓN e
+HISTORIAL; en las fotos, además, las palabras clave sumadas a las que ya traiga, el color de etiqueta, las personas y
+el lugar en sus campos estándar (xmp:Label, Iptc4xmpExt:PersonInImage, Iptc4xmpCore:Location). Al escribir se sella la
+versión y se lleva el historial (_sellar), 1 de cada 20 se comprueba con ffprobe (comprobar) y lo que no se puede
+escribir dentro queda en «.trailer/metadatos/<archivo>.trailer.json» (escribir_al_lado).
 """
 import os
 import struct
 import sys
 
 MARCA = "Tráiler automático"
+
+
+def _mejora(n):
+    """El interruptor de cada mejora (nucleo/mejoras.py); sin él (script suelto), encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
 RESPALDO = os.path.join(".trailer", "original")
+
+
+def se_puede_escribir():
+    """(15-dic) False con TRAILER_NO_ESCRIBIR_MATERIAL=1 (las pruebas en seco: storyboard.py y probar_en_seco.py lo
+    ponen): ni etiquetas, ni respaldo en .trailer/original, ni restaurar; leer sigue igual."""
+    return os.environ.get("TRAILER_NO_ESCRIBIR_MATERIAL", "").strip() != "1"
 CLAVES = {"titulo": b"\xa9nam", "comentario": b"\xa9cmt", "descripcion": b"desc", "etiquetas": b"keyw"}
 EXT = (".mp4", ".mov", ".m4v")
 
@@ -83,6 +108,45 @@ def ref_evento(items):
     return out
 
 
+_EVENTO = {"t": 0.0, "v": ""}
+_CARPETA_MOMENTO = {"MAQUILLAJE": "01 MAQUILLAJE", "IGLESIA": "02 IGLESIA", "FIESTA": "03 FIESTA"}   # = build_trailers
+
+
+def _evento():
+    """El nombre del evento (se recuerda 30 s, como _tipo_evento)."""
+    import time
+    if time.time() - _EVENTO["t"] > 30:
+        try:
+            import motor
+            _EVENTO["v"] = str(motor.leer_estado().get("evento") or "").strip()
+        except Exception:
+            _EVENTO["v"] = ""
+        _EVENTO["t"] = time.time()
+    return _EVENTO["v"]
+
+
+def _carpetas(item):
+    """(20-dic, mejora 2380; la persona: «deja carpetas en los metadatos para que no se pierdan nunca») A qué carpeta
+    pertenece cada foto y video, escrito DENTRO del archivo: el evento, la carpeta en la que llegó («carpeta_original»,
+    que el análisis anota una vez y no cambia aunque se mueva) y su carpeta del media pool de DaVinci (la misma que arma
+    `build_trailers.organizar_pool`: 03 VIDEO o 04 FOTOS / evento / momento / CAMARA, CELULAR o DRON). Si los archivos se
+    mezclan o se pasan a otro disco sueltos, cada uno sigue diciendo de dónde es."""
+    evento = _evento()
+    partes = []
+    if evento:
+        partes.append("evento " + evento)
+    orig = str(item.get("carpeta_original") or "").strip()
+    if orig:
+        partes.append("llegó en " + orig)
+    mom = "99 DESCARTADOS" if item.get("descartar") else _CARPETA_MOMENTO.get(str(item.get("momento") or ""))
+    if mom:
+        foto = item.get("tipo") == "foto"
+        fuente = "" if foto else ("DRON" if item.get("tipo") == "dron" or item.get("origen_hora") == "dji"
+                                  else "CELULAR" if item.get("origen_hora") == "iphone" else "CAMARA")
+        partes.append("en DaVinci " + " / ".join(x for x in ("04 FOTOS" if foto else "03 VIDEO", evento, mom, fuente) if x))
+    return " · ".join(partes)
+
+
 _TIPO = {"t": 0.0, "v": None}
 
 
@@ -133,6 +197,11 @@ def _clip(item, ref=None):
         partes.append("momentos clave: " + ", ".join(
             (k + (" (%s)" % ", ".join(_t(s) for s in ts[:3]) if paso else "")) for k, ts in sorted(clave.items())))
         et.extend(sorted(clave))
+    if clave and _mejora(2596):                   # (22-dic) en las palabras clave, solo lo que CLIP ve de verdad en la toma
+        caps = _capitulos(item)
+        muestras = max(1, len([x for x in t.get("nota") or [] if x is not None]))
+        flojas = [k for k, ts in clave.items() if caps is not None and k not in caps and len(ts) < CLIP_PARTE * muestras]
+        et = [e for e in et if e not in flojas]
     c = _cal(item)
     p_cal = None
     if c is not None:
@@ -142,6 +211,13 @@ def _clip(item, ref=None):
     if gente and sorted(gente)[len(gente) // 2] < 0.3:
         partes.append("sin gente (detalle o lugar)")
         et.append("detalle")
+    # (16-dic, mejora 2301) lo que vio SigLIP 2 en palabras (ia_tomas.vistas_de): a las Palabras clave, para buscar
+    # en DaVinci en español lo que Gemma no nombró (vestido colgado, letras LOVE, velo…)
+    vistas = [str(x[0]) for x in t.get("vistas") or [] if isinstance(x, (list, tuple)) and x and x[0]
+              and (len(x) < 2 or not _mejora(2338) or float(x[1] or 0) >= VISTA_ETIQUETA)]
+    if vistas:
+        partes.append("se ve: " + ", ".join(vistas))
+        et.extend(v for v in vistas if v not in et)
     if p_nota is None:
         return partes, et, None
     puntaje = 0.6 * p_nota + 0.25 * (p_cal if p_cal is not None else 0.5) + (0.15 if pico >= EMO_FUERTE else 0.0)
@@ -229,7 +305,10 @@ def _imagen(item, ref=None):
     tem = _med(item.get("temblor") or [])
     if tem is not None:
         nombre = "muy estable (trípode)" if tem < 0.45 else "estable" if tem < 1.2 else "algo movida" if tem < 2.5 else "muy movida"
-        partes.append("cámara %s (temblor %.1f)" % (nombre, tem))
+        if _mejora(2596):                         # el pulso no dice si la cámara se mueve («trípode» en tomas a mano)
+            partes.append("pulso %s (temblor %.1f)" % (nombre.replace("movida", "movido").replace(" (trípode)", ""), tem))
+        else:
+            partes.append("cámara %s (temblor %.1f)" % (nombre, tem))
         et.append("cámara " + nombre.split(" (")[0])
     if nit is None and isinstance(item.get("nitidez"), (int, float)):               # la escala de las fotos es otra
         partes.append("nitidez de la foto %s" % (("%.0f" % item["nitidez"]) if item["nitidez"] >= 10 else ("%.2f" % item["nitidez"])))
@@ -283,20 +362,719 @@ def _sonido(item, voz):
     return "; ".join(partes), et
 
 
+def _coma(x):
+    """1.5 -> «1,5»; 2.0 -> «2» (segundos como se escriben en español)."""
+    try:
+        return ("%.1f" % float(x or 0)).rstrip("0").rstrip(".").replace(".", ",")
+    except (TypeError, ValueError):
+        return "0"
+
+
+LENTO_NOMBRES = {"estorbo": "algo delante", "espaldas": "de espaldas", "borrosa": "borrosa", "sin_ver": "sin ver"}
+FASES = {"preparativos": "preparativos", "ceremonia": "ceremonia", "sesion": "sesión de retratos",
+         "recepcion": "recepción", "fiesta": "fiesta"}
+PLANOS = {"gran_general": "gran plano general", "general": "plano general", "medio": "plano medio",
+          "primer_plano": "primer plano", "detalle": "plano detalle"}
+
+
+def _lento(item):
+    """(17-dic, mejora 2338) (texto, etiquetas) de lo que la 12B revisó para la cámara lenta (revision_lenta): cuántos
+    segundos firmes quedaron limpios y por qué se quedó fuera lo demás."""
+    lim = (item.get("ia") or {}).get("limpio") or {}
+    try:
+        vistos = [(float(a), float(b)) for a, b in lim.get("vistos") or []]
+        malos = [m for m in lim.get("malos") or [] if len(m) > 4]
+        sucios = sorted((float(m[3]), float(m[4])) for m in malos)
+    except (TypeError, ValueError):
+        return "", []
+    if not vistos:
+        return "", []
+    total, sucio, fin = sum(b - a for a, b in vistos), 0.0, None
+    for a, b in sucios:                                 # lo sucio sin contar dos veces lo que se pisa
+        a = max(a, fin) if fin is not None else a
+        if b > a:
+            sucio += b - a
+        fin = b if fin is None else max(fin, b)
+    limpio = max(0.0, total - sucio)
+    motivos = {}
+    for m in malos:
+        motivos[str(m[1])] = motivos.get(str(m[1]), 0) + 1
+    texto = "%s s limpios de %s s firmes revisados" % (_coma(limpio), _coma(total))
+    if motivos:
+        texto += " (fuera: %s)" % ", ".join("%s %s s" % (LENTO_NOMBRES.get(k, k), _coma(n * float(lim.get("paso") or 0.5)))
+                                           for k, n in sorted(motivos.items(), key=lambda kv: -kv[1]))
+    return texto, (["cámara lenta limpia"] if limpio >= 2.0 else [])
+
+
+VISTA_ETIQUETA = 0.3            # (mejora 2338) lo que SigLIP ve con menos seguridad es ruido: en la XV del 13-dic
+#                                «maquillaje» 0,12-0,23 en fotos de la ceremonia y de la fiesta y en la fogata; las
+#                                fotos del maquillaje, 0,42-0,91; «pista de baile» buena desde 0,31
+
+
+def _nombre_clave(k):
+    """(mejora 2338) Cómo se escribe un momento clave: «primer baile» (en una XV, «vals»), «lágrimas»."""
+    k = str(k)
+    if k == "primer_baile" and str(_tipo_evento() or "").lower() == "xv":
+        return "vals"
+    return {"lagrimas": "lágrimas", "ultima_muneca": "última muñeca", "coronacion": "coronación",
+            "bendicion": "bendición", "pinata": "piñata"}.get(k, k.replace("_", " "))
+
+
+# (22-dic, mejora 2551; VISTO en los nombres del XV 13-dic: «LA NOVIA Y EL NOVIO DURANTE LA CEREMONIA», «ZAPATOS DE NOVIA
+# CON UN PATITO ROSA», «NOVIO DE ESPALDAS FRENTE AL ALTAR DE BODA») lo que la IA dice de boda, dicho como es en una XV.
+# EN ORDEN: lo largo antes que lo corto
+_XV_DICE = (
+    (r"(?:(?:la|una) )?novia y (?:(?:el|su|un) )?novio|(?:(?:el|un) )?novio y (?:(?:la|su|una) )?novia|"
+     r"(?:(?:los|unos) )?novios|(?:los )?reci[eé]n casados", "la festejada y su acompañante"),
+    (r"(dama|damas) de honor", r"\1"),
+    (r"de novia", "de la festejada"),
+    (r"novia", "festejada"),
+    (r"al novio", "a su acompañante"), (r"del novio", "de su acompañante"), (r"(?:el|un) novio", "su acompañante"),
+    (r"novio", "acompañante"),
+    (r"primer baile", "vals"),
+    (r"de (?:una )?bodas?", "de XV años"), (r"bodas?", "fiesta de XV años"))
+
+
+def _con_su_caja(de, a):
+    """«a» escrito como estaba «de»: TODO EN MAYÚSCULAS, con la Primera en mayúscula o en minúsculas."""
+    return a.upper() if de.isupper() and len(de) > 1 else a[:1].upper() + a[1:] if de[:1].isupper() else a
+
+
+def sin_novios(texto, tipo=None):
+    """(2551) El texto de la IA con las palabras de ESTE evento: en una XV no hay novia, novio ni boda."""
+    import re
+    texto = str(texto or "")
+    if not texto or str((_tipo_evento() if tipo is None else tipo) or "").lower() != "xv" or not _mejora(2551):
+        return texto
+    for patron, dice in _XV_DICE:
+        texto = re.sub(r"\b(?:%s)\b" % patron, lambda m: _con_su_caja(m.group(0), m.expand(dice)), texto, flags=re.I)
+    return texto
+
+
+def _como_xv(texto):
+    """(mejora 2338) En una XV no hay novia: la 12B le dice así a la festejada por el vestido. (Desde la 2551, tampoco
+    novio, novios ni boda: sin_novios.)"""
+    import re
+    texto = sin_novios(texto, "xv")
+    texto = re.sub(r"\bnovia\b", "festejada", texto)
+    texto = re.sub(r"\bNovia\b", "Festejada", texto)
+    return re.sub(r"\bNOVIA\b", "FESTEJADA", texto)
+
+
+# ------------------------------------------------------------------ (22-dic, mejora 2596) que diga la verdad y se encuentre
+# VISTO en la XV del 19-dic (50 videos mirados uno por uno contra lo escrito en sus archivos): 18 palabras clave por toma,
+# 70 distintas. Unas no separan nada («sirve» en 45, «música del lugar» en 42, «cámara muy estable» en 38) y otras mienten:
+# «vals» en 19 tomas y era en 4, «entrada» en 19 y era en 4, «brindis» en 9 y era en 1, «anillos» en 3 y en ninguna. En
+# DaVinci cada palabra clave es una carpeta inteligente y un filtro del buscador: con menos y ciertas, se encuentra
+RELLENO = frozenset(("sirve", "exposición correcta", "exposición clara", "exposición algo oscura", "enfoque normal",
+                     "cámara estable", "cámara muy estable", "cámara algo movida", "música del lugar", "plano general",
+                     "baile libre"))
+IGUALES = {"cámara muy movida": "cámara movida"}           # dos medidas de lo mismo: una sola palabra
+GESTOS = ("sonrisa", "risas", "beso", "lagrimas", "abrazo")
+GESTO_EMO = 0.5             # emoción de las caras (HSEmotion, cada 2 s) junto al cuadro: de 22 sonrisas de verdad guarda 20
+GESTO_LADO = 1              # y de 22 falsas (de espaldas o lejos) quita 15; se miran esa muestra y sus vecinas
+# un beso o unas lágrimas no los prueba una cara sonriente. MIRADOS los 54 cuadros con «beso» de tres eventos: abrazos, bailes
+# y la bendición de los padres; besos, 3 a lo sumo. En un video valen si también los dice quien vio la toma entera, CLIP o
+# X-CLIP (que de 2.282 ratos solo llamó «beso» a 2)
+GESTO_DICHO = {"beso": r"\bbes(o|a|á|e|ó)", "lagrimas": r"llor|l[aá]grima"}
+GESTO_DICHO_S = 4.0
+CLIP_PARTE = 0.2            # un momento clave de CLIP vale para toda la toma si lo ve en esta parte de ella
+BAILES = frozenset(("baile libre", "vals", "primer baile", "hora loca", "baile sorpresa", "baile con la mamá"))
+# (23-dic, mejora 2843; VISTO en la boda del 14-nov: «PASTEL, UNA MUJER SIRVE COMIDA A LOS NOVIOS EN UNA RECEPCIÓN» y son
+# los familiares poniendo pétalos a los novios de rodillas) la frase de la 12B que contradice al capítulo seguro de la
+# toma (el que manda en derivados.FRASE_SUB) se cambia por lo que pasa. {capítulo: (lo que lo contradice, lo que pasa)}
+# «hace su lanzamiento»: en esa boda el novio tiró una caja, no la liga. La que solo habla de la cámara (al piso, tapada)
+# se queda: dice por qué no sirve
+FRASE_CIERTA = {
+    "bendición de la familia": (r"\b(sirve|comida|comer|recepci|pastel|brind|copa|posan?|oficiante|sentad|de pie|"
+                                r"invitad|caminan|observa|mesa|sal[oó]n|ceremonia|fiesta)",
+                                "la familia bendice a los novios"),
+    "liga": (r"\b(habla|brinda|copa|posan?|bailan?|recepci|invitad)", "el novio hace su lanzamiento a los hombres"),
+    "ramo": (r"\b(baila|posa|camina|de pie)", "la novia lanza el ramo a las invitadas"),
+    "baile con la mamá": (r"\b(novios|novia|pareja)", "el novio baila con su mamá")}
+
+
+def _frase_cierta(item, frase):
+    """(mejora 2843) `frase`, o lo que pasa de verdad si contradice al capítulo seguro de esa toma (ver FRASE_CIERTA)."""
+    import re
+    d = item.get("der") if isinstance(item.get("der"), dict) else {}
+    par = FRASE_CIERTA.get(d.get("sub")) if d.get("sub_mom") == "FIESTA" and item.get("tipo") != "foto" else None
+    if not par or not d.get("sub_firme") or not _mejora(2843) or not re.search(par[0], str(frase or "").lower()) \
+            or re.match(r"(la )?(c[aá]mara|toma)\b.*(suelo|piso|techo|tapa|no se)", str(frase or "").lower()):
+        return frase
+    return par[1]
+
+
+CAPITULO_FLOJO = ("baile libre", "comida", "lectura")      # los que no se anuncian al principio de la descripción
+
+
+def _capitulos(item):
+    """{subcapítulos} de un video (derivados.py, mejora 2597), o None si no se calcularon (fotos, análisis viejo)."""
+    der = item.get("der")
+    if not isinstance(der, dict) or item.get("tipo") == "foto" or not _mejora(2597):
+        return None
+    return {str(x) for x in [der.get("sub")] + [t[2] for t in der.get("subs") or () if len(t) > 2] if x}
+
+
+def _con_testigo(item):
+    """(mejora 2596) La función vale(palabra, segundo=None): si lo que la 12B vio en un cuadro suelto (o en la primera
+    mirada) lo sostiene otro testigo: un momento clave, el subcapítulo de la toma (derivados: con sus testigos); un gesto,
+    la emoción medida en las caras a esa hora de la toma."""
+    import re
+    t = item.get("ia_tomas") or {}
+    det = (item.get("ia") or {}).get("detalle") or {}
+    dicho = ("%s %s" % (det.get("que_pasa") or "", (item.get("ia") or {}).get("escena") or "")).lower()
+    emo = [x if isinstance(x, (int, float)) else 0.0 for x in t.get("emo") or []]
+    paso = float(t.get("paso") or 0)
+    caps = _capitulos(item)
+    xv = str(_tipo_evento() or "").lower() == "xv"
+    try:
+        import derivados
+        claves = derivados.CLAVE_SUB
+    except Exception:
+        claves = {}
+
+    def vale(palabra, seg=None):
+        p = str(palabra)
+        if p in GESTO_DICHO and item.get("tipo") != "foto":
+            acc = item.get("acciones") if isinstance(item.get("acciones"), dict) else {}
+            return det.get("clave") == p or bool(re.search(GESTO_DICHO[p], dicho)) or any(
+                len(c) == 3 and str(c[1]) == p and float(c[2] or 0) >= 0.5
+                and (seg is None or abs(float(c[0]) - float(seg)) <= GESTO_DICHO_S)
+                for c in list(t.get("clave") or ()) + list(acc.get("top") or ()))
+        if p in GESTOS:
+            if not emo or not paso:
+                return True
+            i = int(float(seg) / paso) if seg is not None else 0
+            cerca = emo if seg is None else emo[max(0, i - GESTO_LADO):i + GESTO_LADO + 1]
+            return bool(cerca) and max(cerca) >= GESTO_EMO
+        if caps is None or p not in claves:
+            return True
+        if p == "baile":
+            return bool(caps & BAILES)
+        n = claves[p][1]
+        if n == "bendición" and "bendición de la familia" in caps:
+            return True
+        return ("vals" if xv and n == "primer baile" else n) in caps
+    return vale
+
+
+def _etiquetas_ciertas(item, etiquetas, vale):
+    """(mejora 2596) Las etiquetas de la primera mirada de la 12B que se sostienen: sin momentos clave ni gestos sin
+    testigo, sin el «vestido» ni el «traje» de quien ya se nombra (valen en los preparativos: el vestido colgado), y en
+    una XV «novio» solo si al verla entera también habló de un hombre (llamaba así al saxofonista y a los invitados)."""
+    import re
+    ia = item.get("ia") or {}
+    que = str((ia.get("detalle") or {}).get("que_pasa") or "").lower()
+    xv = str(_tipo_evento() or "").lower() == "xv"
+    alguien = {"festejada", "novia", "novio"} & set(etiquetas)
+    out = []
+    for e in etiquetas:
+        if not vale(e) or (e in ("vestido", "traje") and alguien and item.get("momento") != "MAQUILLAJE"):
+            continue
+        if e == "novio" and xv and que and not re.search(r"novio|acompa|chambel|hombre|joven|muchacho|pap[aá]|padre", que):
+            continue
+        out.append(_nombre_clave(e))
+    return out
+
+
+def _mala_de_verdad(item):
+    """Si la toma es mala entera por la decisión del programa (derivados_personas.lugar_con_gente: la 12B y sus
+    testigos), que es la que manda en su nombre y en el armado; None si no se puede saber."""
+    try:
+        import derivados_personas
+        return bool(derivados_personas.lugar_con_gente(item)[1])
+    except Exception:
+        return None
+
+
+def _salvada(item):
+    """True si la 12B dio la toma por mala entera y la decisión del programa es que no (mejora 2590): lo que dijo al
+    verla de principio a fin (la frase, el plano) habla de un defecto que no es."""
+    return bool(((item.get("ia") or {}).get("detalle") or {}).get("mala")) and _mala_de_verdad(item) is False
+
+
+def _lo_mejor(item, cortes):
+    """El segundo de lo mejor de la toma (la 12B; si cae fuera de lo que se usa, el medido: der.mejor_s), o None. «Buena de
+    3,5 a 12 s; lo mejor, en 0:14» se contradecía. MEDIDO en la XV del 19-dic: el segundo de la 12B está en lo que se usa
+    en 30 de 42 tomas; con el medido, en 34."""
+    import re
+    det = (item.get("ia") or {}).get("detalle") or {}
+    der = item.get("der") if isinstance(item.get("der"), dict) else {}
+    usar = cortes.split(" · ")[0] if cortes.startswith("usar ") else ""
+    tramos = [(float(a.replace(",", ".")), float(b.replace(",", "."))) for a, b in re.findall(r"([\d,]+)-([\d,]+) s", usar)]
+    for s in (det.get("mejor_s"), der.get("mejor_s")):
+        if isinstance(s, (int, float)) and not isinstance(s, bool) and (not tramos or "(+" in usar and s is det.get("mejor_s")
+                                                                        or any(a <= s <= b for a, b in tramos)):
+            return float(s)
+    return None
+
+
+def _cuadros_en_corto(item, det):
+    """«12 cuadros vistos: 9 bien y 3 de espaldas (0,4, 1,5 y 48,7 s)» en vez de la lista entera."""
+    try:
+        import derivados_personas
+        cuadros = derivados_personas.lugar_con_gente(item)[0] or det.get("cuadros") or ()
+    except Exception:
+        cuadros = det.get("cuadros") or ()
+    por = {}
+    for c in cuadros:
+        if len(c) == 2:
+            por.setdefault(str(c[1]), []).append(c[0])
+    if not por:
+        return ""
+    nombre = {"espaldas": "de espaldas", "sin_sujeto": "sin sujeto", "piso": "al piso", "techo": "al techo"}
+    partes = ["%d bien" % len(por["bien"])] if por.get("bien") else []
+    for k in sorted((k for k in por if k != "bien"), key=lambda k: -len(por[k])):
+        partes.append("%d %s (%s%s)" % (len(por[k]), nombre.get(k, k.replace("_", " ")),
+                                        ", ".join(_coma(t) + " s" for t in por[k][:3]), "…" if len(por[k]) > 3 else ""))
+    n = sum(len(v) for v in por.values())
+    return "%d cuadro%s visto%s: %s" % (n, "" if n == 1 else "s", "" if n == 1 else "s", _lista(partes))
+
+
+def _palabras(todas, item, det, receta):
+    """(mejora 2596) Las palabras clave definitivas: sin relleno, sin repetir (tampoco «fiesta» junto a «FIESTA») y con lo
+    que se busca: el capítulo, quién sale, cómo se mueve la cámara, si es vertical y si se usa entera o no se usa."""
+    caps = _capitulos(item) or set()
+    cam = ""
+    try:
+        import derivados
+        cam = {"la cámara sigue a alguien": "cámara siguiendo", "cámara en mano, caminando": "cámara caminando",
+               "movimiento suave y estable": "cámara en movimiento"}.get(derivados.camara(item), derivados.camara(item))
+    except Exception:
+        pass
+    cortes = str((receta or {}).get("cortes") or "")
+    mas = sorted(caps) + ["baile" if "baile libre" in caps else "",
+                          {"familia": "familia", "invitados": "invitados", "novios": "novios"}.get(det.get("quien") or "", ""),
+                          "abrazo" if det.get("accion") == "abrazan" else "", cam,
+                          "vertical" if item.get("horizontal") is False else "",
+                          "buena completa" if cortes.startswith("buena completa") else
+                          "toma mala" if cortes.startswith("toma mala") else ""]
+    out, vistos = [], set()
+    for e in todas[:1] + mas + todas[1:]:
+        e = str(e or "").strip()
+        e = IGUALES.get(e, e)
+        if e and e not in RELLENO and e.lower() not in vistos:
+            vistos.add(e.lower())
+            out.append(e)
+    return out
+
+
+# ------------------------------------------------------------------ (21-dic, «100 mejoras de análisis y metadatos», 63-76)
+# Lo que sigue son piezas de campos_de y de escribir, cada una detrás de su interruptor (2465-2475). Con todos apagados,
+# campos_de devuelve exactamente lo de antes (la misma huella: nada se reescribe).
+MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+HISTORIAL_TOPE = 8            # (mejora 2472) cambios que se guardan por toma (los últimos)
+# (mejora 2468) el color de la etiqueta de cada momento: el MISMO que su clip lleva en DaVinci (build_trailers.COLORES)
+COLOR_MOMENTO = {"MAQUILLAJE": "Purple", "IGLESIA": "Green", "FIESTA": "Pink"}
+COLOR_DESCARTE = "Brown"
+POR_MOMENTO = {"hora": "por la hora", "ia": "por lo que vio la IA", "contenido": "por lo que se ve",
+               "manual": "decidido por ti", "audio": "por el sonido"}
+_ESTADO = {"t": 0.0, "v": {}}
+
+
+def _estado():
+    """El estado del programa (se recuerda 30 s, como _evento): lo decidido a mano y los nombres de los lugares."""
+    import time
+    if time.time() - _ESTADO["t"] > 30:
+        try:
+            import motor
+            _ESTADO["v"] = motor.leer_estado() or {}
+        except Exception:
+            _ESTADO["v"] = {}
+        _ESTADO["t"] = time.time()
+    return _ESTADO["v"]
+
+
+def _hoy():
+    import time
+    t = time.localtime()
+    return "%d-%s-%d" % (t.tm_mday, MESES[t.tm_mon - 1], t.tm_year)
+
+
+def _derivados(item):
+    """[(GRUPO, texto)] de los datos derivados de la toma (analisis/derivados.py, it["der"]), si el módulo existe."""
+    try:
+        import derivados
+        return [(str(g).strip().upper(), " ".join(str(t).split())) for g, t in derivados.lineas(item) or []
+                if str(g).strip() and str(t).strip()]
+    except Exception:
+        return []
+
+
+def decidido_por_ti(item):
+    """(21-dic, mejora 2473) Lo que la persona decidió A MANO de esta toma, para que quede escrito en el archivo: el
+    momento («por» = manual: Línea del día → CLASIFICACION «archivos»), sacarla o forzarla («Qué entra al video»: estado
+    tomas_no / tomas_si, que build_trailers.decisiones aplica al armar como a_mano) y la hora ajustada a mano."""
+    out = []
+    if str(item.get("por") or "") == "manual" and item.get("momento"):
+        out.append("el momento (%s)" % item["momento"])
+    nombre = str(item.get("nombre") or os.path.basename(str(item.get("ruta") or ""))).upper()
+    est = _estado()
+    no = {str(n).upper() for n in est.get("tomas_no") or []}
+    si = {str(n).upper() for n in est.get("tomas_si") or []}
+    if item.get("a_mano") == "no" or (nombre and nombre in no):
+        out.append("no usar esta toma")
+    elif item.get("a_mano") == "si" or (nombre and nombre in si):
+        out.append("usarla de todos modos")
+    if item.get("reloj") == "manual":
+        out.append("la hora de su cámara")
+    return out
+
+
+def _nombres_ia(k):
+    return {"ia": "IA", "ia_tomas": "IA tomas", "oido": "oído", "mirada": "mirada",
+            "florence": "Florence-2", "der": "derivados", "vista": "medidas de imagen"}.get(k, str(k).replace("_", " "))
+
+
+def versiones_de(item):
+    """(21-dic, mejora 2471) {qué: versión} con que se analizó la toma: la del análisis («v» del item) y la de cada IA
+    que dejó algo en él (su «v», su modelo y sus «…_v»: ia.v, ia.modelo, ia.instantes_v, ia.medidas_v, ia.detalle.v,
+    ia.limpio.v, ia_tomas.v, ia_tomas.festejada_v, oido.clap_v…). Cualquier IA nueva que guarde «v» sale sola."""
+    out = {}
+    if item.get("v") is not None:
+        out["análisis"] = str(item["v"])
+
+    def de(nombre, d):
+        if d.get("v") is not None:
+            out[nombre] = str(d["v"]) + (".%s" % d["v2"] if d.get("v2") is not None else "")
+        for k in ("modelo", "ia"):
+            if isinstance(d.get(k), str) and d[k].strip():
+                out[nombre + " " + ("modelo" if k == "modelo" else "con")] = d[k].strip().replace(" ", "-")
+        for k in sorted(d):
+            if k.endswith("_v") and d[k] is not None and not isinstance(d[k], (dict, list)):
+                out["%s %s" % (nombre, k[:-2].replace("_", " "))] = str(d[k])
+            elif k.endswith("_con") and isinstance(d[k], str) and d[k].strip():
+                out["%s %s con" % (nombre, k[:-4].replace("_", " "))] = d[k].strip().replace(" ", "-")
+    for k in sorted(item):
+        d = item[k]
+        if isinstance(d, dict) and (d.get("v") is not None or any(str(x).endswith("_v") for x in d)):
+            de(_nombres_ia(k), d)
+            for k2 in sorted(d):                    # un nivel más: ia.detalle, ia.limpio
+                if isinstance(d[k2], dict) and d[k2].get("v") is not None:
+                    de("%s %s" % (_nombres_ia(k), k2.replace("_", " ")), d[k2])
+    return out
+
+
+def _version_texto(item):
+    return " · ".join("%s %s" % (k, v) for k, v in versiones_de(item).items())
+
+
+def _entrada_historial(e):
+    """«21-dic-2026: momento MAQUILLAJE → IGLESIA, por lo que vio la IA» (sin «|» ni «;»: son los separadores)."""
+    t = "%s: %s %s → %s%s" % (e.get("f", ""), e.get("que", ""), e.get("de") or "(nada)", e.get("a", ""),
+                               (", " + e["por"]) if e.get("por") else "")
+    return " ".join(t.replace("|", "/").replace(";", ",").split())
+
+
+def historial_escrito(comentario):
+    """Las entradas del grupo HISTORIAL de un comentario (textos, de la más vieja a la más nueva)."""
+    import re
+    m = re.search(r"HISTORIAL: ([^|]*)", str(comentario or ""))
+    return [x.strip() for x in m.group(1).split(";") if x.strip()] if m else []
+
+
+def _veredicto_escrito(comentario):
+    """El veredicto que dice un comentario nuestro: «no sirve», «toma mala», «recortar», «buena completa» o «sirve»."""
+    import re
+    c = str(comentario or "")
+    if re.search(r"· NO SIRVE\b|CONTENIDO: NO SIRVE\b", c):
+        return "no sirve"
+    m = re.search(r"CORTES: (toma mala|buena completa|usar)", c)
+    if m:
+        return {"usar": "recortar"}.get(m.group(1), m.group(1))
+    return "sirve" if re.search(r"· SIRVE\b|CONTENIDO: SIRVE\b", c) else ""
+
+
+def _momento_escrito(comentario):
+    import re
+    m = re.search(r"CONTENIDO: (MAQUILLAJE|IGLESIA|FIESTA)\b", str(comentario or ""))
+    return m.group(1) if m else ""
+
+
+def _sin_grupo(comentario, grupo):
+    """El comentario sin ese grupo («HISTORIAL: … | »)."""
+    import re
+    return re.sub(r"(^|\| )%s: [^|]*(\| |$)" % re.escape(grupo), lambda m: m.group(1) if m.group(2) else "",
+                  str(comentario or ""))
+
+
+def _estable(comentario):
+    """El comentario sin lo que se pone AL ESCRIBIR (mejoras 2471 y 2472: el sello «programa X» de VERSIÓN y el grupo
+    HISTORIAL): con eso fuera se compara si un archivo ya está al día."""
+    import re
+    c = _sin_grupo(comentario, "HISTORIAL")
+    return re.sub(r"(VERSIÓN: )programa [^·|]+ · ", r"\1", c)
+
+
+def _sellar(campos, ya):
+    """(21-dic, mejoras 2471 y 2472) Lo que se añade al comentario en el momento de escribir, mirando lo que el archivo
+    YA traía: el sello «programa X» del grupo VERSIÓN (el de antes si las versiones del análisis no cambiaron: dice con
+    qué programa se analizó, no con cuál se reescribió) y el HISTORIAL: lo que el archivo ya llevaba, lo que trae el
+    item (anotar_cambio) y, si el momento o el veredicto escritos son otros que los nuevos, ese cambio con su fecha."""
+    import re
+    com = str(campos.get("comentario") or "")
+    if not com or MARCA not in com:
+        return campos
+    viejo = str((ya or {}).get("comentario") or "")
+    c = dict(campos)
+    if _mejora(2471) and "VERSIÓN: " in com:
+        sello = ""
+        v_viejo = re.search(r"VERSIÓN: programa ([^·|]+) · ([^|]*)", viejo)
+        v_nuevo = re.search(r"VERSIÓN: ([^|]*)", com)
+        if v_viejo and v_nuevo and v_viejo.group(2).strip() == v_nuevo.group(1).strip():
+            sello = v_viejo.group(1).strip()
+        if not sello:
+            try:
+                import rutas
+                sello = str(rutas.version()).strip()
+            except Exception:
+                sello = ""
+        if sello:
+            com = com.replace("VERSIÓN: ", "VERSIÓN: programa %s · " % sello.replace("|", "/"), 1)
+    if _mejora(2472):
+        entradas = historial_escrito(viejo) if MARCA in viejo else []
+        entradas += [e for e in historial_escrito(com) if e not in entradas]
+        por = campos.get("motivos") if isinstance(campos.get("motivos"), dict) else {}
+        if MARCA in viejo:
+            for que, antes, ahora in (("momento", _momento_escrito(viejo), _momento_escrito(com)),
+                                      ("veredicto", _veredicto_escrito(viejo), _veredicto_escrito(com))):
+                if antes and ahora and antes != ahora:
+                    e = _entrada_historial({"f": _hoy(), "que": que, "de": antes, "a": ahora, "por": por.get(que, "")})
+                    sin_fecha = e.split(": ", 1)[-1]
+                    if not (entradas and entradas[-1].split(": ", 1)[-1] == sin_fecha):
+                        entradas.append(e)
+        com = _sin_grupo(com, "HISTORIAL")
+        if entradas:
+            cola = " | " + MARCA
+            texto = "HISTORIAL: " + "; ".join(entradas[-HISTORIAL_TOPE:])
+            com = com[:-len(cola)] + " | " + texto + cola if com.endswith(cola) else com + " | " + texto
+    c["comentario"] = com
+    return c
+
+
+LUGAR_GENERICO = {"MAQUILLAJE": "Preparativos", "IGLESIA": "Iglesia", "FIESTA": "Salón"}
+
+
+def _lugar(item, der=()):
+    """(21-dic, mejora 2470) El nombre del lugar de la toma. El que la persona escribió UNA vez para el evento (estado
+    «lugares»: {"IGLESIA": "Iglesia San Lucas", "FIESTA": "Salón Los Olivos"}; también por número, {"2": …}); si no lo
+    escribió y los datos derivados ya separaron los sitios por GPS (derivados.py: it["der"]["lugar"] = número del sitio,
+    «lugar_mom» = lo que pasa allí), su nombre llano: «Iglesia», «Salón». Sin una cosa ni otra, nada: la ubicación no
+    se guarda (analizar_material: «solo si lo trae») y no se inventa."""
+    d = item.get("der") if isinstance(item.get("der"), dict) else {}
+    num = d.get("lugar")
+    mom = str(d.get("lugar_mom") or item.get("momento") or "")
+    n = ""
+    try:
+        lugares = _estado().get("lugares") or {}
+        if isinstance(lugares, dict):
+            n = str(lugares.get(str(num)) or lugares.get(mom) or "").strip()
+    except Exception:
+        n = ""
+    if not n and isinstance(num, int) and d.get("lugar_mom") in LUGAR_GENERICO:
+        n = LUGAR_GENERICO[d["lugar_mom"]]
+    return " ".join(n.replace("|", "/").replace(";", ",").split())
+
+
+def _personas_campo(item, caras):
+    """(21-dic, mejora 2469) Quién sale, con su papel, para el campo de personas. Con los datos derivados
+    (derivados_personas: it["der"]["pareja"] = los papeles que salen, «familia» y «equipo_cand» = caras), «Novia»,
+    «Novio», «Persona 12 (familia cercana)», «Persona 7 (posible fotógrafo)»; sin ellos, «Novia», «Novios» o
+    «Festejada» por lo que ya se sabe (prota, lo que dijo la IA). Después, las demás caras reconocidas. Hasta 12."""
+    out = []
+    boda = str(_tipo_evento() or "").lower() == "boda"
+    d = item.get("der") if isinstance(item.get("der"), dict) else {}
+    quien = str(((item.get("ia") or {}).get("detalle") or {}).get("quien") or "")
+    cierto = str(d.get("quien") or "")                     # (23-dic, mejora 2844) por el capítulo: ver derivados.QUIEN_SUB
+    if cierto:
+        out += {"novios y su familia": ["Novios", "Familia"], "novio": ["Novio"], "novia": ["Novia"],
+                "novio y su mamá": ["Novio", "Mamá del novio"]}.get(cierto, [])
+    papel = {}
+    if isinstance(d.get("pareja"), list):
+        for p in d["pareja"]:
+            p = str(p).strip()
+            if p in ("novia", "novio", "festejada", "festejado"):
+                out.append(p.capitalize())
+            elif p:
+                papel[p] = "pareja"
+    elif cierto:
+        pass
+    elif quien == "novios" and boda:
+        out.append("Novios")
+    elif item.get("prota") or quien in ("novia", "festejada"):
+        out.append("Novia" if boda else "Festejada")
+    for clave, texto in (("familia", "familia cercana"), ("equipo_cand", "posible fotógrafo o equipo")):
+        for p in d.get(clave) or [] if isinstance(d.get(clave), list) else []:
+            papel.setdefault(str(p).strip(), texto)
+    nombres = [str(c.get("nombre") if isinstance(c, dict) else c).strip() for c in caras or []]
+    for n in list(papel) + nombres:
+        if n:
+            out.append("%s (%s)" % (n, papel[n]) if papel.get(n) else n)
+    vistos, limpio = set(), []
+    for x in out:                                    # «Persona 3 (pareja)» y «Persona 3» son la misma: la primera
+        k = x.split(" (")[0]
+        if k not in vistos:
+            vistos.add(k)
+            limpio.append(x.replace(";", ","))
+    return limpio[:12]
+
+
+def _resumen(item, receta, sirve, por, titulo, estrellas):
+    """(21-dic, mejora 2465) UNA línea pensada para leer, al principio del comentario: qué es y qué se hace con ella.
+    «El sacerdote bendice a los novios mientras los invitados observan en la iglesia, plano medio. Buena de 2,5 a
+    20,5 s; lo mejor, en 0:11»."""
+    import re
+    ia = item.get("ia") or {}
+    det = ia.get("detalle") or {}
+    que = str(det.get("que_pasa") or ia.get("escena") or (item.get("florence") or {}).get("es") or titulo or "")
+    if _mejora(2596):
+        # (22-dic) una toma que la 12B dio por mala entera y no lo es: su frase solo dice lo malo («Cámara apuntando al
+        # techo»); la de la primera mirada dice lo que sale. Y el capítulo delante, si la frase no lo nombra
+        salvada = _salvada(item)
+        if salvada and ia.get("escena"):
+            que = str(ia["escena"])
+        que = _con_capitulo(item, que)
+    que = " ".join(que.split()).rstrip(". ")
+    plano = "" if _mejora(2596) and salvada else PLANOS.get(det.get("plano") or "", "")
+    if plano and plano not in que.lower():
+        que += ", " + plano
+    cortes = str((receta or {}).get("cortes") or "").strip()
+    foto = item.get("tipo") == "foto"
+    if not sirve:
+        if _mejora(2596) and por.strip(" .").lower() == str(ia.get("escena") or "").strip(" .").lower():
+            m = re.search(r"\((.*)\)", cortes)           # el «por qué» que era la misma descripción: lo que dicen los cortes
+            por = m.group(1) if m else ""
+        v = "No sirve" + (": " + por if por else "")
+    elif cortes.startswith("toma mala"):
+        m = re.search(r"\((.*)\)", cortes)
+        v = "Toma mala, no usar" + (": " + m.group(1) if m else "")
+    elif cortes.startswith("buena completa"):
+        v = "Buena completa" + (" (%s)" % cortes.split(", ", 1)[1] if ", " in cortes else "")
+    elif cortes.startswith("usar "):
+        usar = cortes.split(" · ")[0][5:]
+        mas = re.search(r" \(\+(\d+)\)$", usar)
+        tramos = re.findall(r"([\d,]+)-([\d,]+) s", usar)
+        v = "Buena " + _lista(["de %s a %s s" % t for t in tramos])
+        if mas:
+            v += " (y %s tramo%s más)" % (mas.group(1), "" if mas.group(1) == "1" else "s")
+    else:
+        v = "Sirve"
+    if sirve and foto and estrellas:
+        v += ", %s de 5 estrellas" % estrellas
+    mejor = (_lo_mejor(item, cortes) if _mejora(2596) else det["mejor_s"] if isinstance(det.get("mejor_s"), (int, float))
+             else None)
+    if sirve and not foto and mejor is not None and not cortes.startswith("toma mala"):
+        v += "; lo mejor, en " + _t(mejor)
+    return (que[:1].upper() + que[1:] + ". " if que else "") + v
+
+
+def _con_capitulo(item, frase):
+    """«Vals: la festejada baila con un hombre en la pista» (mejora 2596): el capítulo delante si la frase no lo dice."""
+    sub = str(((item.get("der") or {}) if isinstance(item.get("der"), dict) else {}).get("sub") or "")
+    frase = str(_frase_cierta(item, frase) or "").strip()
+    if frase.lower().startswith(DICE_CAPITULO.get(sub, "\0")):
+        return frase
+    if not sub or sub in CAPITULO_FLOJO or _capitulos(item) is None or not frase or sub[:5].lower() in frase.lower():
+        return frase
+    return "%s: %s" % (sub[:1].upper() + sub[1:], frase[:1].lower() + frase[1:])
+
+
+DICE_CAPITULO = {"bendición de la familia": "la familia bendice", "baile con la mamá": "el novio baila con su mam"}
+NOMBRE_CAPITULO_CERCA = 36    # el capítulo ya se lee en el nombre si está en las primeras letras de la frase
+
+
+def que_se_ve(item):
+    """(22-dic, mejora 2596) Lo que se ve en la toma, listo para el NOMBRE del archivo: «vals, la festejada baila con un
+    hombre en la pista». Con su capítulo delante (el nombre se acorta por el final: si el capítulo va al final, se pierde)
+    y, si la 12B la dio por mala entera y no lo es, lo de la primera mirada (lo otro solo habla del defecto). "" si no hay."""
+    ia = item.get("ia") or {}
+    det = ia.get("detalle") or {}
+    frase = " ".join(str((ia.get("escena") if _salvada(item) else "") or det.get("que_pasa") or ia.get("escena") or
+                         "").split()).rstrip(". ")
+    frase = _frase_cierta(item, frase)
+    sub = str(((item.get("der") or {}) if isinstance(item.get("der"), dict) else {}).get("sub") or "")
+    if not frase or not sub or sub in CAPITULO_FLOJO or _capitulos(item) is None or \
+            sub[:5].lower() in frase[:NOMBRE_CAPITULO_CERCA].lower() or \
+            frase.lower().startswith(DICE_CAPITULO.get(sub, "\0")):
+        return frase
+    return "%s, %s" % (sub, frase[:1].lower() + frase[1:])
+
+
+def para_davinci(item, campos, receta=None):
+    """(22-dic, mejora 2598) Lo que se escribe en el clip de DaVinci, {campo: texto}: los cuatro de siempre —Description,
+    Comments, Keywords y Scene— y los que su panel Metadatos ya tiene aparte y quedaban vacíos: Shot (el capítulo: vals,
+    pastel…, para que las carpetas inteligentes de Escena y Toma ordenen solas el evento), Shot Type (el plano), Move
+    (cómo se mueve la cámara), Environment (exterior o interior) y Day / Night. «People» NO va aquí: es donde DaVinci
+    apunta a quién reconoció él (escenas_ia._personas lo lee). Un campo sin dato no sale: no borra lo que hubiera."""
+    ia = item.get("ia") or {}
+    det = ia.get("detalle") or {}
+    der = item.get("der") if isinstance(item.get("der"), dict) else {}
+    out = {"Description": campos.get("titulo") or "", "Comments": campos.get("comentario") or "",
+           "Keywords": str(campos.get("etiquetas") or "").replace("; ", ","), "Scene": campos.get("descripcion") or ""}
+    if not _mejora(2598):
+        return out
+    try:
+        import derivados
+        cam = "" if item.get("tipo") == "foto" else derivados.camara(item)
+    except Exception:
+        cam = ""
+    etq = set(ia.get("etiquetas") or [])
+    mas = {"Shot": der.get("sub") or "", "Shot Type": "" if _salvada(item) else PLANOS.get(det.get("plano") or "", ""),
+           "Move": cam, "Environment": "Exterior" if "exterior" in etq else "Interior" if {"altar", "bancas"} & etq else "",
+           "Day / Night": {"dia": "Día", "atardecer": "Atardecer", "noche": "Noche"}.get(der.get("luz_dia") or "", "")}
+    out.update((k, str(v)[:1].upper() + str(v)[1:]) for k, v in mas.items() if v)
+    return out
+
+
+CAMPOS_BASE = ("Description", "Comments", "Keywords", "Scene")       # los de siempre en DaVinci: seguro que existen
+_CAMPOS_MAS = {}            # {campo: True | False}: los demás, si esta versión de DaVinci los conoce (se prueba una vez)
+
+
+def poner_en_davinci(clip, item, campos):
+    """(22-dic, mejora 2598) Escribe lo de para_davinci en ese clip del media pool. True si quedó escrito. Va todo en UNA
+    llamada (cada una cuesta ~65 ms); un campo nuevo se prueba solo con el primer clip que lo trae y, si DaVinci no lo
+    guarda, no se vuelve a intentar: así un nombre que no conozca nunca deja sin escribir los de siempre."""
+    nuevo = para_davinci(item, campos)
+    mas = {k: v for k, v in nuevo.items() if k not in CAMPOS_BASE}
+    ok = bool(clip.SetMetadata({k: v for k, v in nuevo.items() if k in CAMPOS_BASE or _CAMPOS_MAS.get(k)}))
+    for k, v in mas.items():
+        if k not in _CAMPOS_MAS:
+            try:
+                _CAMPOS_MAS[k] = bool(clip.SetMetadata({k: v})) and (clip.GetMetadata(k) or "") == v
+            except Exception:
+                _CAMPOS_MAS[k] = False
+    return ok
+
+
+def _lista(xs):
+    """«a, b y c»."""
+    xs = [x for x in xs if x]
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " y " + xs[-1] if xs else ""
+
+
 def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     """Lo que se escribe de una toma analizada (item del analisis): titulo, comentario, descripcion y etiquetas.
     voz: lo que DaVinci entendio al escucharla (escenas_ia: «pasajes»); caras: las personas reconocidas (personas.json).
     (18-nov, la persona: «mejora más los metadatos: nivel de exposición, si hay sonido o voz útil, más metadatos
     útiles aunque crezca el triple») El comentario va por partes: CONTENIDO | IMAGEN | SONIDO | PERSONAS | TÉCNICO."""
+    import otro
+    if otro.activo():                             # (24-dic) un «Otro» (deporte, viajes, un negocio): ni ceremonia, ni vals
+        item = otro.sin_fiesta(item)
     ia = item.get("ia") or {}
     momento = str(item.get("momento") or "").strip()
     escena = str(ia.get("escena") or "").strip()
     etiquetas = [str(e) for e in ia.get("etiquetas") or []]
     inst = [x for x in ia.get("instantes") or [] if len(x) > 2]
+    cierto = _mejora(2596)                        # (22-dic) solo lo que otro testigo sostiene: _con_testigo
+    vale = _con_testigo(item) if cierto else (lambda e, t=None: True)
+    if cierto:
+        etiquetas = _etiquetas_ciertas(item, etiquetas, vale)
     clave = {}
     for x in inst:
         for e in x[1] or []:
-            clave.setdefault(str(e), []).append(x[0])
+            if vale(e, x[0]):
+                clave.setdefault(_nombre_clave(e) if _mejora(2338) else str(e), []).append(x[0])
     cont = [p for p in (momento, escena) if p]
     if etiquetas:
         cont.append("se ve: " + ", ".join(etiquetas))
@@ -348,11 +1126,25 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         tec.append(("%.2f" % float(item["fps"])).rstrip("0").rstrip(".") + " c/s")
     if item.get("dur"):
         tec.append("dura " + _t(float(item["dur"])))
-    if item.get("camara"):
-        tec.append("cámara " + str(item["camara"]))
+    if item.get("camara") or item.get("marca"):
+        cam = item.get("camara")
+        if _mejora(2341):
+            try:
+                import analizar_material
+                cam = analizar_material.nombre_camara(item) or cam
+            except Exception:
+                pass
+        tec.append("cámara " + str(cam))
     if item.get("hora"):
         tec.append("grabado " + str(item["hora"]).replace("T", " ")[:16] +
                    (" (reloj corregido)" if item.get("reloj") == "corregido" else ""))
+    detallado = _mejora(2338)
+    if detallado and item.get("tipo") != "foto":
+        try:                                        # códec y bits, Mbps, HLG, «grabada a 120p», «sin audio»
+            import analizar_material
+            tec.extend(analizar_material.tecnica(item))
+        except Exception:
+            pass
     if item.get("nombre_original") and item.get("nombre_original") != item.get("nombre"):
         tec.append("nombre original " + str(item["nombre_original"]))
     # (18-nov, la persona: «sugerir: estas tomas podrían ir en las plantillas tal en el minuto tal, corrección de color
@@ -360,16 +1152,98 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     receta = receta or {}
     ajustes = [x for x in (("color " + receta["color"]) if receta.get("color") else "",
                            ("reducción de ruido " + receta["ruido"]) if receta.get("ruido") else "") if x]
-    grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("CONTENIDO", " · ".join(cont)),
+    # (8-dic tarde, la persona: «si hay tomas malas que hay que recortar anótalo también en los metadatos») el papel
+    # de la toma (A-roll / B-roll, analizar_material.papel) y dónde se corta (receta.cortes)
+    papel_t = {"B": "B-roll (toma de apoyo)", "A": "A-roll (toma principal)"}.get(receta.get("papel") or "", "")
+    det = ia.get("detalle") or {}
+    mala = _mala_de_verdad(item) if cierto and det.get("mala") else None
+    cam_medida = ""
+    if cierto:
+        try:
+            import derivados
+            cam_medida = derivados.camara(item)
+        except Exception:
+            cam_medida = ""
+    visto = [p for p in (
+        _cuadros_en_corto(item, det) if cierto else
+        ("cuadro por cuadro: " + ", ".join("%s s %s" % (_coma(c[0]), str(c[1]).replace("_", " "))
+                                           for c in det.get("cuadros") or () if len(c) == 2))
+        if det.get("cuadros") else "",
+        str(_frase_cierta(item, det.get("que_pasa")) or "").strip(),
+        ("sujeto: " + str((item.get("der") or {}).get("quien") or det.get("quien")).replace("_", " "))
+        if det.get("quien") else "",
+        {"gran_general": "gran plano general", "general": "plano general", "medio": "plano medio",
+         "primer_plano": "primer plano", "detalle": "plano detalle"}.get(det.get("plano") or "", ""),
+        cam_medida or {"fija": "cámara fija", "paneo": "paneo", "siguiendo": "la cámara sigue a alguien",
+                       "suave": "movimiento suave y estable", "caminando": "cámara en mano, caminando",
+                       "desordenada": "cámara desordenada"}.get(det.get("camara") or "", ""),
+        {"preparativos": "fase: preparativos", "ceremonia": "fase: ceremonia", "sesion": "fase: sesión de retratos",
+         "recepcion": "fase: recepción", "fiesta": "fase: fiesta"}.get(det.get("fase") or "", ""),
+        ("emoción %d de 5" % det["emocion"]) if isinstance(det.get("emocion"), int) else "",
+        ("el arranque no sirve (sobran %s s)" % _coma(det.get("ini_s"))) if det.get("inicio") is False else "",
+        ("el final no sirve (sobran %s s)" % _coma(det.get("fin_s"))) if det.get("final") is False else "",
+        ("veredicto de la IA: " + det["veredicto"]) if det.get("veredicto") and mala is not False else "",
+        "" if not det.get("mala") else "toma mala de principio a fin" if mala is not False else
+        "la IA la dio por mala entera, pero vista cuadro a cuadro sirve",
+        {"12B": "vista por Gemma 4 12B", "E4B": "vista por Gemma 4 E4B"}.get(det.get("ia") or "", "")) if p]
+    lento, et_l = _lento(item) if detallado else ("", [])
+    et_d = []
+    if detallado:                                   # para buscar en DaVinci y en el Explorador
+        et_d = [x for x in (FASES.get(det.get("fase") or "", ""),
+                            str(det.get("clave") or "").replace("_", " ") if det.get("clave") not in (None, "", "ninguno")
+                            and vale(det.get("clave")) else "",
+                            "" if cierto and _salvada(item) else PLANOS.get(det.get("plano") or "", ""),
+                            {"B": "B-roll", "A": "A-roll"}.get(receta.get("papel") or "", "")) if x]
+    grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("TIPO DE TOMA", papel_t),
+              ("CORTES", receta.get("cortes") or ""), ("DE PRINCIPIO A FIN (IA)", " · ".join(visto)),
+              ("CÁMARA LENTA (IA)", lento),
+              ("CONTENIDO", " · ".join(cont)),
               ("SE VE (IA)", flo_es if flo_es and not escena else ""),
               ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena else ""),
               ("SE VE", ", ".join(et_f)),
               ("PLANTILLAS", receta.get("usos") or ""), ("AJUSTES SUGERIDOS", "; ".join(ajustes)), ("IMAGEN", imagen),
-              ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)), ("TÉCNICO", ", ".join(tec))]
+              ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)),
+              ("CARPETAS", _carpetas(item) if _mejora(2380) else ""), ("TÉCNICO", ", ".join(tec))]
+    # (21-dic, mejoras 2470-2473 y los datos derivados) grupos nuevos: lo decidido a mano va delante; el lugar y lo
+    # que den los derivados (it["der"]), antes de TÉCNICO; la versión del análisis y el historial, al final
+    extra, mano, lugar = {}, [], ""
+    try:
+        der = _derivados(item)
+        mano = decidido_por_ti(item) if _mejora(2473) else []
+        lugar = _lugar(item, der) if _mejora(2470) else ""
+        antes_tec = [("LUGAR", lugar)] if lugar else []
+        for g, t in der:
+            propio = next((k for k, (n, _) in enumerate(grupos) if n == g), None)
+            previo = next((k for k, (n, _) in enumerate(antes_tec) if n == g), None)
+            if propio is not None:                  # un grupo que ya existe (PERSONAS, SONIDO…): se suma a lo suyo
+                grupos[propio] = (g, "; ".join(x for x in (grupos[propio][1], t) if x))
+            elif previo is not None:                # dos líneas del mismo grupo nuevo (o el LUGAR con nombre + el suyo)
+                ya_t = antes_tec[previo][1]
+                antes_tec[previo] = (g, ya_t if t == ya_t else ya_t + " · " + t)
+            else:
+                antes_tec.append((g, t))
+        grupos[-1:-1] = antes_tec
+        if mano:
+            grupos.insert(0, ("DECIDIDO POR TI", "; ".join(mano)))
+        if _mejora(2471):
+            grupos.append(("VERSIÓN", _version_texto(item)))
+        if _mejora(2472):
+            hist = [x for x in item.get("historial") or [] if isinstance(x, dict)][-HISTORIAL_TOPE:]
+            grupos.append(("HISTORIAL", "; ".join(_entrada_historial(e) for e in hist)))
+            extra["motivos"] = {
+                "momento": POR_MOMENTO.get(str(item.get("por") or "").split(" (")[0], "") +
+                (" (%s)" % str(item["por"]).split(" (", 1)[1].rstrip(")") if " (" in str(item.get("por") or "") else ""),
+                "veredicto": "decidido por ti" if item.get("a_mano") or any("toma" in m for m in mano) else
+                ("por el análisis" + (": " + por if por else ""))}
+    except Exception:
+        pass
     comentario = " | ".join("%s: %s" % (n, t) for n, t in grupos if t) + " | " + MARCA
     todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_c + et_f + et_i + et_s + \
-        (["festejada"] if item.get("prota") else []) + (["sirve"] if sirve else ["no sirve"])
-    titulo = escena
+        (["festejada"] if item.get("prota") else []) + et_d + et_l + (["sirve"] if sirve else ["no sirve"]) + \
+        (["decidido por ti"] if mano else []) + ([lugar] if lugar else [])
+    if cierto:
+        todas = _palabras(todas, item, det, receta)
+    titulo = _con_capitulo(item, escena) if cierto else escena
     if not titulo:
         # (1.9.3) sin lo que ve la IA (con mas de 200 fotos no las mira: MAX_FOTOS_IA) el titulo decia solo
         # «MAQUILLAJE»: ahora el momento, que es y a quien se ve, con lo que el analisis si sabe
@@ -383,14 +1257,50 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         claves = [e for e in et_c if e not in ("emoción", "de las más bonitas", "detalle")]
         objetos = [e for e in et_f if e not in ("festejada", "novia", "grupo", "pareja", "niños", "sonrisa", "de noche",
                                                "jardín", "luces", "sillas", "mesas", "fotógrafo")]
-        if claves:
+        if flo_es and _mejora(2340):              # (17-dic) lo que se ve, en español (Florence-2 + la 12B)
+            titulo = "%s · %s" % (momento.capitalize(), flo_es.rstrip(". ")) if momento else flo_es.rstrip(". ")
+        elif claves:
             titulo += " · " + claves[0]
         elif objetos:                             # (1-dic) lo que vio Florence-2: «Maquillaje · foto · zapatos y corona»
             titulo += " · " + " y ".join(objetos[:2])
         elif "detalle" in et_c:
             titulo += " · detalle"
-    return {"titulo": titulo, "comentario": comentario, "descripcion": momento,
-            "etiquetas": "; ".join(dict.fromkeys(todas)), "estrellas": str(_estrellas(item, sirve, ref, clip))}
+    estrellas = str(_estrellas(item, sirve, ref, clip))
+    # (21-dic, mejora 2467; VISTO en la ficha de la boda 19-dic: «toma mala, no usar (movida)» con 3 estrellas, las de
+    # su belleza) las estrellas de un video cuentan también su veredicto: una toma mala, 1; una buena completa, una más
+    if _mejora(2467) and sirve and item.get("tipo") != "foto":
+        veredicto_c = str(receta.get("cortes") or "")
+        if veredicto_c.startswith("toma mala"):
+            estrellas = "1"
+        elif veredicto_c.startswith("buena completa"):
+            estrellas = str(min(5, int(estrellas) + 1))
+    if _mejora(2465):                             # (21-dic) una línea para leer, lo primero del comentario
+        try:
+            resumen = _resumen(item, receta, sirve, por, titulo, estrellas)
+            if resumen:
+                comentario = "RESUMEN: %s | %s" % (" ".join(resumen.replace("|", "/").split()), comentario)
+        except Exception:
+            pass
+    if detallado and str(_tipo_evento() or "").lower() == "xv":
+        titulo, comentario = _como_xv(titulo), _como_xv(comentario)
+        todas = [_como_xv(e) for e in todas]
+    campos = {"titulo": titulo, "comentario": comentario, "descripcion": momento,
+              "etiquetas": "; ".join(dict.fromkeys(todas)), "estrellas": estrellas}
+    try:                                          # (21-dic) campos estándar de más (hoy solo se escriben en las fotos JPG)
+        if _mejora(2468):                         # el color de etiqueta del momento (xmp:Label)
+            color = COLOR_DESCARTE if item.get("descartar") else COLOR_MOMENTO.get(momento)
+            if color:
+                extra["color"] = color
+        if _mejora(2469):                         # las personas con su papel (Iptc4xmpExt:PersonInImage)
+            gente = _personas_campo(item, caras)
+            if gente:
+                extra["personas"] = "; ".join(gente)
+        if lugar:                                 # el lugar con nombre (Iptc4xmpCore:Location)
+            extra["lugar"] = lugar
+        campos.update(extra)
+    except Exception:
+        pass
+    return campos
 
 
 def _atomos(b, ini, fin):
@@ -606,18 +1516,85 @@ def _jpg_cabecera(b):
 RATING_RE = r'xmp:Rating(="|>)\s*(-?\d)'             # las estrellas de la foto: como atributo o como elemento
 
 
-def _bloque_xmp(campos, con_palabras, estrellas=None, propias=True):
+def _atr(t):
+    """Texto para un atributo XML entre comillas dobles."""
+    return _xml(t).replace('"', "&quot;")
+
+
+def _des_xml(t):
+    return str(t).replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+# (21-dic, mejora 2468) la etiqueta de color de la foto (xmp:Label): vacía («<xmp:Label/>», como la deja RawFlow con
+# ExifTool en las 479 fotos de la boda 19-dic) o con valor, como elemento o como atributo
+LABEL_VACIA_RE = r"<xmp:Label\s*/>|<xmp:Label>\s*</xmp:Label>|xmp:Label=(?:\"\"|'')"
+LABEL_RE = r"<xmp:Label>([^<]+)</xmp:Label>|xmp:Label=([\"'])([^\"']+)\2"
+SUJETO_RE = r"(<dc:subject>\s*<rdf:(Bag|Seq)>)(.*?)(</rdf:\2>\s*</dc:subject>)"
+
+
+def _sumar_palabras(texto, etiquetas, previas):
+    """(21-dic, mejora 2466) Nuestras palabras clave DENTRO de las que la foto ya trae (dc:subject de otro bloque: las de
+    su programa —«Boda, Ceremonia, Horizontal»— se quedan tal cual y delante), para que el Explorador, Lightroom y
+    DaVinci las encuentren. previas: las que pusimos la vez pasada (trailer:palabras), que se quitan antes de poner las
+    de hoy. Devuelve (texto, las que se pusieron) o (texto, None) si no se entiende lo que hay."""
+    import re
+    m = re.search(SUJETO_RE, texto, re.S)
+    if not m:
+        return texto, None
+    mias = {str(p).strip().lower() for p in previas or []}
+    suyas = [x for x in re.findall(r"<rdf:li[^>]*>(.*?)</rdf:li>", m.group(3), re.S)
+             if _des_xml(x).strip().lower() not in mias]
+    hay = {_des_xml(x).strip().lower() for x in suyas}
+    nuevas = [e for e in dict.fromkeys(e.strip() for e in etiquetas if e.strip()) if e.lower() not in hay]
+    cuerpo = "".join("<rdf:li>%s</rdf:li>" % x for x in suyas) + "".join("<rdf:li>%s</rdf:li>" % _xml(e) for e in nuevas)
+    return texto[:m.start(3)] + cuerpo + texto[m.end(3):], nuevas
+
+
+def _poner_color(texto, color, mio):
+    """(mejora 2468) La etiqueta de color en el XMP que la foto ya trae (sin nuestro bloque): si su «xmp:Label» está
+    vacía o es la que pusimos antes (`mio`), se cambia ALLÍ (dos en un paquete no valen); si lleva otra, es de la
+    persona y no se toca. Devuelve (texto, "aqui" = va en nuestro bloque | "alli" = quedó en el suyo | None = no va)."""
+    import re
+    m = re.search(LABEL_RE, texto)
+    if m:
+        valor = m.group(1) if m.group(1) is not None else m.group(3)
+        if not (mio and _des_xml(valor).strip() == mio):
+            return texto, None
+        a, b = (m.start(1), m.end(1)) if m.group(1) is not None else (m.start(3), m.end(3))
+        return texto[:a] + _atr(color) + texto[b:], "alli"
+    v = re.search(LABEL_VACIA_RE, texto)
+    if v:
+        nuevo = "<xmp:Label>%s</xmp:Label>" % _xml(color) if v.group(0).startswith("<") else 'xmp:Label="%s"' % _atr(color)
+        return texto[:v.start()] + nuevo + texto[v.end():], "alli"
+    return texto, "aqui"
+
+
+def _bloque_xmp(campos, con_palabras, estrellas=None, propias=True, color=None, palabras=None):
     """estrellas (1-5): las que ponemos (quedan anotadas en trailer:estrellas); propias = van en ESTE bloque (si la foto
-    ya traia «xmp:Rating» en otro bloque, se cambia alli: _escribir_jpg)."""
+    ya traia «xmp:Rating» en otro bloque, se cambia alli: _escribir_jpg). (21-dic) color = (etiqueta, True si va en este
+    bloque), anotada en trailer:color; palabras = las que se sumaron a las de la foto (trailer:palabras)."""
     alt = '<rdf:Alt><rdf:li xml:lang="x-default">%s</rdf:li></rdf:Alt>'
+    gente = [p.strip() for p in str(campos.get("personas") or "").split(";") if p.strip()]
+    lugar = str(campos.get("lugar") or "").strip()
     x = ['<rdf:Description rdf:about="" ' + ESPACIO + (' trailer:estrellas="%d"' % estrellas if estrellas else "")
+         + (' trailer:color="%s"' % _atr(color[0]) if color else "")
+         + (' trailer:palabras="%s"' % _atr("; ".join(palabras)) if palabras else "")
          + ' xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/" '
          'xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" '
-         'xmlns:MicrosoftPhoto="http://ns.microsoft.com/photo/1.0/">']
+         'xmlns:MicrosoftPhoto="http://ns.microsoft.com/photo/1.0/"'
+         + (' xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"' if gente else "")
+         + (' xmlns:Iptc4xmpCore="http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/"' if lugar else "") + '>']
     if estrellas:                                    # (24-nov) las estrellas de Propiedades > Detalles y del Explorador
         if propias:
             x.append("<xmp:Rating>%d</xmp:Rating>" % estrellas)
         x.append("<MicrosoftPhoto:Rating>%d</MicrosoftPhoto:Rating>" % PORCIENTO[estrellas])
+    if color and color[1]:                           # (mejora 2468) la etiqueta de color: Lightroom, Bridge
+        x.append("<xmp:Label>%s</xmp:Label>" % _xml(color[0]))
+    if gente:                                        # (mejora 2469) «Persona mostrada» de IPTC: Lightroom, Bridge
+        x.append("<Iptc4xmpExt:PersonInImage><rdf:Bag>%s</rdf:Bag></Iptc4xmpExt:PersonInImage>" % "".join(
+            "<rdf:li>%s</rdf:li>" % _xml(p) for p in gente))
+    if lugar:                                        # (mejora 2470) el lugar con nombre («Sublocalidad» de IPTC)
+        x.append("<Iptc4xmpCore:Location>%s</Iptc4xmpCore:Location>" % _xml(lugar))
     if campos.get("titulo"):
         x.append("<dc:title>" + alt % _xml(campos["titulo"]) + "</dc:title>")
         x.append("<photoshop:Headline>%s</photoshop:Headline>" % _xml(campos["titulo"]))
@@ -662,6 +1639,25 @@ def _leer_jpg(ruta):
                 if pal:
                     out["etiquetas"] = "; ".join(x.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
                                                  for x in re.findall(r"<rdf:li>(.*?)</rdf:li>", pal.group(1)))
+                # (21-dic, mejoras 2466-2470) lo que se sumó a las palabras de la foto, el color, las personas y el lugar
+                cab = blo[:blo.index(">") + 1]
+                sumadas = re.search(r'trailer:palabras="([^"]*)"', cab)
+                if sumadas and not pal:
+                    out["etiquetas"] = _des_xml(sumadas.group(1))
+                col = re.search(r'trailer:color="([^"]*)"', cab)
+                resto = re.sub(BLOQUE_RE, "", t, flags=re.S)
+                otra = re.search(LABEL_RE, resto)
+                if col:
+                    out["color"] = _des_xml(col.group(1))
+                if otra and not (col and _des_xml(otra.group(1) if otra.group(1) is not None else otra.group(3)).strip()
+                                 == _des_xml(col.group(1))):
+                    extra["color_ajeno"] = "1"
+                gen = re.search(r"<Iptc4xmpExt:PersonInImage><rdf:Bag>(.*?)</rdf:Bag>", blo, re.S)
+                if gen:
+                    out["personas"] = "; ".join(_des_xml(x) for x in re.findall(r"<rdf:li>(.*?)</rdf:li>", gen.group(1)))
+                lug = re.search(r"<Iptc4xmpCore:Location>(.*?)</Iptc4xmpCore:Location>", blo, re.S)
+                if lug:
+                    out["lugar"] = _des_xml(lug.group(1))
                 return dict({k: v for k, v in out.items() if v}, **extra)
     except (ValueError, OSError):
         pass
@@ -692,7 +1688,20 @@ def _escribir_jpg(ruta, campos):
                 propias = False
             else:
                 est = None
-        bloque = _bloque_xmp(campos, "<dc:subject" not in texto, est, propias)   # las palabras que ya traiga, quedan
+        con_palabras, color, sumadas = "<dc:subject" not in texto, None, None
+        cab_vieja = viejo.group(0)[:viejo.group(0).index(">") + 1] if viejo else ""
+        if campos.get("color") and _mejora(2468):   # (21-dic) la etiqueta de color: en su «xmp:Label» si está vacía
+            mio = re.search(r'trailer:color="([^"]*)"', cab_vieja)
+            texto, donde = _poner_color(texto, campos["color"], _des_xml(mio.group(1)) if mio else None)
+            color = (campos["color"], donde == "aqui") if donde else None
+        previas = re.search(r'trailer:palabras="([^"]*)"', cab_vieja)
+        sumar = bool(campos.get("etiquetas")) and _mejora(2466)
+        if not con_palabras and (sumar or previas):
+            # (21-dic) la foto ya trae palabras clave (las de su programa): las nuestras se suman a las suyas (y con el
+            # interruptor apagado, las que pusimos antes se quitan: quedan solo las suyas)
+            texto, sumadas = _sumar_palabras(texto, campos["etiquetas"].split(";") if sumar else [],
+                                             _des_xml(previas.group(1)).split(";") if previas else [])
+        bloque = _bloque_xmp(campos, con_palabras, est, propias, color, sumadas)   # las palabras que ya traiga, quedan
         texto = texto.replace("</rdf:RDF>", bloque + "</rdf:RDF>", 1)
         if len(texto.encode("utf-8")) > 65000:                       # sin el relleno en blanco del paquete
             texto = re.sub(r"[ \t\r\n]{3,}", "\n", texto)
@@ -700,23 +1709,43 @@ def _escribir_jpg(ruta, campos):
     else:
         texto = ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">'
                  '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">%s</rdf:RDF></x:xmpmeta>'
-                 '<?xpacket end="w"?>' % _bloque_xmp(campos, True, est))
+                 '<?xpacket end="w"?>' % _bloque_xmp(campos, True, est, True,
+                                                     (campos["color"], True) if campos.get("color") and _mejora(2468)
+                                                     else None))
         tras = [s for s in segs if s[0] in (0xE0, 0xE1)]               # despues del JFIF y del EXIF
         ini = fin = (tras[-1][1] + tras[-1][2]) if tras else 2
     carga = XMP_ID + texto.encode("utf-8")
     if len(carga) + 2 > 65535:
         return None
-    return b[:ini] + b"\xff\xe1" + struct.pack(">H", len(carga) + 2) + carga + b[fin:], b[:sos]
+    nuevo = b[:ini] + b"\xff\xe1" + struct.pack(">H", len(carga) + 2) + carga + b[fin:]
+    # (15-dic, mejora 980 de las 1000) antes de escribir: la imagen (desde el inicio del escaneo) tiene que ser la misma,
+    # byte a byte; si no, no se escribe
+    if _mejora(1980) and nuevo[_jpg_cabecera(nuevo)[1]:] != b[sos:]:
+        return None
+    return nuevo, b[:sos]
 
 
 def _reemplazar_entero(ruta, datos, st):
     """Escribe el archivo nuevo al lado y lo cambia de golpe (si se corta la luz, queda el anterior entero)."""
+    if not se_puede_escribir():
+        raise PermissionError("TRAILER_NO_ESCRIBIR_MATERIAL=1: el material no se toca")
     tmp = ruta + ".escribiendo"
-    with open(tmp, "wb") as f:
-        f.write(datos)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, ruta)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(datos)
+            f.flush()
+            os.fsync(f.fileno())
+        import rutas
+        rutas.reemplazar(tmp, ruta, hasta=2.0)           # (corto: con muchas fotos abiertas en otro programa se sumaría)
+    except BaseException:
+        # (4-dic, VISTO en D:\14 NOV ZONA 11 BODA\ORIGINAL\FOTOS: 25 «FOTO nnn.jpg.escribiendo» de 1,9 MB del 3-dic, todos
+        # en 6 s: la foto estaba abierta en otro programa y os.replace fallo) la copia es NUESTRA: se quita; la foto
+        # queda como estaba
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     os.utime(ruta, ns=(st.st_atime_ns, st.st_mtime_ns))
     if os.name == "nt":                          # la fecha de creacion tambien, como estaba
         try:
@@ -774,25 +1803,244 @@ def al_dia(ruta, campos, ya=None):
     las suyas, las estrellas; en los videos tambien las etiquetas. Los espacios de mas no cuentan."""
     ya = leer(ruta) if ya is None else ya
     junto = lambda t: " ".join(str(t or "").split())
-    claves = ["titulo", "comentario"] + ([] if ruta.lower().endswith(EXT_FOTO) else ["etiquetas"])
-    if any(junto(ya.get(k)) != junto(campos.get(k)) for k in claves):
+    foto = ruta.lower().endswith(EXT_FOTO)
+    claves = ["titulo", "comentario"] + ([] if foto else ["etiquetas"])
+    # (21-dic, mejoras 2471 y 2472) el sello «programa X» y el HISTORIAL se ponen al escribir: no cuentan al comparar
+    limpio = lambda k, t: junto(_estable(t)) if k == "comentario" else junto(t)
+    if any(limpio(k, ya.get(k)) != limpio(k, campos.get(k)) for k in claves):
         return False
+    if foto:                                     # (21-dic) el color, las personas y el lugar de las fotos, si van
+        if campos.get("color") and not ya.get("color_ajeno") and junto(ya.get("color")) != junto(campos["color"]):
+            return False
+        if any(campos.get(k) and junto(ya.get(k)) != junto(campos[k]) for k in ("personas", "lugar")):
+            return False
     return bool(ya.get("estrellas_ajenas")) or junto(ya.get("estrellas")) == junto(campos.get("estrellas"))
+
+
+# ------------------------------------------------------------------ (21-dic, mejora 2475) al lado, si dentro no se puede
+# Un video con la cabecera antes de la imagen («faststart»: exportado), un formato que no es MP4/MOV/JPG (.mts, .avi,
+# .png), un JPG con el paquete XMP lleno, un disco de solo lectura o un archivo abierto en otro programa: hasta hoy sus
+# metadatos legibles no quedaban en ningún sitio (el análisis sí: .trailer/analisis.json, el flujo «:trailer» y
+# DATOS/fichas). Ahora van en «.trailer/metadatos/<archivo>.trailer.json» de SU carpeta (la misma carpeta oculta del
+# respaldo) y, si esa carpeta tampoco deja escribir, en DATOS/fichas/al_lado/<llave de la carpeta>/.
+AL_LADO = os.path.join(".trailer", "metadatos")
+AL_LADO_EXT = ".trailer.json"
+
+
+def _rutas_al_lado(ruta):
+    """[junto al material, en DATOS] donde puede ir el archivo de al lado de `ruta`."""
+    nombre = os.path.basename(ruta) + AL_LADO_EXT
+    out = [os.path.join(os.path.dirname(os.path.abspath(ruta)), AL_LADO, nombre)]
+    try:
+        import hashlib
+        import rutas
+        llave = os.path.normcase(os.path.dirname(os.path.abspath(ruta)))
+        h = hashlib.blake2b(llave.encode("utf-8", "surrogatepass"), digest_size=8).hexdigest()
+        out.append(os.path.join(rutas.DATOS, "fichas", "al_lado", h, nombre))
+    except Exception:
+        pass
+    return out
+
+
+def leer_al_lado(ruta):
+    """Los campos que quedaron en el archivo de al lado (o {}): los mismos de leer(), más «porque»."""
+    import json
+    for p in _rutas_al_lado(ruta):
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and isinstance(d.get("campos"), dict):
+                return dict(d["campos"], porque=str(d.get("porque") or ""))
+        except Exception:
+            continue
+    return {}
+
+
+def leer_todo(ruta):
+    """Lo escrito DENTRO del archivo y, si dentro no hay nada nuestro, lo del archivo de al lado."""
+    d = leer(ruta)
+    return d if MARCA in str(d.get("comentario") or "") else (leer_al_lado(ruta) or d)
+
+
+def escribir_al_lado(ruta, campos, porque=""):
+    """Deja los campos en el archivo de al lado. True si quedaron (o ya estaban iguales). No lanza nunca."""
+    import json
+    try:
+        if not se_puede_escribir():
+            return False
+        limpios = {k: " ".join(str(v).split()) for k, v in campos.items() if isinstance(v, str) and v}
+        ya = leer_al_lado(ruta)
+        if ya and {k: v for k, v in ya.items() if k != "porque"} == limpios:
+            return True
+        try:
+            tam = os.path.getsize(ruta)
+        except OSError:
+            tam = None
+        datos = {"marca": MARCA, "archivo": os.path.basename(ruta), "tamano": tam, "porque": porque, "campos": limpios}
+        for p in _rutas_al_lado(ruta):
+            try:
+                d = os.path.dirname(p)
+                os.makedirs(d, exist_ok=True)
+                tmp = p + ".escribiendo"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(datos, f, ensure_ascii=False, indent=1)
+                import rutas
+                rutas.reemplazar(tmp, p, hasta=2.0)
+                if os.name == "nt" and p.startswith(os.path.dirname(os.path.abspath(ruta))):
+                    try:
+                        import ctypes
+                        ctypes.windll.kernel32.SetFileAttributesW(os.path.dirname(d), 2)     # «.trailer», oculta
+                    except Exception:
+                        pass
+                return True
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return False
+
+
+def _quitar_al_lado(ruta):
+    """Ya quedó escrito DENTRO: el archivo de al lado (nuestro) sobra y diría otra cosa con el tiempo."""
+    for p in _rutas_al_lado(ruta):
+        try:
+            if os.path.isfile(p):
+                os.remove(p)
+        except OSError:
+            pass
+
+
+# ------------------------------------------------------------------ (21-dic, mejora 2474) que lo escrito se pueda leer
+# escribir() ya vuelve a leer con NUESTRO lector cada archivo que escribe; lo que no se sabía es si OTRO programa lo abre.
+# 1 de cada COMPROBAR_CADA archivos escritos (y el primero) se abre con ffprobe: que el archivo se entienda entero y,
+# en un video, que el comentario y el título se lean tal cual. Si no, un aviso en el registro (y en comprobaciones()).
+COMPROBAR_CADA = 20
+_COMPROBADO = {"escritos": 0, "vistos": 0, "fallos": []}
+
+
+def _avisar(msg):
+    try:
+        import registro
+        registro.aviso(msg, "metadatos")
+    except Exception:
+        try:
+            print(msg, file=sys.stderr)
+        except Exception:
+            pass
+
+
+def comprobar(ruta, campos=None):
+    """"" si el archivo se abre y lo escrito se lee desde fuera; si no, el motivo. Con ffprobe (el del programa); sin
+    él, con nuestro lector y la estructura del archivo."""
+    import json
+    import shutil
+    import subprocess
+    junto = lambda t: " ".join(str(t or "").split())
+    try:
+        propio = leer(ruta)
+        if campos and campos.get("comentario") and junto(propio.get("comentario")) != junto(campos["comentario"]):
+            return "el comentario leído no es el escrito"
+        foto = ruta.lower().endswith(EXT_FOTO)
+        if foto:
+            with open(ruta, "rb") as f:
+                b = f.read()
+            _jpg_cabecera(b)
+            if b.rstrip(b"\x00")[-2:] != b"\xff\xd9" and b"\xff\xd9" not in b[-4096:]:
+                return "el JPG no termina como un JPG"
+        else:
+            arriba = _arriba(ruta)
+            if not any(a[0] == b"moov" for a in arriba) or not any(a[0] == b"mdat" for a in arriba):
+                return "al video le falta la cabecera o la imagen"
+        exe = shutil.which("ffprobe")
+        if not exe:
+            return ""
+        sin_ventana = 0
+        try:
+            import rutas
+            sin_ventana = rutas.SIN_VENTANA
+        except Exception:
+            pass
+        r = subprocess.run([exe, "-v", "error", "-show_entries",
+                            "format=duration:format_tags=comment,title:stream=codec_type,width,height", "-of", "json",
+                            ruta], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, creationflags=sin_ventana)
+        if r.returncode != 0:
+            return "ffprobe no lo abre (%s)" % junto(r.stderr.decode("utf-8", "replace"))[:120]
+        d = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
+        if not any(s.get("codec_type") == "video" and s.get("width") for s in d.get("streams") or []):
+            return "ffprobe no ve la imagen"
+        if not foto and campos and campos.get("comentario"):
+            tags = {str(k).lower(): v for k, v in ((d.get("format") or {}).get("tags") or {}).items()}
+            # «dentro de»: un MOV de cámara con su propio comentario en otro sitio de la cabecera sale junto al nuestro
+            if junto(campos["comentario"]) not in junto(tags.get("comment")):
+                return "ffprobe no lee el comentario escrito"
+        return ""
+    except Exception as ex:
+        return "%s: %s" % (type(ex).__name__, ex)
+
+
+def _comprobar_uno_de_cada(ruta, campos):
+    try:
+        _COMPROBADO["escritos"] += 1
+        if _COMPROBADO["escritos"] % COMPROBAR_CADA != 1:
+            return
+        _COMPROBADO["vistos"] += 1
+        mal = comprobar(ruta, campos)
+        if mal:
+            _COMPROBADO["fallos"].append((ruta, mal))
+            _avisar("Aviso: los metadatos escritos en %s no se pueden leer desde fuera (%s). El original está en su "
+                    "carpeta .trailer/original: «python PROGRAMA/analisis/metadatos.py restaurar <archivo>»."
+                    % (os.path.basename(ruta), mal))
+    except Exception:
+        pass
 
 
 def escribir(ruta, campos):
     """Pone las etiquetas en el archivo. campos: {"titulo", "comentario", "descripcion", "etiquetas", "estrellas"}
-    (textos; estrellas «1» a «5»). True si quedaron escritas (o ya estaban iguales); False si el archivo no es de los
-    que se pueden tocar sin riesgo."""
+    (textos; estrellas «1» a «5»; en las fotos también «color», «personas» y «lugar»). True si quedaron escritas (o ya
+    estaban iguales); False si el archivo no es de los que se pueden tocar sin riesgo.
+    (21-dic) Al escribir se sella la versión y se lleva el historial (_sellar: mejoras 2471 y 2472); 1 de cada 20 se
+    comprueba desde fuera (2474) y, si dentro no se puede, los campos quedan en un archivo de al lado (2475)."""
+    if not se_puede_escribir():                  # (15-dic) prueba en seco: el material no se toca
+        return False
+    ya = None
+    try:
+        if _mejora(2471) or _mejora(2472):
+            ya = leer(ruta)
+            campos = _sellar(campos, ya)
+    except Exception:
+        ya = None
+    estado = {}
+    try:
+        ok = _escribir_dentro(ruta, campos, ya, estado)
+    except Exception as ex:
+        if _mejora(2475):
+            escribir_al_lado(ruta, campos, "no se pudo abrir para escribir (%s)" % type(ex).__name__)
+        raise
+    if ok:
+        if estado.get("escrito") and _mejora(2474):
+            _comprobar_uno_de_cada(ruta, estado.get("campos") or campos)
+        if _mejora(2475):
+            _quitar_al_lado(ruta)
+    elif _mejora(2475):
+        escribir_al_lado(ruta, campos, estado.get("porque") or "este archivo no admite metadatos dentro")
+    return ok
+
+
+def _escribir_dentro(ruta, campos, ya=None, estado=None):
+    """El trabajo de escribir(): dentro del archivo. ya = lo ya leído de él (para no leerlo dos veces); estado recibe
+    «escrito» (True si se tocó el archivo), «campos» (lo que quedó) y «porque» (por qué no se pudo)."""
+    estado = {} if estado is None else estado
     if ruta.lower().endswith(EXT_FOTO):
         campos = {k: " ".join(str(v).split()) for k, v in campos.items()
-                  if k in ("titulo", "comentario", "etiquetas", "estrellas") and v}
-        ya = _leer_jpg(ruta)
+                  if k in ("titulo", "comentario", "etiquetas", "estrellas", "color", "personas", "lugar")
+                  and v and isinstance(v, str)}
+        ya = _leer_jpg(ruta) if ya is None else ya
         if ya and al_dia(ruta, campos, ya):
             return True
         st = os.stat(ruta)
         r = _escribir_jpg(ruta, campos)
         if r is None:
+            estado["porque"] = "el paquete XMP de la foto no admite más (o no se entiende)"
             return False
         nuevo, cabecera = r
         _jpg_cabecera(nuevo)                                     # que lo nuevo se pueda leer antes de escribir
@@ -802,19 +2050,28 @@ def escribir(ruta, campos):
             with open(os.path.join(d, "%s.%d.cabecera" % (os.path.basename(ruta), st.st_size)), "wb") as f:
                 f.write(cabecera)
         _reemplazar_entero(ruta, nuevo, st)
+        estado["escrito"], estado["campos"] = True, campos
         return bool(_leer_jpg(ruta).get("comentario") == campos.get("comentario"))
     if not ruta.lower().endswith(EXT):
+        estado["porque"] = "formato sin metadatos dentro (%s)" % (os.path.splitext(ruta)[1].lower() or "sin extensión")
         return False
     campos = {k: str(v) for k, v in campos.items() if (k in CLAVES or k == "estrellas") and v}
-    ya = leer(ruta)
+    ya = leer(ruta) if ya is None else ya
+    if _mejora(1972):        # (mejora 972) lo que el video ya traía (de la cámara o de la persona) se conserva
+        try:
+            campos = _con_ajenos(campos, _ilst_original(ruta) if MARCA in (ya.get("comentario") or "") else ya)
+        except Exception:
+            pass
     if al_dia(ruta, campos, ya) and ya.get("descripcion", "") == campos.get("descripcion", ""):
         return True
     arriba = _arriba(ruta)
     tipos = [a[0] for a in arriba]
     if b"moov" not in tipos or b"mdat" not in tipos:
+        estado["porque"] = "el video no tiene la estructura de un MP4/MOV"
         return False
     i_moov = tipos.index(b"moov")
     if any(t == b"mdat" for t in tipos[i_moov + 1:]):          # cabecera antes de la imagen: no se toca
+        estado["porque"] = "video con la cabecera antes de la imagen (exportado «faststart»): no se toca"
         return False
     ini = arriba[i_moov][1]
     st = os.stat(ruta)
@@ -837,11 +2094,103 @@ def escribir(ruta, campos):
         f.flush()
         os.fsync(f.fileno())
     os.utime(ruta, ns=(st.st_atime_ns, st.st_mtime_ns))
+    estado["escrito"], estado["campos"] = True, campos
     return al_dia(ruta, campos)
+
+
+def _ilst_de(moov):
+    """{clave: texto} de udta/meta/ilst de una cabecera «moov» (bytes desde su propio encabezado)."""
+    out = {}
+    try:
+        udta = next(h for h in _atomos(moov, 8, len(moov)) if h[0] == b"udta")
+        meta = next(h for h in _atomos(moov, udta[1] + udta[3], udta[1] + udta[2]) if h[0] == b"meta")
+        ilst = next(h for h in _atomos(moov, meta[1] + meta[3] + 4, meta[1] + meta[2]) if h[0] == b"ilst")
+        al_reves = {v: k for k, v in CLAVES.items()}
+        for t3, p3, n3, cab3 in _atomos(moov, ilst[1] + ilst[3], ilst[1] + ilst[2]):
+            if t3 in al_reves:
+                d = next(h for h in _atomos(moov, p3 + cab3, p3 + n3) if h[0] == b"data")
+                out[al_reves[t3]] = moov[d[1] + d[3] + 8:d[1] + d[2]].decode("utf-8", "replace")
+    except (StopIteration, ValueError, struct.error):
+        pass
+    return out
+
+
+def _ilst_original(ruta):
+    """Lo que el video traía ANTES de la primera escritura (su cola guardada en .trailer/original), o {}."""
+    d = _carpeta_respaldo(ruta)
+    try:
+        resp = next(os.path.join(d, f) for f in os.listdir(d) if f.startswith(os.path.basename(ruta) + ".")
+                    and f.endswith(".cola"))
+        with open(resp, "rb") as f:
+            cola = f.read()[8:]
+        n, t = struct.unpack(">I4s", cola[:8])
+        if t != b"moov":
+            return {}
+        if n == 1:
+            n = struct.unpack(">Q", cola[8:16])[0]
+        o = _ilst_de(cola[:n])
+        # (22-dic, mejora 2596; VISTO al escribir dos veces en copias) un video ya escrito por el programa que llega a
+        # otra carpeta sin su .trailer: su «original» también es nuestro, y el título y las palabras viejos se tomaban
+        # por ajenos y se quedaban para siempre
+        return {} if _mejora(2596) and MARCA in (o.get("comentario") or "") else o
+    except (OSError, StopIteration, struct.error):
+        return {}
+
+
+def _con_ajenos(campos, ajenos):
+    """(15-dic, mejora 972 de las 1000) Hasta hoy _moov_nuevo cambiaba el titulo, el comentario, la descripcion y las
+    palabras clave que el video ya traia. Ahora el titulo ajeno se queda, el comentario y la descripcion ajenos van
+    delante de los nuestros («suyo · nuestro») y las palabras se suman. Lo que lleva nuestra MARCA no es ajeno."""
+    import re
+    c = dict(campos)
+    aj = {k: " ".join(str(v).split()) for k, v in (ajenos or {}).items()
+          if k in CLAVES and str(v or "").strip() and MARCA not in str(v)}
+    if aj.get("titulo"):
+        c["titulo"] = aj["titulo"]
+    for k in ("comentario", "descripcion"):
+        if aj.get(k) and not str(c.get(k) or "").startswith(aj[k]):
+            c[k] = aj[k] + (" · " + c[k] if c.get(k) else "")
+    if aj.get("etiquetas"):
+        todas = [e.strip() for e in re.split(r"[;,]", aj["etiquetas"] + ";" + c.get("etiquetas", "")) if e.strip()]
+        c["etiquetas"] = "; ".join(dict.fromkeys(todas))
+    return c
+
+
+TRAILER_FLUJO = ":trailer"          # el flujo NTFS que deja analizar_material._incrustar (es nuestro)
+
+
+def restaurar_carpeta(carpeta, log=print):
+    """(15-dic, mejora 978 de las 1000) Cada foto y video de la carpeta vuelve a su cabecera original (.trailer/original)
+    y pierde el flujo «:trailer»: originales limpios para entregar. No borra ningun archivo de la persona ni toca un
+    byte de imagen; los respaldos de .trailer/original quedan."""
+    hechos = flujos = 0
+    if not se_puede_escribir():
+        log("TRAILER_NO_ESCRIBIR_MATERIAL=1: no se restaura nada")
+        return 0
+    for r, dirs, fs in os.walk(carpeta):
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for f in fs:
+            ruta = os.path.join(r, f)
+            if not f.lower().endswith(EXT_FOTO + EXT + (".mts", ".m2ts", ".mxf", ".avi", ".mkv", ".wmv")):
+                continue
+            try:
+                hechos += bool(restaurar(ruta))
+            except Exception as ex:
+                log("%s: no se pudo restaurar (%s)" % (f, ex))
+            if os.name == "nt":
+                try:
+                    os.remove(ruta + TRAILER_FLUJO)      # solo el flujo propio; el archivo sigue
+                    flujos += 1
+                except OSError:
+                    pass
+    log("restaurados %d archivos; %d flujos «:trailer» quitados" % (hechos, flujos))
+    return hechos, flujos
 
 
 def restaurar(ruta):
     """Deja el archivo exactamente como antes de la primera escritura. True si habia que restaurar y se pudo."""
+    if not se_puede_escribir():
+        return False
     d = _carpeta_respaldo(ruta)
     if ruta.lower().endswith(EXT_FOTO):
         try:
@@ -876,7 +2225,13 @@ def restaurar(ruta):
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "leer":
         print(leer(sys.argv[2]))
+    elif len(sys.argv) > 3 and sys.argv[1] == "restaurar" and sys.argv[2] == "--carpeta":
+        restaurar_carpeta(sys.argv[3])
     elif len(sys.argv) > 2 and sys.argv[1] == "restaurar":
         print(restaurar(sys.argv[2]))
+    elif len(sys.argv) > 2 and sys.argv[1] == "comprobar":          # (mejora 2474) ¿se abre y se lee desde fuera?
+        print(comprobar(sys.argv[2]) or "bien: se abre y lo escrito se lee")
+    elif len(sys.argv) > 2 and sys.argv[1] == "todo":               # (mejora 2475) lo de dentro o lo del archivo de al lado
+        print(leer_todo(sys.argv[2]))
     else:
         print(__doc__)

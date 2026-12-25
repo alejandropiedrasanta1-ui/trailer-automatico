@@ -1,6 +1,6 @@
 {
  "version": 1,
- "base": "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/download/ia-1/",
+ "base": "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/ia-1/",
  "paquetes": [
   {
    "id": "motor",
@@ -11,20 +11,37 @@
     "win-cuda": {
      "archivo": "motor-win-cuda.zip",
      "formato": "zip",
-     "tam": 2195489681,
-     "sha256": "475b46335b72cc5986facbe85ce101d2778823f168c788a8c04653d000b87fdf",
+     "tam": 2195543606,
+     "sha256": "ea76a44abb84d1fbf837c49305da99f526ea38475937a019ba27f249296be545",
      "fuentes": [
       {
        "partes": [
         {
          "url": "motor-win-cuda.zip.p00",
          "tam": 1992294400,
-         "sha256": "953ea515db956408c42931ed7d861b0612ffa208f063756fa8768ba58d81ac55"
+         "sha256": "9e1975815a5c27a016321e47a47acce4b9519694fda7075c337d06e9e2d6c122"
         },
         {
          "url": "motor-win-cuda.zip.p01",
-         "tam": 203195281,
-         "sha256": "5abce6f8e283852f0990d90bee7ec83e42789732b8081a720ae59c64102a5088"
+         "tam": 203249206,
+         "sha256": "919b8ed096f9d467c83ca2ce164ab4de938540f3673b2f9b12d2f58ff10b93da"
+        }
+       ]
+      }
+     ]
+    },
+    "win-cpu": {
+     "archivo": "motor-win-cpu.zip",
+     "formato": "zip",
+     "tam": 243913214,
+     "sha256": "ea05043cefcd950b87dd95e48b29f6a4c42779af92d2597a9b6cedaef1c705d8",
+     "fuentes": [
+      {
+       "partes": [
+        {
+         "url": "motor-win-cpu.zip.p00",
+         "tam": 243913214,
+         "sha256": "ea05043cefcd950b87dd95e48b29f6a4c42779af92d2597a9b6cedaef1c705d8"
         }
        ]
       }
@@ -246,7 +263,7 @@
    "id": "wavlm",
    "que": "WavLM (huella de voz)",
    "requiere": "motor",
-   "licencia": "MIT",
+   "licencia": "CC-BY-SA-3.0",
    "origen": "https://huggingface.co/microsoft/wavlm-base-plus-sv (revision feb593a6c23c1cc3d9510425c29b0a14d2b07b1e)",
    "archivos": [
     {
@@ -460,6 +477,242 @@
    ]
   },
   {
+   "id": "voz_isolator_v15",
+   "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
+   "que": "Voice Isolator 1.5 (la voz limpia, sin música ni gente)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0 (Inworld AI; con su NOTICE)",
+   "origen": "https://huggingface.co/inworld/voice-isolator-v1.5 (revision 14391577db79d697cd9128bf04d0cb8ce511c2b9)",
+   "archivos": [
+    {
+     "nombre": "denoiser.safetensors",
+     "tam": 523727752,
+     "sha256": "1cd585365e4a1666c8ea6b016eaabf083bba4bf580ba97ef1f44965e0c890744",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/denoiser.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "LICENSE",
+     "tam": 11358,
+     "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/LICENSE"
+      }
+     ]
+    },
+    {
+     "nombre": "NOTICE",
+     "tam": 904,
+     "sha256": "86e7455d0804e20c3f31a84b10b9b5e39995a526dc9e4f1d210e64513c3f3e9b",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/NOTICE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "voz_reuse",
+   "que": "RE-USE (los votos y la prédica, con menos eco)",
+   "requiere": "motor",
+   "licencia": "OpenMDW-1.1 (NVIDIA; con su licencia)",
+   "origen": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE (revision 31f82f2efad1095034492f236e8dac9239ba713b)",
+   "solo": [
+    "win-cuda"
+   ],
+   "archivos": [
+    {
+     "nombre": "model.safetensors",
+     "tam": 38592940,
+     "sha256": "06badaf4029b297f97f7fe48d62990b48d5482608210df577354e0d4e0ed70e1",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE/resolve/31f82f2efad1095034492f236e8dac9239ba713b/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "LICENSE",
+     "tam": 3211,
+     "sha256": "a3d882953f026d3e2fdd57842d9c522c8320d4c0388af2278bcf4d438d255a2c",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE/resolve/31f82f2efad1095034492f236e8dac9239ba713b/LICENSE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nemotron3_diarization",
+   "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
+   "que": "Nemotron 3 Diarization (quién habla y cuándo)",
+   "requiere": "motor",
+   "licencia": "OpenMDW-1.1 (NVIDIA; con su licencia)",
+   "origen": "https://huggingface.co/nvidia/Nemotron-3-Diarization (revision 52a432672732425e4c19765b9fec9b5810e6f4ba)",
+   "archivos": [
+    {
+     "nombre": "model.safetensors",
+     "tam": 396954592,
+     "sha256": "c074d86335b3b794f8fa5edc25594558f128bdb3914d27806a3a5a2e44963cb6",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 1458,
+     "sha256": "dd795ec07ffa09acf18d231aa3fa8642aa5c521760953754e02559a7413b6873",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 623,
+     "sha256": "91726746788a024a2f0f2f699a6c3667f0d74e6a0e9288fc44fe3018e23af68e",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "README.md",
+     "tam": 44081,
+     "sha256": "111370508eeeb0f397b13cef6c0d5c6cfa55a0f7089c8df7dd54dd2e8e597e86",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/README.md"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cohere_transcribe_2",
+   "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
+   "que": "Cohere Transcribe 2.0 (escribe lo que se dice)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0",
+   "origen": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0 (revision e7a14c47621a0b2f905fe22e42f601ac0e218201)",
+   "solo": [
+    "win-cuda",
+    "mac-arm64"
+   ],
+   "archivos": [
+    {
+     "nombre": "model.safetensors",
+     "tam": 4294823566,
+     "sha256": "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 1938,
+     "sha256": "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "generation_config.json",
+     "tam": 250,
+     "sha256": "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/generation_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 1187,
+     "sha256": "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "special_tokens_map.json",
+     "tam": 4086,
+     "sha256": "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/special_tokens_map.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 1816684,
+     "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 4238,
+     "sha256": "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/tokenizer_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "chat_template.jinja",
+     "tam": 1921,
+     "sha256": "54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/chat_template.jinja"
+      }
+     ]
+    },
+    {
+     "nombre": "alignment_tokenizer/tokenizer.json",
+     "tam": 1639617,
+     "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/alignment_tokenizer/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "alignment_tokenizer/tokenizer_config.json",
+     "tam": 269,
+     "sha256": "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/alignment_tokenizer/tokenizer_config.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "gemma",
    "que": "Gemma 4 E4B (la IA que ve las tomas)",
    "requiere": "motor",
@@ -533,6 +786,85 @@
      "fuentes": [
       {
        "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/tokenizer_config.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gemma_chica",
+   "que": "Gemma 4 E2B (la IA que ve las tomas, la chica)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0",
+   "origen": "https://huggingface.co/google/gemma-4-E2B-it (revision 4adf15748de9e1a0097b6274cee9c15836c41c37)",
+   "archivos": [
+    {
+     "nombre": "chat_template.jinja",
+     "tam": 18569,
+     "sha256": "0a2c8073c878ab1da004bee933a998606537bbb62016310352c7285c3f01c5b5",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/chat_template.jinja"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 4954,
+     "sha256": "1b28f3d2c3100f6c594754b81107428bd7b822a7f48272ca681dae9d2ec38330",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "generation_config.json",
+     "tam": 208,
+     "sha256": "d4226bbe3117d2d253ba4609720ba82c6c4ce4627a9a6ae05387c78983ac03de",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/generation_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "model.safetensors",
+     "tam": 10246621918,
+     "sha256": "2db5482b20d746879bb3ef79b5203e9075a2e2b98f54ec7c2f281c1477ddc550",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 1689,
+     "sha256": "32bdf45d2ad4cc29a0822ddd157a182de76644f0419a6228d151495256e9813c",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 32155733,
+     "sha256": "ab26b2add729e6f645bd869f228f14190a06615538f3be6f7786f33d13d78ad2",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 3082,
+     "sha256": "9f4fec4b1dc6ecddf8f4a92e9caea5971c0e67d81309f3f9066a2bee8c362633",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/tokenizer_config.json"
       }
      ]
     }

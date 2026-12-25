@@ -31,6 +31,7 @@ Item {
     // (1.9.32) sin la nebulosa: debajo del mosaico, la misma foto desenfocada que pinta la ventana (fondo_app.jpg)
     property bool conNebulosa: false
     property string fondo: ""
+    property alias luz: mosaico.opacity         // Python la mira antes de esconder la tarjeta (Cielo._esconder_mosaico)
 
     Image {
         anchors.fill: parent
@@ -60,7 +61,14 @@ Item {
         opacity: raiz.enInicio && raiz.fotosListas ? 1 : 0
         visible: opacity > 0.005
         // la primera vez aparece de golpe (encima de la misma foto que ya pinta la ventana: no se nota); luego, fundido
-        Behavior on opacity { enabled: raiz.yaVisto; NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
+        // (23-dic, mejora 2830) al salir del Inicio se apaga (Python esconde la tarjeta después) y al volver entra fundiéndose.
+        // (24-dic, mejora 2931, MEDIDO: salía en 460 ms y entraba en 260, al revés de lo escrito) el sentido se lee de targetValue:
+        // al dispararse, `enInicio` de la duración aún es el de antes. Sale en 170: las tarjetas llegaban con las fotos detrás
+        readonly property bool p2830: typeof pulido !== "undefined" && !!pulido.m2830
+        readonly property int apaga: typeof pulido !== "undefined" && !!pulido.m2931 ? 170 : 260
+        Behavior on opacity { id: fundeFotos; enabled: raiz.yaVisto
+            NumberAnimation { duration: !mosaico.p2830 ? 700 : fundeFotos.targetValue > 0.5 ? 260 : mosaico.apaga
+                                                                       easing.type: Easing.InOutSine } }
         readonly property int columnas: Math.max(1, raiz.fotos.length)
         readonly property real hueco: Math.max(8, Math.round(width * 0.009))
         // el tiempo del mosaico: quieto en modo liviano (y con «menos movimiento» el reloj ya no corre)
@@ -73,6 +81,9 @@ Item {
             anchors.centerIn: parent
             rotation: -7
             readonly property real anchoCol: (width - mosaico.hueco * (mosaico.columnas - 1)) / mosaico.columnas
+            // (8-dic, mejora 94) cada tira se decodifica al ancho al que se pinta (no a su tamaño completo: 4 copias
+            // por columna); en pasos de 64 px para no volver a leerla con cada pixel al cambiar el tamaño
+            readonly property int anchoFoto: Math.max(64, Math.ceil(anchoCol * Screen.devicePixelRatio / 64) * 64)
             Repeater {
                 model: raiz.fotos
                 Item {
@@ -95,6 +106,7 @@ Item {
                                 width: lienzo.anchoCol
                                 height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : lienzo.height
                                 source: col.url
+                                sourceSize.width: lienzo.anchoFoto
                                 asynchronous: true
                                 smooth: true
                                 opacity: status === Image.Ready ? 1 : 0
@@ -103,6 +115,7 @@ Item {
                     }
                     // (todas las copias miden lo mismo: la primera da la vuelta)
                     Image { id: tira; visible: false; width: lienzo.anchoCol; source: col.url; asynchronous: true
+                        sourceSize.width: lienzo.anchoFoto
                         height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : 0
                         property bool contada: false
                         onStatusChanged: if (status === Image.Ready && !contada) { contada = true; raiz.listas++ } }

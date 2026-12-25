@@ -39,21 +39,36 @@ def _cache():
 
 
 def _guardar():
+    # (17-dic, auditoría) con un temporal: escrito directo, un corte a la mitad dejaba el archivo roto y la lectura se
+    # quedaba con {} (se volvía a medir todo y se pisaba lo de antes)
+    tmp = "%s.%d.tmp" % (_ruta_cache(), os.getpid())
     try:
         os.makedirs(os.path.dirname(_ruta_cache()), exist_ok=True)
-        with open(_ruta_cache(), "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(_CACHE["d"] or {}, f)
+        os.replace(tmp, _ruta_cache())
     except OSError:
         pass
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def _audio(ruta, ini, dur):
     """Muestras mono a HZ (numpy float32) de [ini, ini + dur], o None."""
     import numpy as np
+    # (22-dic) aresample: en muchos videos de celular el sonido empieza 0,08-0,17 s después que la imagen (MEDIDO: 22 de
+    # 50 tomas) y lo leído desde el principio de la toma salía corrido: la otra cámara, hasta 5 cuadros fuera de la boca
     r = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-vn",
-                        "-ac", "1", "-ar", str(HZ), "-f", "f32le", "-"], capture_output=True, timeout=60,
-                       creationflags=rutas.SIN_VENTANA)
-    a = np.frombuffer(r.stdout, np.float32)
+                        "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", str(HZ), "-f", "f32le", "-"],
+                       capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+    a = np.frombuffer(r.stdout, np.float32).copy()
+    mudo = int(np.argmax(np.abs(a) > 1e-5)) if len(a) else 0
+    if 0 < mudo < HZ // 2 and len(a) > 2 * mudo:
+        a[:mudo] = a[mudo:2 * mudo]      # ese rato mudo, al nivel de lo que sigue: un silencio así estropea el parecido
     return a if len(a) > HZ else None
 
 

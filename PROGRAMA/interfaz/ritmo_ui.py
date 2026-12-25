@@ -224,10 +224,6 @@ class RelojPantalla(QObject):
         self._gen += 1                                     # el hilo termina en el siguiente vblank
         self._con_vsync = False
 
-    def con_vsync(self):
-        """True si ahora mismo late con el monitor (para las pruebas)."""
-        return self._activo and self._con_vsync
-
     # -- por dentro
     def _arrancar(self):
         if self._ms <= self.MAX_VSYNC_MS and time.perf_counter() >= self._sin_vsync_hasta:

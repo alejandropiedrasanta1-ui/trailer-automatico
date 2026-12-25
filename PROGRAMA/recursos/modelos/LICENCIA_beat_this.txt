@@ -1,0 +1,41 @@
+GOLPES Y COMPASES DE LA MÚSICA (analisis/musica_ia.py): Beat This!
+==================================================================
+
+Qué es:      Beat This!, del Institute of Computational Perception, JKU Linz (ISMIR 2024): dónde cae cada golpe y cada compás.
+Código:      https://github.com/CPJKU/beat_this  (revisión b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c)
+Pesos:       final0, de los publicados por ese repositorio.
+Licencia:    MIT, el código y los pesos: lo dice su LEEME, apartado «License». Leído en su sitio el 25-dic-2026.
+Datos:       el LEEME avisa de que parte de la música con que se entrenó tiene derechos o licencias Creative Commons limitadas, y deja
+             a quien lo usa valorar si eso le afecta. No limita el uso de los pesos.
+Cambios:     final0.ckpt exportado a ONNX por nosotros, con el mismo resultado (diferencia de 1e-5).
+Archivos:    nombre, bytes y sha256 (herramientas/licencias.py avisa si uno cambia)
+             beat_this.onnx  82952770  a9bb24bd982a105dc38c84f61b8abc69e69d000f7f7602f90af70a8ce4770fde
+
+Este texto tiene que viajar con el programa: no borrar este archivo.
+
+
+----------------------------------------------------------------------------------------------------------------------
+LICENSE de github.com/CPJKU/beat_this
+----------------------------------------------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

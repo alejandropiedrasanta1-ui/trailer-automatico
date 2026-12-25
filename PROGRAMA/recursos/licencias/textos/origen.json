@@ -1,0 +1,64 @@
+{
+ "leido": "2026-12-25",
+ "textos": {
+  "Apache-2.0.txt": [
+   "https://github.com/apache/.github/blob/66951150d5f712b03655139a4383a08b9b0cb2c6/LICENSE"
+  ],
+  "CC-BY-4.0.txt": [
+   "https://github.com/microsoft/vscode-codicons/blob/43b423c3ded35014a55a6628197aa4d7689c6e06/LICENSE"
+  ],
+  "CC-BY-SA-3.0.txt": [
+   "https://github.com/microsoft/UniSpeech/blob/6112826ac13a4327f4c9a7afa2a505e35b763514/LICENSE"
+  ],
+  "clip.txt": [
+   "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/LICENSE"
+  ],
+  "ffmpeg_mac.txt": [
+   "leído dentro del ffmpeg del instalador de Mac 1.9.145"
+  ],
+  "ffmpeg_windows.txt": [
+   "README.txt de la compilación de gyan.dev (lo pone licencias.py)"
+  ],
+  "florence.txt": [
+   "https://huggingface.co/microsoft/Florence-2-base/blob/5ca5edf5bd017b9919c05d08aebef5e4c7ac3bac/LICENSE"
+  ],
+  "font_awesome.txt": [
+   "https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/LICENSE.txt"
+  ],
+  "GPL-3.0.txt": [
+   "https://github.com/FFmpeg/FFmpeg/blob/n9.1/COPYING.GPLv3"
+  ],
+  "LGPL-2.1.txt": [
+   "https://github.com/FFmpeg/FFmpeg/blob/n9.1/COPYING.LGPLv2.1"
+  ],
+  "LGPL-3.0.txt": [
+   "https://github.com/qt/qtbase/blob/v6.12.1/LICENSES/LGPL-3.0-only.txt"
+  ],
+  "llama_cpp.txt": [
+   "https://github.com/ggml-org/llama.cpp/blob/0376b39f91ade6d482b3a863771cb18114c6fa9e/LICENSE"
+  ],
+  "MPL-2.0.txt": [
+   "https://github.com/qt/qtbase/blob/v6.12.1/LICENSES/MPL-2.0.txt"
+  ],
+  "OFL-1.1.txt": [
+   "https://openfontlicense.org (la que acompaña a Pacifico, sin su aviso de autoría)"
+  ],
+  "OpenMDW-1.1.txt": [
+   "https://github.com/OpenMDW/OpenMDW/blob/b26b32b34ad2edcc29a7707abb68dcfb25a538c1/1.1/LICENSE.OpenMDW-1.1"
+  ],
+  "phosphor.txt": [
+   "https://github.com/phosphor-icons/web/blob/3d40a3eaa73b25d20d263f0e1e55c9fed3e66809/LICENSE"
+  ],
+  "qt_terceros.txt": [
+   "https://github.com/qt (licencias.py qt 6.12.1)"
+  ],
+  "voz_mit.txt": [
+   "https://github.com/SYSTRAN/faster-whisper/blob/619594221564e7928c830db85773aa407a047dcc/LICENSE",
+   "https://github.com/OpenNMT/CTranslate2/blob/968caf27170109308fc1522627a1b1d9c630ae2e/LICENSE",
+   "https://github.com/PyAV-Org/PyAV/blob/c79ec3c274b744fe51d6c690243715fda9f1b1c2/LICENSE.txt"
+  ],
+  "whisper.txt": [
+   "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/LICENSE"
+  ]
+ }
+}

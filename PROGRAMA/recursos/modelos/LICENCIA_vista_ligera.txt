@@ -1,0 +1,10 @@
+LA VISTA RÁPIDA DE CADA CUADRO (analisis/vista_ligera.py): modelo propio
+========================================================================
+
+Qué es:      unos pocos números sobre la huella de CLIP ViT-L/14 que dicen si un cuadro sirve. Es de CINEMA PRODUCTIONS.
+Licencia:    la del programa: no es de otros.
+Datos:       aprendió de las respuestas de Gemma 4 (Google) y Qwen3-VL (Alibaba), las dos Apache-2.0.
+Archivos:    nombre, bytes y sha256 (herramientas/licencias.py avisa si uno cambia)
+             vista_ligera.json  27250  64022f95494e1b975bce2567e9caeff7ece3ff9f32b51d33763afb6ef20def9d
+
+Este texto tiene que viajar con el programa: no borrar este archivo.

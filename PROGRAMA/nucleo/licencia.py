@@ -7,7 +7,7 @@ Copia adaptada de CineCaptions (1_codigo/licencia.py). Las claves TA-XXXX-XXXX-X
 pagar (pagos/ de la web, con Recurrente).
 
   - Habla con LIC_API (POST de formulario, sin ninguna clave secreta): accion = activar (ocupa uno de los equipos de la
-    clave), verificar (al abrir y cada LIC_REVALIDAR_HORAS) y desactivar (libera este equipo para usar la clave en otro).
+    clave), verificar (al abrir y cada 12 h: el reloj es de la ventana) y desactivar (libera este equipo para usar la clave en otro).
   - Cada respuesta «activa» va FIRMADA por el servidor (Ed25519, firma_ed25519) sobre {codigo, clave, equipo, nonce, ts}:
     el nonce lo pone esta computadora, así que no sirve ni un servidor falso ni repetir una respuesta vieja. La clave
     privada vive solo en el servidor (pagos/config.php); la copia está en ~/TrailerAutomatico_claves/licencias_servidor.key.
@@ -15,6 +15,8 @@ pagar (pagos/ de la web, con Recurrente).
     Sin internet funciona LIC_DIAS_SIN_INTERNET días desde la última verificación (si el reloj se atrasa, pide verificar).
   - Desde el código (no instalado) no se pide (arneses, pruebas, otras sesiones); TRAILER_CON_LICENCIA=1 la pide para
     probarla. Instalado (rutas.CONGELADO), siempre.
+  - (24-dic) Quien nunca tuvo licencia aquí tiene 3 días de prueba con todo (prueba_gratis.py): vigente() ya la cuenta. Una
+    licencia guardada manda siempre: con una bloqueada, reembolsada o sin verificar no hay prueba.
 """
 import base64
 import hashlib
@@ -36,11 +38,9 @@ import rutas
 
 # Direcciones y clave pública AQUÍ (no en un archivo que se pueda editar: si no, cualquiera pondría su propio servidor).
 LIC_API = "https://cinemaproductions.shop/pagos/licencia.php"
-LIC_URL_COMPRA = "https://cinemaproductions.shop/#precio"
-LIC_WHATSAPP = "https://wa.me/50236573658"
+LIC_URL_COMPRA = "https://cinemaproductions.shop/trailer/#precio"      # (24-dic: la portada ya es de los cuatro programas)
 LIC_PUBLICA = "272c958698d48f8a7dcc519b57c9a5a617648cde67c0d41c7b1cc738011eb89e"   # firma del servidor de licencias
 LIC_DIAS_SIN_INTERNET = 7
-LIC_REVALIDAR_HORAS = 12
 LIC_TOKEN_MAX_S = 600                      # una respuesta firmada más vieja que esto (o del futuro) no vale
 _SAL = b"trailer-automatico-licencia-v1"
 _RX = re.compile(r"^(TA(-[A-Z2-9]{4}){4}|CINEMAPRODUCTIONS)$")   # TA- (alfabeto sin 0/O/1/I) o la de administrador
@@ -57,12 +57,14 @@ class SinConexion(Exception):
 
 
 class Resultado:
-    """ok, codigo (activa, sin_licencia, invalida, en_uso, bloqueada, desactivada, sin_conexion, sin_conexion_ok,
-    error), mensaje para la persona y los datos guardados."""
-    __slots__ = ("ok", "codigo", "mensaje", "datos")
+    """ok, codigo (activa, prueba, sin_licencia, prueba_terminada, prueba_reloj, invalida, en_uso, bloqueada, desactivada,
+    sin_conexion, sin_conexion_ok, error), mensaje para la persona (24-dic: una frase corta), los datos guardados y el detalle
+    técnico (solo para el registro)."""
+    __slots__ = ("ok", "codigo", "mensaje", "datos", "detalle")
 
-    def __init__(self, ok, codigo, mensaje, datos=None):
+    def __init__(self, ok, codigo, mensaje, datos=None, detalle=""):
         self.ok, self.codigo, self.mensaje, self.datos = bool(ok), codigo, mensaje, dict(datos or {})
+        self.detalle = str(detalle or "")
 
     def __repr__(self):
         return "Resultado(%r, %r, %r)" % (self.ok, self.codigo, self.mensaje)
@@ -76,11 +78,18 @@ def saltar():
 
 # ---------------------------------------------------------------- equipo
 def _carpeta():
-    return os.path.join(os.path.expanduser("~"), ".trailer_automatico")
+    """Con casa (rutas.CASA, 24-dic), por dentro como todo lo demás; si no, en la del usuario."""
+    return os.path.join(rutas.DATOS, "licencia") if rutas.CASA else os.path.join(os.path.expanduser("~"), ".trailer_automatico")
 
 
 def _archivo():
     return os.path.join(_carpeta(), "licencia.dat")
+
+
+def _archivos():
+    """Dónde queda la licencia. (25-dic) Con casa, además, una copia con el ID de ESTA computadora: la carpeta puede ir en un disco que pasa de
+    una a otra (la clave vale en dos) y cada una pisaba la licencia de la otra; al volver se pedía la clave otra vez."""
+    return [_archivo()] + ([os.path.join(_carpeta(), "licencia_%s.dat" % id_equipo())] if rutas.CASA else [])
 
 
 def _id_bruto():
@@ -100,7 +109,7 @@ def _id_bruto():
         for orden in ("/usr/sbin/ioreg", "ioreg"):           # por su ruta entera: un PATH corto daba «no existe»
             try:
                 salida = subprocess.run([orden, "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True,
-                                        text=True, timeout=15).stdout
+                                        text=True, errors="replace", timeout=15).stdout
             except (OSError, subprocess.SubprocessError):
                 continue
             m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', salida or "")
@@ -135,11 +144,19 @@ def id_equipo():
 
 
 def _equipo_guardado():
-    try:
-        ident = str((_leer() or {}).get("datos", {}).get("equipo") or "")
-        return ident if re.fullmatch(r"[0-9A-F]{4}(-[0-9A-F]{4}){3}", ident) else ""
-    except Exception:
-        return ""
+    for de in (lambda: (_leer() or {}).get("datos", {}).get("equipo"), lambda: _prueba().equipo_guardado()):
+        try:
+            ident = str(de() or "")
+            if re.fullmatch(r"[0-9A-F]{4}(-[0-9A-F]{4}){3}", ident):
+                return ident
+        except Exception:
+            pass
+    return ""
+
+
+def _prueba():
+    import prueba_gratis
+    return prueba_gratis
 
 
 def nombre_equipo():
@@ -205,21 +222,35 @@ def _llamar(datos):
         raise SinConexion("No hay conexión a internet (%s)." % (getattr(e, "reason", None) or e))
 
 
-def _firma_valida(r, clave, nonce):
-    """¿La respuesta «activa» la firmó el servidor de verdad, para ESTA clave, ESTE equipo y ESTE pedido (nonce)?"""
+def _token(r, codigo, nonce):
+    """El token de la respuesta si lo firmó el servidor de verdad, para ESTE equipo y ESTE pedido (nonce); si no, None."""
     try:
         import firma_ed25519
         token, firma = str(r.get("token") or ""), base64.b64decode(str(r.get("firma") or ""), validate=True)
-        if not token or len(firma) != 64:
-            return False
-        if not firma_ed25519.verificar(bytes.fromhex(LIC_PUBLICA), token.encode("utf-8"), firma):
-            return False
-        t = json.loads(token)
-        return (t.get("codigo") == "activa" and str(t.get("clave") or "").upper() == clave.upper()
-                and t.get("equipo") == id_equipo() and t.get("nonce") == nonce
-                and abs(time.time() - float(t.get("ts") or 0)) <= LIC_TOKEN_MAX_S)
+        if token and len(firma) == 64 and firma_ed25519.verificar(bytes.fromhex(LIC_PUBLICA), token.encode("utf-8"), firma):
+            t = json.loads(token)
+            if t.get("codigo") == codigo and t.get("equipo") == id_equipo() and t.get("nonce") == nonce:
+                return t
+    except Exception:
+        pass
+    return None
+
+
+def _firma_valida(r, clave, nonce):
+    """¿La respuesta «activa» la firmó el servidor de verdad, para ESTA clave, ESTE equipo y ESTE pedido (nonce)?"""
+    try:
+        t = _token(r, "activa", nonce)
+        return bool(t) and (str(t.get("clave") or "").upper() == clave.upper()
+                            and abs(time.time() - float(t.get("ts") or 0)) <= LIC_TOKEN_MAX_S)
     except Exception:
         return False
+
+
+def pedir_firmado(accion):
+    """(24-dic, prueba_gratis) Lo que contesta el servidor a «ping» o «prueba», solo si va firmado; None si no. Va el ID de la
+    computadora y nada de la persona."""
+    nonce = secrets.token_hex(16)
+    return _token(_llamar({"accion": accion, "equipo": id_equipo(), "version": rutas.version(), "nonce": nonce}), accion, nonce)
 
 
 def _pedir(accion, clave):
@@ -237,14 +268,13 @@ def _motivo(r):
     if r.get("valida") and codigo == "activa":
         return None
     if codigo == "invalida":
-        return "invalida", "La clave no es válida. Revísala: te llegó por correo al comprar."
+        return "invalida", "Esa clave no existe. Cópiala del correo de tu compra."
     if codigo == "bloqueada":
-        return "bloqueada", "Esta licencia está bloqueada (reembolso o contracargo). Escríbenos por WhatsApp."
+        return "bloqueada", "Licencia bloqueada por un reembolso. Escríbenos por WhatsApp."
     if codigo == "en_uso":
-        return "en_uso", ("Esta licencia ya está activada en el máximo de computadoras. Desactívala en la otra "
-                          "(Ajustes › Programa › Desactivar este equipo) o escríbenos por WhatsApp.")
+        return "en_uso", "Ya está en todas sus computadoras. Suéltala en otra: Ajustes › Licencia."
     if codigo == "desactivada":
-        return "desactivada", "Esta computadora fue desactivada de la licencia. Vuelve a activarla con tu clave."
+        return "desactivada", "Este equipo se soltó de tu licencia. Actívalo otra vez."
     return "error", str(r.get("error") or "No se pudo verificar la licencia.")
 
 
@@ -260,10 +290,10 @@ def _firma(datos):
     return hmac.new(clave, json.dumps(datos, sort_keys=True).encode("utf-8"), "sha256").hexdigest()
 
 
-def _leer():
+def _leer(ruta=None):
     for _ in range(3):                              # el antivirus puede tenerlo abierto un instante
         try:
-            with open(_archivo(), encoding="utf-8") as f:
+            with open(ruta or _archivo(), encoding="utf-8") as f:
                 return json.load(f)
         except FileNotFoundError:
             return None
@@ -273,41 +303,56 @@ def _leer():
 
 
 def local():
-    """Los datos de la licencia activada en ESTA computadora, o None (no hay, se editó o viene de otra)."""
-    try:
-        contenido = _leer() or {}
-        datos, firma = contenido["datos"], str(contenido["firma"])
-        if (isinstance(datos, dict) and hmac.compare_digest(firma, _firma(datos))
-                and datos.get("equipo") == id_equipo() and _RX.match(str(datos.get("clave") or ""))):
-            return datos
-    except Exception:
-        pass
-    return None
+    """Los datos de la licencia activada en ESTA computadora, o None (no hay, se editó o viene de otra). De dos copias manda la última que
+    se guardó: una bloqueada o reembolsada no revive por la otra."""
+    buenas = []
+    for ruta in _archivos():
+        try:
+            contenido = _leer(ruta) or {}
+            datos, firma = contenido["datos"], str(contenido["firma"])
+            if (isinstance(datos, dict) and hmac.compare_digest(firma, _firma(datos))
+                    and datos.get("equipo") == id_equipo() and _RX.match(str(datos.get("clave") or ""))):
+                buenas.append(datos)
+        except Exception:
+            pass
+    return max(buenas, key=lambda d: (float(d.get("visto") or 0), -float(d.get("ultima_ok") or 0)), default=None)
 
 
 def _guardar(datos):
     datos = dict(datos)
     datos["visto"] = max(float(datos.get("visto") or 0.0), time.time())     # la hora más nueva vista
+    _prueba().gastar()                              # (24-dic) con licencia ya no hay prueba, ni al soltarla ni tras un reembolso
     os.makedirs(_carpeta(), exist_ok=True)
-    tmp = _archivo() + ".%d.tmp" % os.getpid()
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"datos": datos, "firma": _firma(datos)}, f, ensure_ascii=True)
-        f.flush()
-        os.fsync(f.fileno())
-    for _ in range(5):
+    for k, ruta in enumerate(_archivos()):
+        tmp = ruta + ".%d.tmp" % os.getpid()
         try:
-            os.replace(tmp, _archivo())
-            break
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"datos": datos, "firma": _firma(datos)}, f, ensure_ascii=True)
+                f.flush()
+                os.fsync(f.fileno())
         except OSError:
-            time.sleep(0.2)
+            if not k:
+                raise
+            break                                   # la copia de este equipo es de más: sin ella, la licencia vale igual
+        for _ in range(5):
+            try:
+                os.replace(tmp, ruta)
+                break
+            except OSError:
+                time.sleep(0.2)
     return datos
 
 
 def _borrar():
-    try:
-        os.remove(_archivo())
-    except OSError:
-        pass
+    for ruta in _archivos():                        # las dos: con una sola, la licencia soltada seguiría aquí
+        for _ in range(5):
+            try:
+                os.remove(ruta)
+                break
+            except FileNotFoundError:
+                break
+            except OSError:
+                time.sleep(0.2)
 
 
 def _vigente(datos, ahora=None):
@@ -319,31 +364,56 @@ def _vigente(datos, ahora=None):
     return 0 <= ahora - float(datos["ultima_ok"]) < LIC_DIAS_SIN_INTERNET * 86400
 
 
+def _anotar_visto(datos):
+    """(17-dic, auditoría) La hora más nueva vista se guardaba SOLO al verificar con internet: sin red, atrasando el
+    reloj a justo después de la última verificación, la licencia valía para siempre. Ahora cada uso la anota (como mucho
+    cada 10 min): atrasar el reloj por debajo de la última vez que se usó deja de valer (_vigente)."""
+    try:
+        if datos and time.time() - float(datos.get("visto") or 0.0) > 600:
+            _guardar(datos)
+    except Exception:
+        pass
+
+
 def vigente():
     """True si el programa puede trabajar ahora en esta computadora (sin red: lo guardado)."""
-    return saltar() or _vigente(local())
-
-
-def toca_revalidar(horas=None):
+    if saltar():
+        return True
     datos = local()
-    return bool(datos) and time.time() - float(datos.get("ultima_ok") or 0) >= (horas or LIC_REVALIDAR_HORAS) * 3600
+    if datos is None:
+        return _prueba().vigente()                  # (24-dic) en sus 3 días de prueba
+    if not _vigente(datos):
+        return False
+    _anotar_visto(datos)
+    return True
 
 
-MENSAJE_SIN_LICENCIA = ("Para armar tráilers, Tráiler automático necesita una licencia activa en esta computadora. "
-                        "Activa tu clave (o conéctate a internet para verificarla).")
+# (24-dic, la persona: «menos texto es mejor») una frase corta por caso: el resto lo cuenta el dibujo del aviso
+MENSAJES = {"nunca": "Empieza tu prueba gratis de %d días o activa tu clave.",
+            "terminada": "Tu prueba gratis terminó. Activa tu clave o compra la tuya.",
+            "reloj": "La fecha de esta computadora se atrasó. Corrígela para seguir con tu prueba.",
+            "licencia": "Tu licencia no está activa en esta computadora. Actívala o conéctate a internet para verificarla."}
+
+
+def falta():
+    """(caso, frase): por qué no se puede armar ahora. caso: licencia (hay una y no vale) o el de la prueba gratis."""
+    caso = "licencia" if local() is not None else _prueba().estado()["codigo"]
+    frase = MENSAJES.get(caso) or MENSAJES["licencia"]
+    return caso, frase % _prueba().DIAS if "%d" in frase else frase
 
 
 def exigir():
-    """La llama el motor: sin licencia vigente no se arma nada."""
+    """La llama el motor: sin licencia vigente (ni días de prueba) no se arma nada."""
     if not vigente():
-        raise ErrorLicencia(MENSAJE_SIN_LICENCIA)
+        raise ErrorLicencia(falta()[1])
 
 
 # ---------------------------------------------------------------- activar / comprobar / desactivar
 def _sin_conexion(datos, exc):
     if _vigente(datos):
-        return Resultado(True, "sin_conexion_ok", "Sin conexión: la licencia se verificará al conectarte.", datos)
-    return Resultado(False, "sin_conexion", "%s Conéctate a internet para verificar tu licencia." % exc, datos)
+        _anotar_visto(datos)
+        return Resultado(True, "sin_conexion_ok", "Sin conexión: la licencia se verificará al conectarte.", datos, exc)
+    return Resultado(False, "sin_conexion", "Conéctate a internet para verificar tu licencia.", datos, exc)
 
 
 def comprobar():
@@ -352,19 +422,35 @@ def comprobar():
         return Resultado(True, "activa", "Licencia omitida (desde el código).")
     datos = local()
     if not datos:
-        return Resultado(False, "sin_licencia", "Tráiler automático todavía no está activado en esta computadora.")
+        return _comprobar_prueba()
     try:
         r = _pedir("verificar", datos["clave"])
     except SinConexion as exc:
         return _sin_conexion(datos, exc)
     fallo = _motivo(r)
     if fallo is None:
-        nuevos = dict(_datos(r), ultima_ok=time.time(), fallo="")
+        # (25-dic, VISTO por un revisor: con el reloj adelantado un rato y luego corregido, quien pagó se quedaba fuera hasta aquella fecha)
+        # la hora la acaba de confirmar el servidor (LIC_TOKEN_MAX_S): lo «visto» de antes, si era del futuro, ya no manda
+        nuevos = dict(_datos(r), ultima_ok=time.time(), fallo="", visto=0.0)
         return Resultado(True, "activa", "Licencia activa.", _guardar(dict(datos, **nuevos)))
     if fallo[0] == "error":                         # el servidor falló sin decir nada de la licencia
         return _sin_conexion(datos, fallo[1])
     _guardar(dict(datos, ultima_ok=0, fallo=fallo[0]))   # bloqueada, desactivada…: ya no vale sin conexión
     return Resultado(False, fallo[0], fallo[1], datos)
+
+
+def _comprobar_prueba():
+    """Sin licencia guardada: cómo va la prueba gratis (ok solo mientras dura). Sin internet vale lo guardado."""
+    p = _prueba()
+    if p.estado()["codigo"] != "nunca":
+        try:
+            p.comparar()
+        except SinConexion:
+            pass
+    codigo = p.estado()["codigo"]
+    if codigo == "prueba":
+        return Resultado(True, "prueba", "Prueba gratis.")
+    return Resultado(False, {"nunca": "sin_licencia"}.get(codigo, "prueba_" + codigo), falta()[1])
 
 
 def normalizar(clave):
@@ -377,8 +463,10 @@ def activar(clave):
     if not clave:
         return Resultado(False, "invalida", "Escribe tu clave de licencia.")
     if not _RX.match(clave):
-        return Resultado(False, "invalida", "La clave no tiene el formato correcto (TA-XXXX-XXXX-XXXX-XXXX). "
-                                            "Cópiala tal cual del correo de tu compra.")
+        otro = {"CC-": "CineCaptions", "CS-": "CineSlide", "CR-": "Cinema Reservas"}.get(clave[:3])
+        if otro:   # (2026-12-04: la clave de otro programa decía solo «formato incorrecto»)
+            return Resultado(False, "invalida", "Esa clave es de %s. Las de aquí empiezan con TA-." % otro)
+        return Resultado(False, "invalida", "A esa clave le falta algo. Cópiala entera del correo de tu compra.")
     guardada = local()
     if guardada and str(guardada.get("clave") or "") == clave:
         r = comprobar()
@@ -387,7 +475,7 @@ def activar(clave):
     try:
         r = _pedir("activar", clave)
     except SinConexion as exc:
-        return Resultado(False, "sin_conexion", "%s Para activar hace falta internet." % exc)
+        return Resultado(False, "sin_conexion", "Conéctate a internet para activarla.", detalle=exc)
     fallo = _motivo(r)
     if fallo:
         return Resultado(False, *fallo)
@@ -405,7 +493,7 @@ def desactivar():
     try:
         r = _pedir("desactivar", datos["clave"])
     except SinConexion as exc:
-        return Resultado(False, "sin_conexion", "%s Para liberar esta computadora hace falta internet." % exc, datos)
+        return Resultado(False, "sin_conexion", "Conéctate a internet para soltar este equipo.", datos, exc)
     if str(r.get("codigo") or "") in ("desactivada", "invalida", "bloqueada"):
         _borrar()
         return Resultado(True, "desactivada", "Esta computadora quedó libre: ya puedes activar tu clave en otra.")
@@ -417,7 +505,7 @@ def seguro(funcion, *args):
     try:
         return funcion(*args)
     except Exception as exc:
-        return Resultado(False, "error", "No se pudo verificar la licencia: %s" % exc)
+        return Resultado(False, "error", "No se pudo verificar la licencia.", detalle=exc)
 
 
 def clave_enmascarada(clave):
@@ -431,7 +519,9 @@ def resumen():
         return "Licencia omitida (desde el código)"
     datos = local()
     if not datos:
-        return "Sin licencia en esta computadora"
+        v = _prueba().para_ver()
+        return {"prueba": "Prueba gratis · %d %s" % (v["n"], v["que"]), "terminada": "Prueba gratis · terminada",
+                "reloj": "Prueba gratis · en pausa"}.get(v["codigo"], "Sin licencia en esta computadora")
     estado = "activa" if _vigente(datos) else "por verificar"
     usados = datos.get("usados")
     return "Licencia %s · %s%s" % (clave_enmascarada(datos.get("clave")), estado,

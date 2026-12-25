@@ -8,7 +8,7 @@
 #   de «Doble clic para instalar» (desde la 1.5.7, como CineSlide: la app «Instalar Trailer automatico» con la ventana nativa
 #   del instalador, sin contrasena). El publico de las actualizaciones (TRAILER_SIN_MUSICA=1) sigue siendo de «Arrastralo a
 #   Aplicaciones» (la app y el enlace a Aplicaciones). Necesita swiftc (herramientas de Xcode; las Mac de GitHub lo traen).
-# Compila para la arquitectura de ESA Mac (Apple Silicon o Intel). Deja el .dmg en "3 INSTALADORES/Mac".
+# Compila para la arquitectura de ESA Mac (Apple Silicon o Intel). Deja el .dmg en "INSTALADORES/Mac".
 # Variables opcionales: TRAILER_PYTHON (interprete), TRAILER_SIN_PANTALLA=1 (autoprueba sin pantalla, para GitHub Actions),
 #   FIRMA_APP / FIRMA_PKG (Developer ID de Apple; sin ellas: firma ad-hoc y la primera vez se abre con clic derecho > Abrir).
 # ============================================================================
@@ -39,19 +39,30 @@ export PYTHONIOENCODING=utf-8 PIP_DISABLE_PIP_VERSION_CHECK=1
 
 if [ "$SOLO_INSTALADOR" = 0 ]; then
 paso "Entorno de compilacion"
+if [ -x "$VPY" ] && ! "$VPY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)'; then
+    echo "    el entorno era de un Python anterior: lo rehago con 3.14"; rm -rf "$VENV"
+fi
 if [ ! -x "$VPY" ]; then
-    PY="${TRAILER_PYTHON:-$(command -v python3.13 || command -v python3 || true)}"
-    [ -n "$PY" ] || falla "Falta Python 3: instalalo desde python.org y vuelve a correr esto."
+    # (4-dic) Python 3.14, como Windows: con 3.13 faltaba compression.zstd y nunca se ponia el grado de dos nodos
+    PY="${TRAILER_PYTHON:-$(command -v python3.14 || command -v python3 || true)}"
+    [ -n "$PY" ] || falla "Falta Python 3.14: instalalo desde python.org y vuelve a correr esto."
     "$PY" -m venv "$VENV"
 fi
-"$VPY" -m pip install --progress-bar off -q PySide6 numpy Pillow pyinstaller 'dmgbuild==1.6.7' cryptography
+"$VPY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' || falla "Hace falta Python 3.14 (como en Windows): $("$VPY" -V)"
+# (4-dic) onnxruntime y OpenCV, como en Windows: sin ellos la Mac armaba sin caras ni emocion, sin el vertical con lo
+# importante, sin ritmo, sin estabilizador ni recorte de persona. certifi: los certificados de las descargas (HTTPS)
+# (25-dic) OpenCV 5.0: la 5.1 esta hecha para macOS 15 y dejaba fuera a quien tiene el 14 (minimo_macos.py, abajo, lo vigila)
+# y las versiones EXACTAS (requisitos_mac.txt): sin ellas cada compilacion llevaba lo que hubiera salido ese dia
+"$VPY" -m pip install --progress-bar off -q -r "$AQUI/requisitos_mac.txt"
+"$VPY" -c 'import onnxruntime, cv2, certifi; from compression import zstd; print("    onnxruntime", onnxruntime.__version__, "· OpenCV", cv2.__version__)' \
+    || falla "No se instalaron onnxruntime / OpenCV / certifi en el entorno de compilacion"
 
-# la musica, los SFX y las fuentes con licencia vienen CIFRADOS en el repositorio publico (recursos_protegidos/): se descifran
+# la musica y los SFX vienen CIFRADOS en el repositorio publico (recursos_protegidos/): se descifran
 # con la clave TRAILER_CLAVE (secreto de GitHub, o PROGRAMA/datos/clave_recursos.txt en tu PC)
-#   TRAILER_SIN_MUSICA=1: version PUBLICA para las actualizaciones (sin musica, SFX ni fuente con licencia; usa la ya instalada)
+#   TRAILER_SIN_MUSICA=1: version PUBLICA para las actualizaciones (sin musica ni SFX; usa los ya instalados)
 if [ "${TRAILER_SIN_MUSICA:-0}" = 1 ]; then
-    paso "Version publica (actualizaciones): sin musica, SFX ni fuente con licencia"
-    rm -rf "$PROG/recursos/audio"; rm -f "$PROG/recursos/fuentes/FogtwoNo5.ttf" "$PROG/recursos/fuentes/LEMONMILK-Light.otf" "$PROG/recursos/fuentes/LEMONMILK-Bold.otf"
+    paso "Version publica (actualizaciones): sin musica ni SFX"
+    rm -rf "$PROG/recursos/audio"
     export TRAILER_SIN_MUSICA
 elif [ ! -d "$PROG/recursos/audio" ] || [ -z "$(ls -A "$PROG/recursos/audio" 2>/dev/null)" ]; then
     paso "Musica y SFX (cifrados)"
@@ -77,17 +88,29 @@ paso "ffmpeg estatico (para que la app lo traiga dentro)"
 FF="$OBRA/ffmpeg"; mkdir -p "$FF"
 if [ ! -x "$FF/ffmpeg" ] || [ ! -x "$FF/ffprobe" ]; then
     for B in ffmpeg ffprobe; do
-        curl -fsSL "https://ffmpeg.martin-riedl.de/redirect/latest/macos/$FF_ARQ/release/$B.zip" -o "$OBRA/$B.zip" \
-          && unzip -o -q "$OBRA/$B.zip" -d "$FF" && chmod +x "$FF/$B" || echo "    AVISO: no pude bajar $B estatico: la app usara el de Homebrew"
+        curl -fsSL --retry 4 --retry-delay 10 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/$FF_ARQ/release/$B.zip" -o "$OBRA/$B.zip" \
+          && unzip -o -q "$OBRA/$B.zip" -d "$FF" && chmod +x "$FF/$B" || echo "    AVISO: no pude bajar $B estatico"
     done
 fi
-"$FF/ffmpeg" -version >/dev/null 2>&1 && FF_OK="$FF" || FF_OK=""
+# (4-dic) sin SU ffmpeg la app usaba el del sistema, que en la Mac de la persona no hay (el de Homebrew solo esta en la Mac
+# de GitHub, donde la autoprueba pasaba igual): sin los dos no se arma el instalador
+{ "$FF/ffmpeg" -version >/dev/null 2>&1 && "$FF/ffprobe" -version >/dev/null 2>&1; } \
+    || falla "No pude bajar ffmpeg y ffprobe estaticos (ffmpeg.martin-riedl.de): la app no tendria su ffmpeg"
+FF_OK="$FF"
 
 paso "Compilando TrailerAutomatico.app (PyInstaller, unos minutos)"
 rm -rf "$DIST"
 (cd "$AQUI" && TRAILER_PROGRAMA="$PROG" TRAILER_FFMPEG="$FF_OK" TRAILER_ICNS="$OBRA/TrailerAutomatico.icns" \
     TRAILER_VERSION="$VERSION" "$VPY" -m PyInstaller --noconfirm --log-level WARN --distpath "$DIST" --workpath "$OBRA/work" trailer_mac.spec)
 [ -d "$APP" ] || falla "PyInstaller no dejo TrailerAutomatico.app"
+# (25-dic) la receta deja fuera lo que Qt trae y no se usa: que a ningun binario de los que quedan le falte una libreria
+paso "Que a la app no le falte ninguna libreria"
+"$VPY" "$AQUI/piezas_mac.py" "$APP" | sed 's/^/    /' || falla "A la app le faltan librerias (lista arriba): ¿licencias.sobra quito una de mas?"
+# (25-dic) el macOS mas viejo en el que abre, el de verdad (el que piden sus librerias; Qt se cierra solo en uno anterior), a su Info.plist:
+# asi lo explica macOS. Antes de firmar. MACOS_TOPE: si una libreria nueva pide mas, no se compila sin decidirlo
+paso "Desde que macOS sirve"
+"$VPY" "$AQUI/minimo_macos.py" "$APP" --poner --tope "${MACOS_TOPE:-14.4}" | sed 's/^/    /' \
+    || falla "Hay librerias que piden un macOS mas nuevo que ${MACOS_TOPE:-14.4}"
 if [ -n "${FIRMA_APP:-}" ]; then
     codesign --force --deep --options runtime --timestamp --sign "$FIRMA_APP" "$APP"
 else
@@ -104,9 +127,17 @@ set -e
 grep -v '^PROGRESO' "$ESTADO" | sed 's/^/    /'
 [ "$CODIGO_SALIDA" = 0 ] || falla "La autoprueba fallo: no se arma el instalador"
 unset QT_QPA_PLATFORM
+# (25-dic) como en Windows (construir.ps1): cada .py, QML, sombreador, recurso y DCTL de la carpeta, dentro de la app e igual.
+# De momento solo avisa: es la primera vez que se mira en la Mac
+paso "Que la app lleve todo lo de la carpeta"
+# (25-dic) sale con 3 si algo no puede ir en un programa que se vende (un módulo de Qt solo GPL...): eso sí para
+"$VPY" "$PROG/herramientas/revisar_compilado.py" despues "$APP" || {
+    [ $? -ne 3 ] || falla "Hay piezas que no pueden ir en un programa que se vende (lista arriba)"
+    echo "    AVISO: la app no lleva todo lo de la carpeta (la lista, arriba)"; }
 fi
 
 [ -d "$APP" ] || falla "No hay app compilada: corre el script sin --solo-instalador"
+MINIMO="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
 
 # Desde la 1.5.2 el disco es «Arrastralo a Aplicaciones» (como CineCaptions 5.91): sin un .pkg que abrir, porque instalar en
 # /Applications con un .pkg SIEMPRE pide la contrasena de la Mac. Pero las Mac que instalaron con el .pkg (hasta la 1.5.1)
@@ -132,7 +163,7 @@ if [ "$MODO" = instalador ]; then
     command -v swiftc >/dev/null 2>&1 || falla "Falta swiftc (herramientas de Xcode): corre «xcode-select --install» y vuelve a correr esto."
     INST="$STAGE/Instalar Trailer automatico.app"
     mkdir -p "$INST/Contents/MacOS" "$INST/Contents/Resources"
-    swiftc -O -parse-as-library -target "$ARQ-apple-macos13.0" "$AQUI/instalador/instalador_mac.swift" \
+    swiftc -O -parse-as-library -target "$ARQ-apple-macos13.0" "$AQUI/instalador/instalador_mac.swift" "$AQUI/instalador/ias_mac.swift" \
         -o "$INST/Contents/MacOS/instalar" || falla "swiftc no pudo compilar la ventana del instalador"
     # el programa va COMPRIMIDO (zip sin compresion: el .dmg ya comprime) y no suelto: el disco es HFS+, que guarda los nombres
     # con tildes («Extrañaré») en NFD; con la app suelta en el disco su firma no verificaba («file missing», 2026-11-16) y una
@@ -160,9 +191,13 @@ if [ "$MODO" = instalador ]; then
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>$MINIMO</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSRequiresAquaSystemAppearance</key><false/>
+    <key>NSDownloadsFolderUsageDescription</key><string>Para encontrar la carpeta «IA» y no bajarla de internet.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Para encontrar la carpeta «IA» y no bajarla de internet.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Para encontrar la carpeta «IA» y no bajarla de internet.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Para encontrar la carpeta «IA» en tu disco externo.</string>
 </dict>
 </plist>
 PLIST
@@ -180,12 +215,18 @@ else
     FONDO_PNG=fondo
 fi
 
+# (5-dic, 1.9.87: «ditto: … No space left on device» al llenar el .dmg) el disco de la Mac de GitHub se llenaba: el
+# programa ya pesa 2 GB y va varias veces (dist, zip, instalador, imagen). Lo que ya no hace falta, fuera antes del .dmg.
+rm -rf "$OBRA/work" 2>/dev/null || true            # lo intermedio de PyInstaller
+"$VPY" -m pip cache purge >/dev/null 2>&1 || true
+echo "    disco libre antes del .dmg: $(df -h "$OBRA" | awk 'NR==2{print $4}'); lo que va al disco: $(du -sm "$STAGE" | cut -f1) MB"
+[ "$MODO" = instalador ] && ls -l "$INST/Contents/Resources/TrailerAutomatico.zip" | awk '{print "    TrailerAutomatico.zip: " $5 " bytes"}'
 paso "Imagen de disco .dmg ($MODO)"
 cp "$PKG" "$STAGE/.Actualizar Trailer automatico.pkg"
 FONDO="$OBRA/fondo_dmg.tiff"
 tiffutil -cathidpicheck "$AQUI/dmg/$FONDO_PNG.png" "$AQUI/dmg/$FONDO_PNG@2x.png" -out "$FONDO" >/dev/null \
     || falla "No pude preparar el fondo del .dmg"
-SALIDA="${TRAILER_SALIDA:-$BASE/3 INSTALADORES/Mac}"; mkdir -p "$SALIDA"
+SALIDA="${TRAILER_SALIDA:-$BASE/INSTALADORES/Mac}"; mkdir -p "$SALIDA"
 PREFIJO="Instalar"; [ "${TRAILER_SIN_MUSICA:-0}" = 1 ] && PREFIJO="Actualizar"     # el publico (sin musica) se llama Actualizar_
 rm -f "$SALIDA"/${PREFIJO}_Trailer_automatico_Mac_${NOMBRE_ARQ}_*.dmg
 DMG="$SALIDA/${PREFIJO}_Trailer_automatico_Mac_${NOMBRE_ARQ}_$VERSION.dmg"
@@ -207,11 +248,27 @@ if [ "$MODO" = instalador ]; then
     # la firma, tal como queda DENTRO del disco: si no verifica, una Mac que lo baja de internet dice «esta danado» (sin
     # «Abrir igualmente»)
     paso "Firma del instalador dentro del disco"
-    MNT="$(hdiutil attach "$DMG" -nobrowse -noverify -readonly | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"
-    COD=0; VERIF="$(codesign -v --deep --verbose=2 "$MNT/Instalar Trailer automatico.app" 2>&1)" || COD=$?
-    echo "$VERIF" | sed 's/^/    /' | tail -4
-    xattr -l "$MNT/Instalar Trailer automatico.app" 2>/dev/null | sed 's/^/    xattr: /' | cut -c1-120
-    hdiutil detach "$MNT" -quiet 2>/dev/null || hdiutil detach "$MNT" -force -quiet 2>/dev/null
+    verificar_dmg() {
+        MNT="$(hdiutil attach "$DMG" -nobrowse -noverify -readonly | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"
+        COD=0; VERIF="$(codesign -v --deep --verbose=2 "$MNT/Instalar Trailer automatico.app" 2>&1)" || COD=$?
+        echo "$VERIF" | sed 's/^/    /' | tail -4
+        xattr -l "$MNT/Instalar Trailer automatico.app" 2>/dev/null | sed 's/^/    xattr: /' | cut -c1-120
+        echo "    en el disco: $(du -sm "$MNT" 2>/dev/null | cut -f1) MB; el instalador pesa $(du -sm "$STAGE" | cut -f1) MB"
+        hdiutil detach "$MNT" -quiet 2>/dev/null || hdiutil detach "$MNT" -force -quiet 2>/dev/null
+    }
+    verificar_dmg
+    if [ $COD != 0 ]; then
+        # (5-dic, 1.9.87, tres veces: «ditto: …/TrailerAutomatico.zip: No space left on device») dmgbuild no mira si ditto
+        # pudo copiar: el disco salía con el programa a medias y la firma no verificaba. Plan B: la imagen la hace hdiutil
+        # desde la carpeta (él calcula el tamaño); queda sin el fondo dibujado pero instala igual
+        echo "    AVISO: el disco de dmgbuild quedó incompleto ($(echo "$VERIF" | tail -1)): lo hago con hdiutil"
+        rm -f "$DMG"
+        hdiutil create -volname "Trailer automatico $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null \
+            || falla "hdiutil no pudo crear la imagen de disco"
+        [ -n "${FIRMA_APP:-}" ] && codesign --sign "$FIRMA_APP" "$DMG"
+        verificar_dmg
+    fi
     if [ $COD != 0 ]; then rm -f "$DMG"; falla "La firma del instalador no verifica dentro del .dmg: $(echo "$VERIF" | tail -1)"; fi
 fi
-paso "LISTO  $DMG  ($(du -h "$DMG" | cut -f1))"
+echo "$MINIMO" > "$DMG.macos"                      # (25-dic) lo lee publicar_version.ps1: va en el manifiesto de las actualizaciones
+paso "LISTO  $DMG  ($(du -h "$DMG" | cut -f1)) · desde macOS $MINIMO"

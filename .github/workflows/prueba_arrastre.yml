@@ -1,6 +1,6 @@
 # Tráiler automático · CINEMA PRODUCTIONS
 # Prueba «suelta la carpeta y listo» en varios equipos de GitHub: Windows Server 2022 y 2025, Windows 11 ARM (x64 emulado),
-# Mac Apple Silicon (macOS 15 y 26) y Mac Intel. En cada uno crea un evento de mentira (fotos, videos, dron, celular,
+# y Mac Apple Silicon (macOS 15 y 26; Intel ya no se compila, 7-dic). En cada uno crea un evento de mentira (fotos, videos, dron, celular,
 # archivos rotos y basura), lo suelta en la ventana y comprueba que se ordene en FOTOS/VIDEOS/DRON, se organice por
 # momentos y empiece a armar las plantillas. Primero con el codigo y despues con el programa compilado ahi mismo.
 # Todo en local: sin DaVinci (no hay en GitHub) llega hasta el plan de las plantillas y el aviso claro.
@@ -18,11 +18,12 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONIOENCODING: utf-8
+      TRAILER_PRUEBA_VER: '1'         # (25-dic) la ventana a la vista: desde el 24-dic la prueba la abre transparente
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.14'      # (25-dic) el mismo con que se compila (construir.ps1)
           architecture: x64
       - name: Preparar (ffmpeg y librerias)
         shell: pwsh
@@ -72,17 +73,16 @@ jobs:
             runner: macos-15
           - nombre: macos26-AppleSilicon
             runner: macos-26
-          - nombre: macos15-Intel
-            runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       PYTHONIOENCODING: utf-8
+      TRAILER_PRUEBA_VER: '1'         # (25-dic) la ventana a la vista: desde el 24-dic la prueba la abre transparente
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.14'      # (4-dic) construir_mac.sh pide 3.14
       - name: Preparar (ffmpeg y librerias)
         run: |
           echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"

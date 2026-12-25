@@ -80,9 +80,19 @@ def _escribir(campos):
 
 
 # --- el .drx --------------------------------------------------------------------------------------------------------
+def _zstd():
+    """(4-dic) zstd de Python 3.14 (compression.zstd); en un Python anterior, backports.zstd (la misma API). La Mac se
+    compilaba con 3.13: sin zstd no se ponia NUNCA el grado de dos nodos (ruido + el nodo 2 de la persona)."""
+    try:
+        from compression import zstd
+    except ImportError:
+        from backports import zstd
+    return zstd
+
+
 def _cuerpo(texto):
     """(inicio, fin, bytes del protobuf) del primer <Body> (el grafo)."""
-    from compression import zstd
+    zstd = _zstd()
     m = re.search(r"<Body>([0-9a-f]+)</Body>", texto)
     crudo = bytes.fromhex(m.group(1))
     if crudo[:1] != b"\x81":
@@ -134,14 +144,6 @@ def cuantos(ruta_drx):
         return 0
 
 
-def _hace_nodo(ruta_drx, k):
-    """El campo 9 (TODO lo que hace) del nodo k (0 = el primero) de un .drx."""
-    _, _, pb = _cuerpo(open(ruta_drx, encoding="utf-8").read())
-    grafo = _leer(next(v for f, w, v in _leer(pb) if f == 1 and w == 2))
-    _, idx = _nodos(grafo)
-    return next((v for f, w, v in _leer(grafo[idx[k]][2]) if f == 9 and w == 2), b"")
-
-
 def _poner_9(nodo_pb, hace):
     nodo = [c for c in _leer(nodo_pb) if c[0] != 9]
     # el 9 va donde estaba (antes del 10): el orden de los campos como lo escribe DaVinci
@@ -155,7 +157,7 @@ def hacer(salida, ruido_drx=None, color_drx=None):
     nada si es None; con `color_drx` (un grado de DOS nodos de la persona), su nodo 2 tal cual. Devuelve `salida` o
     None si no se pudo."""
     try:
-        from compression import zstd
+        zstd = _zstd()
         # (2-dic, PROBADO en DaVinci: el nodo 2 de la persona con UltraSharpen (IA) llegaba VACÍO) un efecto OFX no va en
         # el campo 9 del nodo: con un nodo 2 de la persona, la base es SU .drx entero (su nodo 2 intacto, con todo lo
         # que trae) y solo el nodo 1 cambia al ruido de este armado
@@ -177,7 +179,7 @@ def hacer(salida, ruido_drx=None, color_drx=None):
         tmp = salida + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="") as f:
             f.write(texto[:a] + nuevo.hex() + texto[z:])
-        os.replace(tmp, salida)
+        rutas.reemplazar(tmp, salida)
         return salida
     except Exception:
         return None

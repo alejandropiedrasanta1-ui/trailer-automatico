@@ -39,7 +39,6 @@ RUTA_DRX_INFO = os.path.join(DIR_DAVINCI, "ruido.json")
 # «Quitar ruido») y en el 2 este, tal cual (drx_nodos copia su nodo 2). capturar_nodo2() lo guarda del clip de DaVinci.
 RUTA_NODO2 = os.path.join(DIR_DAVINCI, "nodo2.drx")
 RUTA_NODO2_INFO = os.path.join(DIR_DAVINCI, "nodo2.json")
-ETIQUETA_DAVINCI = "RUIDO DE DAVINCI"
 # medida de ruido_tomas x1000 -> de N1 a N5. Con ruido puesto a proposito: 0.8/255 da 5 a 6; 1.5/255, 9 a 11;
 # 3.1/255, 16 a 20; 5.6/255, 28 a 36. Una toma limpia da de 2.5 a 3.6.
 UMBRALES = (5.0, 9.0, 16.0, 28.0)
@@ -113,9 +112,13 @@ DRX_DESDE = 1
 # planos un poco blandos (build_trailers.plano_blando); en los demás queda APAGADO (DaVinci no lo calcula al renderizar)
 # con la etiqueta «2 NITIDEZ (no hace falta)» (se prende a mano en DaVinci; «Nitidez» de Ajustes no lo toca).
 # TRAILER_RUIDO_TODAS=1 vuelve a ponerlo todo en todas.
+# (3-dic, MEDIDO en DaVinci con el 3 min del XV 21-nov: 20 s en 37-42 s con la Reducción de ruido de DaVinci y 6 s sin
+# ella; la intro 59,5 -> 13 s: es el 80-85 % del render; a 100 % en una toma de noche, sin ella apenas más grano en la
+# ropa oscura) la persona eligió «Only very noisy (N4+)»: el ajuste de DaVinci solo desde N4 (XV 3 %, boda 14-nov 14 %
+# de las tomas); N1-N3 llevan el DCTL liviano del programa (siguen con reducción de ruido).
 SOLO_DONDE_HACE_FALTA = os.environ.get("TRAILER_RUIDO_TODAS") != "1"
 if SOLO_DONDE_HACE_FALTA:
-    DRX_DESDE = 2
+    DRX_DESDE = 4
 ETIQUETA_SIN_NITIDEZ = "2 NITIDEZ (no hace falta)"
 # (1.9.6, «como la foto del evento, con esa claridad y nitidez») las variantes «nítidas» (plantilla del tráiler)
 NITIDO_X, NITIDO_TOPE_X, CLARIDAD_NITIDO = 1.0, 1.0, 0.45   # (26-nov) la nitidez ya no se multiplica en las plantillas
@@ -939,7 +942,11 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
         nitidez_davinci(item)                    # (1.9.11) el UltraSharpen de DaVinci: apagado de fabrica (TRAILER_ULTRA)
     # (1.9.3) el ruido de DaVinci solo en las tomas con ruido medio o mas; (1-dic) DRX_DESDE = 1: en TODAS las tomas de
     # video, con el ajuste guardado (UltraNR de fabrica)
-    if drx and nivel_para(medida, intensidad) >= DRX_DESDE:
+    # (14-dic, MEDIDO en DaVinci con la Plantilla 5 de la boda 14-nov: 299 s con su reducción y 35 s sin ella = 88 % del
+    # render; con «Quitar ruido» en 100 el +2 del control la ponía en el 90 % de las tomas, y ruidosas de verdad eran el
+    # 15 %. La persona eligió «solo en las ruidosas») la de DaVinci, por el ruido MEDIDO de la toma (nivel_base); el
+    # control sube la fuerza del filtro del programa en las demás, y bajándolo también se la quita a las medidas
+    if drx and min(nivel_base(medida), nivel_para(medida, intensidad)) >= DRX_DESDE:
         g2 = _dos_nodos(item, drx, n2)
         aplicado = g2 is not None
         if not aplicado:
@@ -982,11 +989,6 @@ def _nitidez_donde_hace_falta(g, n2, blanda):
         g.SetNodeLabel(2, ETIQUETA_SIN_NITIDEZ)
     except Exception:
         pass
-
-
-def aplicar_a_item(item, intensidad, medida=None):
-    """Como aplicar(), solo con el filtro del programa. Devuelve True si se pudo."""
-    return aplicar(item, intensidad, medida) is not None
 
 
 def resumen(cuenta):

@@ -34,6 +34,16 @@ HORAS = {"MAQUILLAJE": (11, 0, 100), "IGLESIA": (15, 0, 80), "FIESTA": (18, 40, 
 FUENTES = ("testsrc2", "mandelbrot", "smptebars", "rgbtestsrc", "testsrc", "yuvtestsrc")
 
 
+def _contar_archivos(carpeta):
+    """(7-dic) Los archivos de la carpeta del evento, sin la carpeta oculta del programa (.trailer: el analisis de
+    cada carpeta y el respaldo de los metadatos, metadatos.RESPALDO, desde el 17/18-nov): lo de la persona."""
+    n = 0
+    for _, ds, fs in os.walk(carpeta):
+        ds[:] = [d for d in ds if d != ".trailer"]
+        n += len(fs)
+    return n
+
+
 def _hora(momento, k, n):
     h, m, largo = HORAS[momento]
     return datetime.datetime.combine(DIA, datetime.time(h, m)) + datetime.timedelta(minutes=largo * (k + 0.5) / n)
@@ -73,6 +83,16 @@ def _video(ruta, dt, fuente, dur=6, tam="640x360", audio=True, meta=None):
             ("color=c=black:s=%s:r=30" % tam) if fuente == "negro" else "%s=s=%s:r=30" % (fuente, tam)]
     if audio:
         base += ["-f", "lavfi", "-t", str(dur), "-i", "sine=f=%d" % (220 + 40 * (len(ruta) % 9))]
+    if fuente != "negro":
+        # (21-dic, VISTO: con 6 fuentes de prueba para 17 videos, el detector de copias —más nuevo que esta prueba—
+        # apartaba 12 como «la misma toma reenviada»: el maquillaje se quedaba sin videos, el vertical sin material y
+        # Material con 34) cada video, DISTINTO: su tono y tres cajas en sitios suyos (semilla: su nombre)
+        rnd = random.Random(os.path.basename(ruta))
+        ancho, alto = (int(x) for x in tam.split("x"))
+        cajas = ",".join("drawbox=x=%d:y=%d:w=%d:h=%d:color=0x%06x@0.95:t=fill" % (
+            rnd.randrange(ancho * 2 // 3), rnd.randrange(alto * 2 // 3), ancho // 4, alto // 4, rnd.randrange(1 << 24))
+            for _ in range(3))
+        base += ["-vf", "hue=h=%d:s=1.3,%s" % (rnd.randrange(360), cajas)]
     cola = []
     for k, v in (meta or {}).items():
         cola += ["-metadata", "%s=%s" % (k, v)]
@@ -164,7 +184,7 @@ class Guion:
     def __init__(self, ventana, app, carpeta, salida):
         from PySide6.QtCore import QTimer
         self.w, self.app, self.carpeta, self.salida = ventana, app, carpeta, salida
-        self._archivos_antes = sum(len(fs) for _, _, fs in os.walk(carpeta))     # al final: no se borro nada
+        self._archivos_antes = _contar_archivos(carpeta)     # al final: no se borro nada
         os.makedirs(salida, exist_ok=True)
         self.lineas, self.mal = [], 0
         self.etapa, self.t0, self.t_etapa = "inicio", time.time(), time.time()
@@ -176,6 +196,15 @@ class Guion:
         self.espera = os.environ.get("TRAILER_PRUEBA_ESPERA", "davinci")
         self.reloj = QTimer(ventana)
         self.reloj.timeout.connect(self._tic)
+        if os.environ.get("TRAILER_PRUEBA_VER") != "1":
+            # (24-dic) corre varios minutos: transparente y dejando pasar el ratón, para no estorbar a quien usa el equipo (mandarla
+            # fuera de la pantalla no sirve: Windows la trae de vuelta). TRAILER_PRUEBA_VER=1 la deja a la vista; las fotos, igual
+            try:
+                from PySide6.QtCore import Qt
+                ventana.setWindowOpacity(0.004)
+                ventana.windowHandle().setFlag(Qt.WindowType.WindowTransparentForInput, True)
+            except Exception:
+                pass
         QTimer.singleShot(3500, self._arrastrar)
 
     # ---- utilidades
@@ -218,7 +247,12 @@ class Guion:
         self.pos = self.w.rect().center()
         entra = QDragEnterEvent(self.pos, Qt.CopyAction, self.mime, Qt.LeftButton, Qt.NoModifier)
         QApplication.sendEvent(self.w, entra)
-        if entra.isAccepted() and self.w.hoja.isVisible() and self.w.hoja.modo == "soltar":
+        # (24-dic, mejora 2932) la hoja en QML (barra_qml.SoltarQML); sin ella o apagada, la de widgets
+        nueva = getattr(self.w, "soltar_qml", None)
+        isla = getattr(self.w, "isla", None)        # (25-dic) el estilo Isla no tiene hoja: su pieza se estira hacia la carpeta
+        if entra.isAccepted() and ((nueva is not None and nueva.a_la_vista())
+                                   or (isla is not None and isla.puesta() and bool(isla.raiz.property("arrastra")))
+                                   or (self.w.hoja.isVisible() and self.w.hoja.modo == "soltar")):
             self.ok("al arrastrar la carpeta sobre la ventana aparece «Suelta aquí»")
         else:
             self.falla("la ventana no acepto el arrastre (aceptado=%s, hoja=%s)" % (entra.isAccepted(), self.w.hoja.modo))
@@ -252,6 +286,10 @@ class Guion:
             self._terminar()
 
     def _etapa_copia(self, w):
+        if getattr(self, "_orden_dada", False) and w.trabajo is not None:
+            # (24-dic) ya arma: su análisis tiene su propia etapa y su propio tope (se quedaba aquí hasta que acababa todo, y con
+            # el equipo ocupado salía «tiempo agotado en la etapa copia» con el armado andando bien)
+            return self._pasar("armado")
         if w.flujo == "pregunta" and w.hoja.modo == "pregunta":      # habia material de otro evento
             self.foto("3_evento_nuevo")
             self.ok("pregunta si es un evento nuevo (habia material de otro dia)")
@@ -261,7 +299,9 @@ class Guion:
             self._vio_copia = True
             self.foto("3_copiando")
         if w.flujo in ("datos", "cuenta") or (w.flujo is None and w.copia is None and w.trabajo is None):
-            self._revisar_copia(w)
+            # (21-dic) solo antes de la orden: al armar los archivos se renombran en su sitio (el del emoji ya no está)
+            if not getattr(self, "_orden_dada", False):
+                self._revisar_copia(w)
             if w.flujo == "datos":
                 self.foto("4_datos_del_evento")
                 self.ok("pide el tipo de evento y los nombres")
@@ -277,14 +317,30 @@ class Guion:
                 # (1.6.0) sala de espera: no arma solo; muestra la carpeta puesta y espera la orden (el boton)
                 self._en_sala = True
                 self.foto("4_sala_de_espera")
-                if w.trabajo is None and "carpeta" in w.sub.text():
+                if w.trabajo is None and w._en_espera:       # (24-dic) el renglón ya no lo explica con palabras
                     self.ok("sala de espera: no arma solo («%s»)" % w.sub.text()[:70])
                 else:
                     self.falla("al soltar no quedo en espera: sub=«%s»" % w.sub.text())
                     return self._terminar()
-                w._play()                                # la orden de la persona
+                # la orden de la persona, FUERA de este tic (7-dic): si abre un aviso que espera (la clave de la
+                # licencia en el compilado), en Windows este reloj no vuelve a sonar hasta que se cierre
+                from PySide6.QtCore import QTimer
+                self._orden_dada = True
+                QTimer.singleShot(0, w._play)
                 return
             else:
+                if getattr(w, "_contando_play", False):      # (24-dic) «Empezar» cuenta los archivos en su hilo, con la
+                    return                                   # ventana viva: este reloj miraba antes de que arrancara
+                if getattr(w, "_no_arranco", None) == "sin licencia activa":
+                    # (7-dic) el programa COMPILADO sin clave TA- (licencia.vigente, 1.9.19): «Empezar» pide la
+                    # licencia y no arma, como debe; lo que sigue (datos, armado, plan) se prueba con el codigo
+                    self.foto("5_pide_licencia")
+                    self.ok("instalado sin licencia: «Empezar» pide la clave y no arma (el armado se prueba con el codigo)")
+                    return self._terminar()
+                if getattr(w, "_ultimo_fallo", None) or w.resultado:
+                    # (21-dic, VISTO: con el material ya analizado en la sala, el armado sin DaVinci empieza y acaba
+                    # —con el aviso claro— en ~15 s, entre dos miradas de este reloj) sí armó: a ver el análisis y el plan
+                    return self._pasar("armado")
                 self.falla("despues de la orden no pidio los datos ni armo: %s" % w.aviso_t.text())
                 return self._terminar()
             self._pasar("armado")
@@ -292,6 +348,7 @@ class Guion:
     def _revisar_copia(self, w):
         """(1.5.7) La carpeta soltada se usa DONDE ESTA: nada se copia a 1 MATERIAL; solo cuentan las fotos JPG."""
         import analizar_material as am
+        import motor
         e = self.esperado
         lista = am.listar(rutas.BASE)
         hay = {t: sum(1 for x, _ in lista if x == t) for t in ("foto", "video", "dron")}
@@ -308,8 +365,14 @@ class Guion:
             self.ok("solo fotos JPG: la PNG y el RAW no se toman en cuenta")
         else:
             self.falla("se tomo en cuenta una foto que no es JPG")
-        if any("💃" in n for n in nombres) and any(t == "dron" and os.path.basename(r) == "toma aerea.mp4" for t, r in lista):
-            self.ok("nombres con acentos y emoji, y el dron reconocido por su carpeta")
+        antes = {}                     # (25-dic) una carpeta ya armada trae los nombres que le puso el programa: valen los de antes
+        for viejo, hoy in motor.nombres_de_hoy().items():
+            antes.setdefault(os.path.normcase(os.path.abspath(hoy)), []).append(os.path.basename(viejo).lower())
+
+        def se_llamaba(r):
+            return [os.path.basename(r).lower()] + antes.get(os.path.normcase(os.path.abspath(r)), [])
+        if any("💃" in n for _, r in lista for n in se_llamaba(r)) and any(t == "dron" and "toma aerea.mp4" in se_llamaba(r) for t, r in lista):
+            self.ok("nombres con acentos y emoji, y el dron reconocido por su carpeta" + (" (ya venían renombrados de un armado)" if antes else ""))
         else:
             self.falla("falta el video con emoji o el dron de la carpeta «Drone tarde»")
 
@@ -357,13 +420,16 @@ class Guion:
             if nuevo in nombres:
                 nombres.setdefault(viejo, nombres[nuevo])
         import re
+        # (21-dic) hoy el nombre lleva además A-ROLL/B-ROLL y lo que dijo la revisión («- BUENA COMPLETA, 6 S», «- TOMA
+        # MALA, NO USAR (DESENFOCADA)»): la prueba solo aceptaba el nombre corto de la 1.5.7
         bien_nombre = [n for n in renombres.values() if re.match(
-            r"^(FOTO|DRON|VIDEO (VERTICAL|HORIZONTAL)) \d{3} \((MAQUILLAJE|CEREMONIA|FIESTA)\)\.\w+$", n)]
+            r"^(FOTO|DRON|VIDEO (VERTICAL|HORIZONTAL)) \d{3}( [AB]-ROLL \([^)]*\))? \((MAQUILLAJE|CEREMONIA|FIESTA)\)"
+            r"( - .*)?\.\w+$", n)]
         if renombres and len(bien_nombre) == len(renombres):
-            self.ok("renombrados en su carpeta con tipo y momento: %d (p. ej. «%s»)" % (len(renombres), sorted(bien_nombre)[0]))
+            self.ok("renombrados en su carpeta con tipo y momento: %d (p. ej. «%s»)" % (len(renombres), min(bien_nombre)))
         else:
             self.falla("renombrado: %d de %d con el nombre esperado" % (len(bien_nombre), len(renombres)))
-        ahora = sum(len(fs) for _, _, fs in os.walk(self.carpeta))
+        ahora = _contar_archivos(self.carpeta)
         if ahora == getattr(self, "_archivos_antes", ahora):
             self.ok("no se borro ningun archivo de la carpeta del evento (%d)" % ahora)
         else:
@@ -401,9 +467,13 @@ class Guion:
             vert = nombres.get(self.esperado.get("vertical")) or {}
             dicho = []
             rep = motor.plan_previo(j, lambda m: dicho.append(str(m)), formato="vertical")
-            if vert and not vert.get("horizontal", True) and not (rep or {}).get("versiones") \
-                    and "vertical" in " ".join(dicho).lower():
-                self.ok("formato vertical: reconoce el video vertical y avisa que con ese solo no alcanza")
+            # (7-dic) desde la 1.9.1 el vertical usa tambien lo horizontal recortado a lo importante: con un solo
+            # video vertical ya arma el VERTICAL 1 min (y avisa de lo que no alcanza)
+            versiones_v = [rutas.etiqueta_de(v["timeline"]) for v in (rep or {}).get("versiones", [])]
+            if vert and not vert.get("horizontal", True) and "VERTICAL 1min" in versiones_v \
+                    and "recortad" in " ".join(dicho).lower():
+                self.ok("formato vertical: reconoce el video vertical y arma %s con lo horizontal recortado"
+                        % ", ".join(versiones_v))
             else:
                 self.falla("formato vertical: %s | %s" % (vert.get("horizontal"), " ".join(dicho)[:160]))
             for i in items:                     # y con todo el video en vertical, arma las mismas duraciones
@@ -440,7 +510,14 @@ class Guion:
         w._ir("Inicio")
         fallo = w._ultimo_fallo
         if fallo is None:
-            self.ok("armado en DaVinci: %s" % (w.resultado or {}).get("evento"))
+            propio = os.environ.get("TRAILER_EDITOR") == "propio"
+            self.ok("armado %s: %s" % ("sin DaVinci, con el motor del programa" if propio else "en DaVinci",
+                                       (w.resultado or {}).get("evento")))
+            if propio:                              # (25-dic) sin DaVinci el video lo hace el programa: que esté
+                for v in (w.resultado or {}).get("videos") or [("ninguno", False, "")]:
+                    ruta = str(v[2]) if len(v) > 2 and v[2] else ""
+                    mb = os.path.getsize(ruta) / 1e6 if os.path.isfile(ruta) else 0.0
+                    (self.ok if v[1] and mb > 0.5 else self.falla)("video: %s (%.1f MB) %s" % (v[0], mb, ruta))
             incompleta = [x for x in w.registro.toPlainText().splitlines() if "se pidieron" in x]
             if incompleta:                          # p. ej. las fotos de la intro no entraron (secuencia de imagenes)
                 self.falla("la linea quedo incompleta: %s" % incompleta[0][:200])
@@ -460,7 +537,8 @@ class Guion:
         try:
             import registro
             registro.info("Prueba de arrastre: %s" % ("bien" if not self.mal else "con fallas"))
-        except Exception:
+            registro.fin_normal()                   # (4-dic, revision) el registro va en su hilo: al disco ANTES de
+        except Exception:                           # TerminateProcess / os._exit (atexit no corre)
             pass
         sys.stdout.flush()
         if os.name == "nt":                         # sin descargar las DLL (os._exit con hilos de Qt vivos da un fallo al salir)

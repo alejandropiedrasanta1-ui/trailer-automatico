@@ -1,7 +1,7 @@
 # Tráiler automático · CINEMA PRODUCTIONS
 # compilar/mac/construir_desde_windows.ps1 — arma los instaladores de Mac DESDE WINDOWS (como CineSlide): Windows no puede
 # compilar para Mac, así que lanza «Instaladores Mac» (.github/workflows/mac.yml) en las Mac de GitHub (SOLO Apple Silicon: regla),
-# espera y deja los .dmg en «3 INSTALADORES\Mac» (quita los de versiones anteriores) y las capturas de la ventana del
+# espera y deja los .dmg en «INSTALADORES\Mac» (quita los de versiones anteriores) y las capturas de la ventana del
 # instalador en PROGRAMA\datos\capturas_mac.
 #   pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1            el de la persona («Doble clic para instalar»)
 #   pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1 -Publico   el de las actualizaciones (sin música)
@@ -17,16 +17,22 @@ $rama = (git rev-parse --abbrev-ref HEAD).Trim()
 git fetch -q origin $rama
 $pendientes = [int](git rev-list --count "origin/$rama..HEAD")
 if ($pendientes -gt 0) { throw "Hay $pendientes commit(s) sin subir: GitHub compilaría lo de antes. Súbelos (git push) y vuelve a correr esto." }
-if (git status --porcelain -- PROGRAMA .github) { Write-Warning 'Hay cambios sin guardar en git: NO entran en el instalador.' }
+# (8-dic) antes solo avisaba y el Mac salía sin lo que no estaba en git (animaciones, análisis...): ahora para
+python (Join-Path $base 'PROGRAMA\herramientas\revisar_compilado.py') antes --mac
+if ($LASTEXITCODE) { throw 'Se perdería trabajo sin commit en el Mac (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual.' }
 
-$antes = gh run list --workflow mac.yml -L 1 --json databaseId --jq '.[0].databaseId'
+# (4-dic) solo cuenta una compilacion que NO estaba antes de pedir esta (con la de publicar_version.ps1 a la vez, la
+# ultima de la lista podia ser la otra)
+$antes = @(gh run list --workflow mac.yml -L 20 --json databaseId --jq '.[].databaseId')
 gh workflow run mac.yml --ref $rama -f "publico=$($Publico.IsPresent.ToString().ToLower())"
 if ($LASTEXITCODE) { throw 'GitHub no aceptó la compilación' }
 $id = $null
 for ($i = 0; $i -lt 40 -and -not $id; $i++) {
     Start-Sleep -Seconds 3
-    $n = gh run list --workflow mac.yml -L 1 --json databaseId --jq '.[0].databaseId'
-    if ($n -and $n -ne $antes) { $id = $n }
+    # (20-dic) solo la suya por el nombre (run-name de mac.yml: «… publico» o «… completo»)
+    $id = gh run list --workflow mac.yml -L 5 --json databaseId,displayTitle `
+        --jq ".[] | select(.displayTitle | endswith(`"$(if ($Publico) { 'publico' } else { 'completo' })`")) | .databaseId" |
+        Where-Object { $_ -and ($antes -notcontains $_) } | Select-Object -Last 1
 }
 if (-not $id) { throw 'GitHub no empezó la compilación' }
 $repo = gh repo view --json nameWithOwner --jq .nameWithOwner
@@ -39,7 +45,7 @@ if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 gh run download $id -D $tmp
 if ($LASTEXITCODE) { throw 'No se pudieron bajar los instaladores de GitHub' }
 
-$salida = Join-Path $base '3 INSTALADORES\Mac'
+$salida = Join-Path $base 'INSTALADORES\Mac'
 New-Item -ItemType Directory -Force $salida | Out-Null
 $dmgs = @(Get-ChildItem $tmp -Recurse -Filter *.dmg)
 if (-not $dmgs) { throw 'La compilación no dejó ningún .dmg' }

@@ -1,0 +1,3358 @@
+{
+  "formato": 1,
+  "base": "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/ia-2/",
+  "ias": [
+    {
+      "id": "motor_cuda",
+      "nombre": "PyTorch",
+      "para": "hace andar a las demás",
+      "licencia": "BSD-3-Clause",
+      "de_quien": "PyTorch, NVIDIA, Hugging Face y otros",
+      "origen": "https://pytorch.org",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w6",
+        "w10",
+        "w12"
+      ],
+      "carpeta": "motor",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "python/Lib/site-packages/torch/lib/torch_cuda.dll",
+          485227520
+        ],
+        [
+          "python/Lib/site-packages/nvidia/cu13/bin/x86_64/cublasLt64_13.dll",
+          455685232
+        ],
+        [
+          "python/Lib/site-packages/torch/lib/torch_cpu.dll",
+          304521216
+        ],
+        [
+          "python/Lib/site-packages/nvidia/cu13/bin/x86_64/cufft64_12.dll",
+          290169456
+        ],
+        [
+          "python/Lib/site-packages/nvidia/cudnn/bin/cudnn_engines_precompiled64_9.dll",
+          219385456
+        ],
+        [
+          "python/Lib/site-packages/nvidia/cusparselt/bin/cusparseLt.dll",
+          201831936
+        ],
+        [
+          "python/python.exe",
+          106208
+        ]
+      ],
+      "cuantos": 20777,
+      "puesto": 3932354273,
+      "piezas": [
+        {
+          "n": "motor_cuda.1de2.ea27a2.ia",
+          "tam": 1345250892,
+          "sha256": "ea27a2bcbc3664cd16906c996b563230609f27b88375aa7c67199824ad79c40b"
+        },
+        {
+          "n": "motor_cuda.2de2.193a76.ia",
+          "tam": 765511841,
+          "sha256": "193a76c1d61aa6934b6fe56704f9791c3dae4ac1f7b4b22e495151503978bc2b"
+        }
+      ],
+      "huella": "c6c562e0da91672f714fa7b20b50b02f7f44b14ffeb5a99d661ca590dc2954f1"
+    },
+    {
+      "id": "motor_cpu",
+      "nombre": "PyTorch",
+      "para": "hace andar a las demás",
+      "licencia": "BSD-3-Clause",
+      "de_quien": "PyTorch, Hugging Face y otros",
+      "origen": "https://pytorch.org",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0"
+      ],
+      "carpeta": "motor",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "python/Lib/site-packages/torch/lib/torch_cpu.dll",
+          304396288
+        ],
+        [
+          "python/Lib/site-packages/cv2/cv2.pyd",
+          90035200
+        ],
+        [
+          "python/Lib/site-packages/cv2/opencv_videoio_ffmpeg510_64.dll",
+          41171968
+        ],
+        [
+          "python/Lib/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.pyd",
+          26525768
+        ],
+        [
+          "python/Lib/site-packages/onnxruntime/capi/onnxruntime.dll",
+          21111840
+        ],
+        [
+          "python/Lib/site-packages/torch/lib/torch_python.dll",
+          20791808
+        ],
+        [
+          "python/python.exe",
+          106208
+        ]
+      ],
+      "cuantos": 22433,
+      "puesto": 1197141986,
+      "piezas": [
+        {
+          "n": "motor_cpu.1de1.a9ec23.ia",
+          "tam": 253042409,
+          "sha256": "a9ec237ffd886061931da7c9e2220d74c11bc1f0fc2adcc769eb74117b42058c"
+        }
+      ],
+      "huella": "8245e8beed910695d380d45ba144afa765ab5de83b5d66374e27fbdd4b4482bd"
+    },
+    {
+      "id": "motor_mac",
+      "nombre": "PyTorch",
+      "para": "hace andar a las demás",
+      "licencia": "BSD-3-Clause",
+      "de_quien": "PyTorch, Hugging Face y otros",
+      "origen": "https://pytorch.org",
+      "cambio": "Sin cambios.",
+      "en": [
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "motor",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "python/lib/python3.14/site-packages/torch/lib/libtorch_cpu.dylib",
+          377468208
+        ],
+        [
+          "python/lib/python3.14/site-packages/cv2/cv2.abi3.so",
+          42303696
+        ],
+        [
+          "python/lib/python3.14/site-packages/torch/lib/libtorch_python.dylib",
+          31974720
+        ],
+        [
+          "python/bin/python3.14",
+          19055536
+        ],
+        [
+          "python/lib/libpython3.14.dylib",
+          19038912
+        ],
+        [
+          "python/lib/python3.14/site-packages/cv2/.dylibs/libavcodec.61.19.101.dylib",
+          10298272
+        ]
+      ],
+      "cuantos": 21914,
+      "puesto": 1168821063,
+      "piezas": [
+        {
+          "n": "motor_mac.1de1.e876c3.ia",
+          "tam": 204212106,
+          "sha256": "e876c39003c4f0a8d3c751e236b3b0fd400ce1222b4ca1117fa88dfbe1fcb613"
+        }
+      ],
+      "huella": "aa61a936e06ed2f7bcb356df96b5204d2840545ea14836c658de9784f4c9d917"
+    },
+    {
+      "id": "motor_voz",
+      "nombre": "faster-whisper",
+      "para": "hace andar a las que oyen",
+      "licencia": "MIT",
+      "de_quien": "SYSTRAN y OpenNMT",
+      "origen": "https://github.com/SYSTRAN/faster-whisper",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12"
+      ],
+      "carpeta": "motor_voz",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "python/Lib/site-packages/ctranslate2/ctranslate2.dll",
+          65512448
+        ],
+        [
+          "python/Lib/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.pyd",
+          23518520
+        ],
+        [
+          "python/Lib/site-packages/onnxruntime/capi/onnxruntime.dll",
+          22668600
+        ],
+        [
+          "python/Lib/site-packages/numpy.libs/libscipy_openblas64_-4e39871015dc1470c682dc512497ee22.dll",
+          20589568
+        ],
+        [
+          "python/Lib/site-packages/hf_xet/hf_xet.pyd",
+          10208256
+        ],
+        [
+          "python/Lib/site-packages/tokenizers/tokenizers.pyd",
+          7860736
+        ],
+        [
+          "python/python.exe",
+          106208
+        ]
+      ],
+      "cuantos": 2551,
+      "puesto": 233694323,
+      "piezas": [
+        {
+          "n": "motor_voz.1de1.eb27f5.ia",
+          "tam": 57913819,
+          "sha256": "eb27f50403103c3c51623714937e5e5b0f79c1d715cc2b6975490917311d8281"
+        }
+      ],
+      "huella": "8d39cd395d3052369cc9eb7f775df80643de0ec30c64135c8772ad9b35043958"
+    },
+    {
+      "id": "motor_voz_mac",
+      "nombre": "faster-whisper",
+      "para": "hace andar a las que oyen",
+      "licencia": "MIT",
+      "de_quien": "SYSTRAN y OpenNMT",
+      "origen": "https://github.com/SYSTRAN/faster-whisper",
+      "cambio": "Sin cambios.",
+      "en": [
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "motor_voz",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "python/lib/python3.14/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.so",
+          43719328
+        ],
+        [
+          "python/lib/python3.14/site-packages/onnxruntime/capi/libonnxruntime.1.32.0.dylib",
+          35272344
+        ],
+        [
+          "python/bin/python3.14",
+          19055536
+        ],
+        [
+          "python/lib/libpython3.14.dylib",
+          19038912
+        ],
+        [
+          "python/lib/python3.14/site-packages/tokenizers/tokenizers.abi3.so",
+          9619248
+        ],
+        [
+          "python/lib/python3.14/site-packages/hf_xet/hf_xet.abi3.so",
+          7732000
+        ]
+      ],
+      "cuantos": 4141,
+      "puesto": 232223729,
+      "piezas": [
+        {
+          "n": "motor_voz_mac.1de1.74b5c2.ia",
+          "tam": 46943208,
+          "sha256": "74b5c25fa965d3c27cd7c040d85513602a4df90daba98d8087fb7ec080863a9d"
+        }
+      ],
+      "huella": "df89b723c54ab68ab208fd70b7a40765102c448237cc5b11b584720e29603a18"
+    },
+    {
+      "id": "llama_cpp",
+      "nombre": "llama.cpp",
+      "para": "hace andar a las que miran",
+      "licencia": "MIT",
+      "de_quien": "ggml-org",
+      "origen": "https://github.com/ggml-org/llama.cpp",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w6",
+        "w10",
+        "w12"
+      ],
+      "carpeta": "llama_cpp/b13435",
+      "rev": "b13435",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "cublasLt64_13.dll",
+          499102832
+        ],
+        [
+          "ggml-cuda.dll",
+          218644480
+        ],
+        [
+          "cublas64_13.dll",
+          55212656
+        ],
+        [
+          "llama-connect.exe",
+          11804160
+        ],
+        [
+          "llama-server-impl.dll",
+          10587648
+        ],
+        [
+          "llama-common.dll",
+          8904192
+        ],
+        [
+          "llama-server.exe",
+          10240
+        ]
+      ],
+      "cuantos": 56,
+      "puesto": 846016109,
+      "piezas": [
+        {
+          "n": "llama_cpp.1de1.a3391a.ia",
+          "tam": 624988211,
+          "sha256": "a3391a088efb0aa0fdfd774ce84a8f56049fe211083fbf15e669d6aeff53e14c"
+        }
+      ],
+      "huella": "b0a9393e2952ab1bce2d4e0754da13c0a2d4fc99c66470ad6ee614e589a576a0"
+    },
+    {
+      "id": "llama_cpp_mac",
+      "nombre": "llama.cpp",
+      "para": "hace andar a las que miran",
+      "licencia": "MIT",
+      "de_quien": "ggml-org",
+      "origen": "https://github.com/ggml-org/llama.cpp",
+      "cambio": "Sin cambios.",
+      "en": [
+        "m16",
+        "m24"
+      ],
+      "carpeta": "llama_cpp/b13435",
+      "rev": "b13435",
+      "clase": "tar.zst",
+      "testigos": [
+        [
+          "libllama-server-impl.dylib",
+          10061880
+        ],
+        [
+          "libllama-common.1.2.0.dylib",
+          8543032
+        ],
+        [
+          "llama-connect",
+          8350576
+        ],
+        [
+          "libggml-metal.1.3.0.dylib",
+          6828728
+        ],
+        [
+          "libllama.1.2.0.dylib",
+          4456656
+        ],
+        [
+          "libmtmd.1.2.0.dylib",
+          2660800
+        ]
+      ],
+      "cuantos": 43,
+      "puesto": 46032310,
+      "piezas": [
+        {
+          "n": "llama_cpp_mac.1de1.fc0e9a.ia",
+          "tam": 13315666,
+          "sha256": "fc0e9a090c75a2dba7146c9cf02e6fb6e63c6d35922b74d902382c9fca794d41"
+        }
+      ],
+      "huella": "19609ac72ef10959e0f3bfd1ecc71d7be145df9a6a229b3600175ae4190caffb"
+    },
+    {
+      "id": "gemma_12b_qat",
+      "nombre": "Gemma 4 12B",
+      "para": "mira y describe cada toma",
+      "licencia": "Apache-2.0",
+      "de_quien": "Google (GGUF de Unsloth)",
+      "origen": "https://huggingface.co/unsloth/gemma-4-12B-it-qat-GGUF",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w12",
+        "m24"
+      ],
+      "carpeta": "gguf/gemma_12b_qat",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
+          6716356800,
+          "90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370"
+        ],
+        [
+          "acelerador/mtp-gemma-4-12B-it.gguf",
+          253708800,
+          "fcb35dea42c71333db904cee11baac525c9ef872818ee3753f6cb156f3c6f4f6"
+        ],
+        [
+          "mmproj-BF16.gguf",
+          175115840,
+          "dcb8103adad042b1bf99df767aaf34eb37c5a73a4a2f0417e4d7ba557e91664f"
+        ]
+      ],
+      "puesto": 7145181440,
+      "piezas": [
+        {
+          "n": "gemma_12b_qat.1de4.c7e9db.ia",
+          "tam": 1880000000,
+          "sha256": "c7e9db238b11d67ad74075030fe740dcecbf6c0c2ff5a4f69fd5d541fcb249b1"
+        },
+        {
+          "n": "gemma_12b_qat.2de4.617e1d.ia",
+          "tam": 1880000000,
+          "sha256": "617e1d1dd253f18e39f2590814339296ba7e52c77af4f3a6905f52213b99a49c"
+        },
+        {
+          "n": "gemma_12b_qat.3de4.79f4ba.ia",
+          "tam": 1880000000,
+          "sha256": "79f4bac21fc5033132da64102f6cc5ab6aa1ddb706072a3fbee376d5c8f10dfb"
+        },
+        {
+          "n": "gemma_12b_qat.4de4.607833.ia",
+          "tam": 1505181440,
+          "sha256": "60783380995c8ff389ba98e20303d1e03ba726e3db9722ff5b5ea0e5ce0bc52c"
+        }
+      ],
+      "huella": "22033d3bb7364e398e76a93f7ddad8eff100712840fca2ea9a5a2f862267723f"
+    },
+    {
+      "id": "siglip_grande",
+      "nombre": "SigLIP 2 grande",
+      "para": "busca cada momento por su nombre",
+      "licencia": "Apache-2.0",
+      "de_quien": "Google",
+      "origen": "https://huggingface.co/google/siglip2-so400m-patch14-384",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (model.safetensors: 888 matrices de 32 a 16 bits).",
+      "en": [
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/siglip_grande",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          2272125644,
+          "ecbdfd4ab684b18d2811b98bc4dd1b8f7b2b50833094c19ec271a4acc1d1cd88"
+        ],
+        [
+          "tokenizer.json",
+          34363039,
+          "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322"
+        ],
+        [
+          "tokenizer.model",
+          4241003,
+          "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2"
+        ],
+        [
+          "tokenizer_config.json",
+          47164,
+          "14afe629fe4959b9e0d51e1852b8d9f7ad074f90a1a7125a4fcdd17f06e78fc8"
+        ],
+        [
+          "special_tokens_map.json",
+          636,
+          "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351"
+        ],
+        [
+          "config.json",
+          558,
+          "b1b2a03d9fa89dcf4b1e982821369b5dd7c13d57883d525f832616f88d63eb1b"
+        ],
+        [
+          "preprocessor_config.json",
+          394,
+          "fb2817d3523ca3b666c859f15320c7138416bc38ffc515e2963f78c868c51c90"
+        ]
+      ],
+      "puesto": 2310778438,
+      "piezas": [
+        {
+          "n": "siglip_grande.1de2.b59894.ia",
+          "tam": 1880000000,
+          "sha256": "b5989456e264f331261bf667bf31ac643b19a71c86e6c0d97f36db412f711ed3"
+        },
+        {
+          "n": "siglip_grande.2de2.4c1c21.ia",
+          "tam": 430778438,
+          "sha256": "4c1c2136cb6d75518c34987c1ca5decc2b34a7b325f44c21197f5e85d76d2d9b"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/siglip_grande/model.safetensors",
+            4544143072
+          ]
+        ]
+      ],
+      "huella": "186c6ac0afc62404fc8456ca78d081214b8dc704b3af26765961d8312ecfe7b9"
+    },
+    {
+      "id": "siglip",
+      "nombre": "SigLIP 2",
+      "para": "busca los momentos",
+      "licencia": "Apache-2.0",
+      "de_quien": "Google",
+      "origen": "https://huggingface.co/google/siglip2-base-patch16-224",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (model.safetensors: 408 matrices de 32 a 16 bits).",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/siglip",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          750424396,
+          "b0390d289d54f50ec77d0586b82a0ea6679b5d563b23dccff6b4e01d375c4cf0"
+        ],
+        [
+          "tokenizer.json",
+          34363039,
+          "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322"
+        ],
+        [
+          "tokenizer.model",
+          4241003,
+          "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2"
+        ],
+        [
+          "tokenizer_config.json",
+          47164,
+          "14afe629fe4959b9e0d51e1852b8d9f7ad074f90a1a7125a4fcdd17f06e78fc8"
+        ],
+        [
+          "special_tokens_map.json",
+          636,
+          "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351"
+        ],
+        [
+          "preprocessor_config.json",
+          394,
+          "9b36b57ebaf20f09bf4c22100ccc21877ea6bfe5aead0c00c59f8af8ccefacfc"
+        ],
+        [
+          "config.json",
+          252,
+          "7aee5538bc614e97161fc8095ff0dfc9351cbbdc992b56076f059500ebaf298d"
+        ]
+      ],
+      "puesto": 789076884,
+      "piezas": [
+        {
+          "n": "siglip.1de1.0304ec.ia",
+          "tam": 789076884,
+          "sha256": "0304ec684a1fbd0845247b1cd91f0e09f68eb191ea56b4b2b40254a65baa57da"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/siglip/model.safetensors",
+            1500800904
+          ]
+        ]
+      ],
+      "huella": "9f8a86da8682793da91211e8c73804d67bac2b624d7b67e1a69cba820576917d"
+    },
+    {
+      "id": "clip",
+      "nombre": "CLIP",
+      "para": "puntúa lo bonito de cada cuadro",
+      "licencia": "MIT",
+      "de_quien": "OpenAI",
+      "origen": "https://huggingface.co/openai/clip-vit-large-patch14",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (model.safetensors: 590 matrices de 32 a 16 bits).",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/clip",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          855307050,
+          "8374cfa0c6b7664dc68edbee84a39753a5414a48831976ad9ecb06c5d68ce7e3"
+        ],
+        [
+          "tokenizer.json",
+          2224003,
+          "a83e0809aa4c3af7208b2df632a7a69668c6d48775b3c3fe4e1b1199d1f8b8f4"
+        ],
+        [
+          "vocab.json",
+          961143,
+          "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69"
+        ],
+        [
+          "merges.txt",
+          524619,
+          "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+        ],
+        [
+          "config.json",
+          4516,
+          "9c948919b2449d1bbef952bd3e9ca4697ef777fdc24b3f1a15ab167b459fd7e1"
+        ],
+        [
+          "tokenizer_config.json",
+          905,
+          "deef455e52fa5e8151e339add0582e4235f066009601360999d3a9cda83b1129"
+        ],
+        [
+          "special_tokens_map.json",
+          389,
+          "f8c0d6c39aee3f8431078ef6646567b0aba7f2246e9c54b8b99d55c22b707cbf"
+        ],
+        [
+          "preprocessor_config.json",
+          316,
+          "910e70b3956ac9879ebc90b22fb3bc8a75b6a0677814500101a4c072bd7857bd"
+        ]
+      ],
+      "puesto": 859022941,
+      "piezas": [
+        {
+          "n": "clip.1de1.9a4eba.ia",
+          "tam": 859022941,
+          "sha256": "9a4eba8261bd93e656d9f3b7e200bb303520890cdf31d43adace7e83550ceaf4"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/clip/model.safetensors",
+            1710540580
+          ]
+        ]
+      ],
+      "huella": "96864bdf1c3a73b9bbd946a10995673eaba21c0b9d0c48083fdf7f49ba2129a3"
+    },
+    {
+      "id": "videoprism_lvt",
+      "nombre": "VideoPrism",
+      "para": "entiende lo que hacen",
+      "licencia": "Apache-2.0",
+      "de_quien": "Google DeepMind",
+      "origen": "https://huggingface.co/google/videoprism-lvt-large-f8r288",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (model.safetensors: 697 matrices de 32 a 16 bits).",
+      "en": [
+        "w12",
+        "m24"
+      ],
+      "carpeta": "modelos/videoprism_lvt",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          1159975016,
+          "1e9d04f3a460c0ed77d8cb0080a893b937bd755c5924aeb3f2266fe0d83ef497"
+        ],
+        [
+          "tokenizer.json",
+          2422467,
+          "7268924a273b77699b2129f807f8a86d2c15eb7e5d0fe09d93885b47592a4fe3"
+        ],
+        [
+          "spiece.model",
+          798330,
+          "1e5036bed065526c3c212dfbe288752391797c4bb1a284aa18c9a0b23fcaf8ec"
+        ],
+        [
+          "README.md",
+          10722,
+          "b3d0d197224d9019edf542e1e85264a2da5b0f746ba52dabac5be5983522d3b8"
+        ],
+        [
+          "special_tokens_map.json",
+          2565,
+          "e268da50377ccbec50ac6409d3e7a89128f4917519e287825750729e101d3f52"
+        ],
+        [
+          "tokenizer_config.json",
+          2386,
+          "abdf201fbd44437e0ad18c3d9a96ffcf0d70a23bb7523ca8b6b627f57c69bc98"
+        ],
+        [
+          "config.json",
+          1282,
+          "01ec0d00ec17d28ed16b8b2f53d2470c9b6e0dd5fee8d397ead0868c68f2c86b"
+        ],
+        [
+          "processor_config.json",
+          598,
+          "c71c52e7fe96579a88f4c8cddc61cc474682e664c275669d568943680c767272"
+        ],
+        [
+          "added_tokens.json",
+          19,
+          "cdabe965ad6d8d9a0981558aa5f8bb526ab38cce2ebe9f81e1bfb18d0d80deb6"
+        ]
+      ],
+      "puesto": 1163213385,
+      "piezas": [
+        {
+          "n": "videoprism_lvt.1de1.9229c5.ia",
+          "tam": 1163213385,
+          "sha256": "9229c5bf345f64ada19c5f470162b80716a2648ab53dc9f1cbdb3af2cf571ff2"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/videoprism_lvt/model.safetensors",
+            2319861024
+          ]
+        ]
+      ],
+      "huella": "abe2702e016e268ba73e70cfaa480ac4283a3f8e25b2e104f0bd3d29cfde96c1"
+    },
+    {
+      "id": "xclip_grande",
+      "nombre": "X-CLIP grande",
+      "para": "reconoce cada acción",
+      "licencia": "MIT",
+      "de_quien": "Microsoft",
+      "origen": "https://huggingface.co/microsoft/xclip-large-patch14",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (model.safetensors: 927 matrices de 32 a 16 bits).",
+      "en": [
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/xclip_grande",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          1151463154,
+          "be33692b05e7215858c1bc865d516dc4c0cca71430e041b585493170343944cc"
+        ],
+        [
+          "tokenizer.json",
+          2224208,
+          "f3dba9c5f2100fc09edb20622a18083f1fbf5041e4c0af371959bd7502428d44"
+        ],
+        [
+          "vocab.json",
+          1059962,
+          "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349"
+        ],
+        [
+          "merges.txt",
+          524619,
+          "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+        ],
+        [
+          "config.json",
+          8900,
+          "e90c2879f2b68db138a11dc0d3f4de97e929fcbb85cb2fc35660c3a8ac7e6391"
+        ],
+        [
+          "tokenizer_config.json",
+          927,
+          "1636bf45a35613aa5bc18520bca07d58550d3b272b6f8a12fc17363f52b2a930"
+        ],
+        [
+          "special_tokens_map.json",
+          472,
+          "c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac"
+        ],
+        [
+          "preprocessor_config.json",
+          310,
+          "3376c13ec67e5505734b3d5b61d51b7f753cb1896d9661171c25ad35afcb69b6"
+        ]
+      ],
+      "puesto": 1155282552,
+      "piezas": [
+        {
+          "n": "xclip_grande.1de1.dd77ae.ia",
+          "tam": 1155282552,
+          "sha256": "dd77ae797bf0df4f577a095314d9a353280f9aba9dd6b31b6946ca98428bc983"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/xclip_grande/model.safetensors",
+            2302811148
+          ]
+        ]
+      ],
+      "huella": "9da673eda2a192383ced99caf81461a7e1e1170c750d9766091a1c9e2a493dc4"
+    },
+    {
+      "id": "dinov3_grande",
+      "nombre": "DINOv3",
+      "para": "ve si es el mismo sitio y ángulo",
+      "licencia": "DINOv3 License",
+      "de_quien": "Meta",
+      "origen": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (model.safetensors: 415 matrices de 32 a 16 bits).",
+      "en": [
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/dinov3_grande",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          606300376,
+          "8b448b9112c6411eed981637e56e819e2e0fb680713df20f9b543178c31d5383"
+        ],
+        [
+          "README.md",
+          14520,
+          "5395522a8a611d0578b6036f47e60445381ee4b2c7508f0e93d9e4c1e876fa63"
+        ],
+        [
+          "LICENSE.md",
+          7503,
+          "25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e"
+        ],
+        [
+          "config.json",
+          744,
+          "ddff6baae91342d13e32be99bc6f20423b243c09eb4a58541c9c9ea0d17d7847"
+        ],
+        [
+          "preprocessor_config.json",
+          585,
+          "960c41d1f3a7778b936365769a2d90550b318a6c0a53a0296957adacfe5e0dd7"
+        ]
+      ],
+      "puesto": 606323728,
+      "piezas": [
+        {
+          "n": "dinov3_grande.1de1.0ae5da.ia",
+          "tam": 606323728,
+          "sha256": "0ae5dad0cf6c4bfdae913dbc5f3e82751a66c27b8b8747061b7a39b50b6df509"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/dinov3_grande/model.safetensors",
+            1212559808
+          ]
+        ]
+      ],
+      "huella": "60a7595eb94d3be6e789069c5cfc876e311fa8ab6560e7fd2b6d3f451ee92429"
+    },
+    {
+      "id": "florence_grande",
+      "nombre": "Florence-2 grande",
+      "para": "describe las fotos con detalle",
+      "licencia": "MIT",
+      "de_quien": "Microsoft",
+      "origen": "https://huggingface.co/florence-community/Florence-2-large",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w12",
+        "m24"
+      ],
+      "carpeta": "modelos/florence_grande",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          1553541016,
+          "7715423d6549bf1e71188bdd84f4ac960cc0597886af24a5ef7b66f128660685"
+        ],
+        [
+          "tokenizer.json",
+          3748144,
+          "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4"
+        ],
+        [
+          "vocab.json",
+          798293,
+          "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e"
+        ],
+        [
+          "merges.txt",
+          456318,
+          "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+        ],
+        [
+          "tokenizer_config.json",
+          197922,
+          "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723"
+        ],
+        [
+          "special_tokens_map.json",
+          146627,
+          "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39"
+        ],
+        [
+          "added_tokens.json",
+          22430,
+          "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37"
+        ],
+        [
+          "README.md",
+          13445,
+          "5662d3853b245397062aa0b1853958f23305e0b9518071293c5154c7eeb415d2"
+        ],
+        [
+          "config.json",
+          2396,
+          "8412483f687f2f71587328a38c6fa70a68d9488f28e90607be3c182641f60f2c"
+        ],
+        [
+          "processor_config.json",
+          2264,
+          "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6"
+        ],
+        [
+          "preprocessor_config.json",
+          603,
+          "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031"
+        ],
+        [
+          "generation_config.json",
+          292,
+          "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e"
+        ]
+      ],
+      "puesto": 1558929750,
+      "piezas": [
+        {
+          "n": "florence_grande.1de1.a19a41.ia",
+          "tam": 1558929750,
+          "sha256": "a19a41e3045949773eebfb9bf002f0e25cd6f9c18ccec4f5f9d558bea74a23c5"
+        }
+      ],
+      "huella": "573976dd5db24f80a089c2d3e80aa588212e8c669f16475814874378ddce5d09"
+    },
+    {
+      "id": "florence",
+      "nombre": "Florence-2",
+      "para": "describe las fotos",
+      "licencia": "MIT",
+      "de_quien": "Microsoft",
+      "origen": "https://huggingface.co/florence-community/Florence-2-base",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/florence",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          463178864,
+          "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0"
+        ],
+        [
+          "tokenizer.json",
+          3748144,
+          "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4"
+        ],
+        [
+          "vocab.json",
+          798293,
+          "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e"
+        ],
+        [
+          "merges.txt",
+          456318,
+          "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+        ],
+        [
+          "tokenizer_config.json",
+          197922,
+          "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723"
+        ],
+        [
+          "special_tokens_map.json",
+          146627,
+          "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39"
+        ],
+        [
+          "added_tokens.json",
+          22430,
+          "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37"
+        ],
+        [
+          "config.json",
+          2387,
+          "2a4dfe9885d183da121f239ada734bd700ee6908b650a7a25ab32eb104fe1d7a"
+        ],
+        [
+          "processor_config.json",
+          2264,
+          "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6"
+        ],
+        [
+          "preprocessor_config.json",
+          603,
+          "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031"
+        ],
+        [
+          "generation_config.json",
+          292,
+          "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e"
+        ]
+      ],
+      "puesto": 468554144,
+      "piezas": [
+        {
+          "n": "florence.1de1.5364b0.ia",
+          "tam": 468554144,
+          "sha256": "5364b0a6d49dd376549936b6578bb2adce906e0ca1a95a8e1acd5f00b0fb61ac"
+        }
+      ],
+      "huella": "038267e3a4b81477393892aa2f3851c35ac6cafc768f1d5232d971b2f9d92594"
+    },
+    {
+      "id": "da3_mono_large",
+      "nombre": "Depth Anything 3",
+      "para": "da profundidad a las fotos",
+      "licencia": "Apache-2.0",
+      "de_quien": "ByteDance",
+      "origen": "https://huggingface.co/depth-anything/DA3MONO-LARGE",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (model.safetensors: 406 matrices de 32 a 16 bits).",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/da3_mono_large",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          668391340,
+          "73906bcedcca35a2567631b2ecdfe8019df15028ed7dcf43bdcfe8f264c6ce62"
+        ],
+        [
+          "libs/yaml/_yaml.cp314-win_amd64.pyd",
+          258048,
+          "5ed26c5b45a2010b7cf4e51ddeec87d4bf1362b2c6190693dbc4af69ede2ada2"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ParserATNSimulator.py",
+          80276,
+          "115a73040990068d77ec2cfd0e0516bfbed2b8090cbc717ce947cc8afa98a82f"
+        ],
+        [
+          "libs/omegaconf/omegaconf.py",
+          78829,
+          "e1a006542e083cf0920b2f8dc472240c0bdef63dbaa9ffe79366efc036f65226"
+        ],
+        [
+          "libs/omegaconf/grammar/gen/OmegaConfGrammarParser.py",
+          56537,
+          "dcd7458d4c28e799560edfe3940e249282a97f2ac6e318b4c22b0779f8f95166"
+        ],
+        [
+          "libs/omegaconf/base.py",
+          55321,
+          "f76354bdf3bc64a7f8dfea2562e265a0d50eb2835f94086573341f732b79bb2b"
+        ],
+        [
+          "libs/yaml/scanner.py",
+          51279,
+          "60433788b652690c17710460da5d91e0c753d3318fd85f5e1e42862a71f25906"
+        ],
+        [
+          "libs/omegaconf/_utils.py",
+          49525,
+          "9fee852aa2188341c8b34dd4415cbaea4842837d81552c690229d0f71ef1e253"
+        ],
+        [
+          "libs/depth_anything_3/services/backend.py",
+          49046,
+          "b78d34610bddf66df4bd5139d7fd7088daed03259af1f1b7220933623f37239f"
+        ],
+        [
+          "libs/omegaconf/basecontainer.py",
+          47728,
+          "f739c92e9fffed6f540e40a1b363934ed407c86c4887f2864394c1ed9096243e"
+        ],
+        [
+          "libs/yaml/emitter.py",
+          43006,
+          "8e086d694ede170837d5b1b407b45979aff6f40762f422a65eafd08e04290a44"
+        ],
+        [
+          "libs/depth_anything_3/services/gallery.py",
+          36516,
+          "93d4b4986df34789fdf104042baf8e8ae4930d828066124e769bf6657522e9fe"
+        ],
+        [
+          "libs/depth_anything_3/cli.py",
+          30757,
+          "4ff3c2a9305eb9ff18132b139daa1cc2ea421f94e9e3c245cd1b1173437ed799"
+        ],
+        [
+          "libs/omegaconf/dictconfig.py",
+          30494,
+          "535702f4de127361c4b53dda8c9a8f99e9b1d8fbe63d272f4cbe03f4a87c68ac"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/error/ErrorStrategy.py",
+          30371,
+          "48d720153c49c84f67768bca701bc78a697db1eebd2aecc9e5b3be9e76edc3c9"
+        ],
+        [
+          "libs/yaml/constructor.py",
+          29939,
+          "20cf75ab5706fb4e4b81b0a06c3ba919ef9a8ecc5dfc1adc64bf562d127e2786"
+        ],
+        [
+          "libs/depth_anything_3/bench/evaluator.py",
+          28707,
+          "0925673422fd6b30fd0e3b4adb9025721269ad6e3165af2580b621e2f6582b34"
+        ],
+        [
+          "libs/depth_anything_3/app/gradio_app.py",
+          26755,
+          "3e71f4775a6a904259a8d60d4810b31630d944faa8405de89cc9d93b7053f8f8"
+        ],
+        [
+          "libs/depth_anything_3/bench/datasets/dtu.py",
+          25775,
+          "d894c323bf32e91c1a429ad085100e4c9dd956ef2fcd47a4225bec54b10b5071"
+        ],
+        [
+          "libs/omegaconf/listconfig.py",
+          25603,
+          "614a50a36020d2e752e5dae3ae0f20b0ac876c43efede23dd7c4002d77fb9a23"
+        ],
+        [
+          "libs/yaml/parser.py",
+          25495,
+          "8a55a9e6fbe0a07146cef3990c8b45a068c3e83e369e1959ad9ca30306b4a09a"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/LexerATNSimulator.py",
+          25400,
+          "da1b063de0a7190d903190016c2a0ed675260ac414b40d64fb9eae9118a96c1f"
+        ],
+        [
+          "libs/depth_anything_3/app/modules/event_handlers.py",
+          22969,
+          "8abe691f2dbb87377f98bd866c3f752329edbb595e0dcd5239bab62c87ce08ef"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/PredictionContext.py",
+          22953,
+          "bacb74cf5249d09023a142331daf126c321555d3ed8b6918c5f7dae8149fb787"
+        ],
+        [
+          "libs/depth_anything_3/bench/print_metrics.py",
+          22817,
+          "77b9213a5b235edb05a0866b3fb8983eeee7908c145153b51a97e5892440b335"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/Parser.py",
+          22799,
+          "e3e092b0943792cfc9f3ebf6215790a26b90b709dd1c8a8c6f0c0439aa621197"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/PredictionMode.py",
+          22461,
+          "910f575e446f378ad943b5a30d757bd838a79caec5da6dca81d66de4bcf3676e"
+        ],
+        [
+          "libs/depth_anything_3/utils/read_write_model.py",
+          22453,
+          "8e13ada3271a7ee559bb66eda4e275c4714ad0612b21d0dfa650edcc860aef85"
+        ],
+        [
+          "libs/omegaconf/nodes.py",
+          21253,
+          "89a525e083ca8d3cd720a4fe88d1de65e0390bbbd1ab87cd90ccc69c5e593073"
+        ],
+        [
+          "libs/depth_anything_3/bench/datasets/scannetpp.py",
+          20949,
+          "6a1d4ef44a7618c1023c9b8a3984e91b72395bc89ac3a3a033a07d8c996488f5"
+        ],
+        [
+          "libs/depth_anything_3/bench/datasets/eth3d.py",
+          20797,
+          "b680344c05795698a640608bbceecea89cd428bcd134dd2c6893fd7cb6454b1a"
+        ],
+        [
+          "libs/depth_anything_3/utils/ray_utils.py",
+          20115,
+          "d27adc973a03dec912d39f7b7bfa0328c3fd8eabe9f07a43b1bf04ed326f8563"
+        ],
+        [
+          "libs/depth_anything_3-0.1.1.dist-info/METADATA",
+          20004,
+          "96736352009e56b7bbdef23bcd672fed767e43df9e47c8a2dd0a883e7110ed23"
+        ],
+        [
+          "libs/omegaconf/tupleconfig.py",
+          19933,
+          "9e3a2f9bf4a60936f7eaf36ea298db60324c8e285be760c24660bf7321bacc35"
+        ],
+        [
+          "libs/depth_anything_3/model/dualdpt.py",
+          19576,
+          "6ef19b3cb46847830b615e4f8e30621708a3a63500a9fc4cbdee28962bd4bd06"
+        ],
+        [
+          "libs/omegaconf/grammar_visitor.py",
+          19440,
+          "fc0326918f019673cbd48f1195b8cb87a86a51b88d484ab57d0a1059b81a0c20"
+        ],
+        [
+          "libs/depth_anything_3/utils/io/input_processor.py",
+          18924,
+          "cdebb6021f5f1001d3aa56261c224a80b9d8431efedfb040537c58a5509410c1"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATNDeserializer.py",
+          18923,
+          "ed2cf4d617eca71c4239b314e0ed192157f482a8ce6d3bb1d8ba342d2a9141bf"
+        ],
+        [
+          "libs/depth_anything_3/app/css_and_html.py",
+          18836,
+          "50da0c868d84df65857672f98275db38db815a2531cc0fd430f01226d7096251"
+        ],
+        [
+          "libs/depth_anything_3/api.py",
+          17986,
+          "042ae8f6bfd1e5610100a585ebb00f8cbc3320f9aa9e03a07530fd4deda8d2d8"
+        ],
+        [
+          "libs/depth_anything_3/model/da3.py",
+          17641,
+          "c7d5f88962e05c021cf7dab505840c8892e5e9d6880fb2901d20f4120ca173b3"
+        ],
+        [
+          "libs/omegaconf/grammar/gen/OmegaConfGrammarLexer.py",
+          17619,
+          "c69dc3316cc86a0003e0745ea31408230d69d9fce69aea3b6351996a0a4441e7"
+        ],
+        [
+          "libs/depth_anything_3/utils/camera_trj_helpers.py",
+          17585,
+          "ef705271d770b2d80dd715ebb9d9580b396b2ab0b3931e9890a096d8553e09be"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/vision_transformer.py",
+          17574,
+          "c28650e5db0b578745f5a41336709d54d08f952bc08cf1bd2009e2b765111221"
+        ],
+        [
+          "libs/depth_anything_3/model/dpt.py",
+          17438,
+          "d4f70e867cb31fd26e807746b63fe21517e5385464acee0096a3021ec928576c"
+        ],
+        [
+          "libs/depth_anything_3/app/modules/visualization.py",
+          17125,
+          "a4c3a1b8dac78a25c5b3229d0a17ea6f68c15e2646647a34191a3bd7d7c94efe"
+        ],
+        [
+          "libs/depth_anything_3/utils/geometry.py",
+          16998,
+          "3d67391f2eeed57ee5d07387947dea7a5d99fc0ce0a63c6890485183c851c29b"
+        ],
+        [
+          "libs/depth_anything_3/app/modules/ui_components.py",
+          16964,
+          "fa499c81c48b4bad07d2ae638cee02e638bdab42a7bf9e766e6259fa5034e997"
+        ],
+        [
+          "libs/depth_anything_3/bench/utils.py",
+          16963,
+          "8e2f5b23f96bf680f7db88b92663a6c4bf05afb319590d7f1a2ac82f793c596e"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/ParseTreePatternMatcher.py",
+          16313,
+          "03ec56596261c43be2682c43839de9084c5dbbca1bd905a33531ac4c27ec36e5"
+        ],
+        [
+          "libs/depth_anything_3/bench/datasets/sevenscenes.py",
+          15101,
+          "fb6337d896140bc06d2ab7ae22b6af9dfdae4f3b43ec3e71bace16830b3325c5"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/glb.py",
+          15089,
+          "db8c734e4172be04e07917d85ef42a6bd6e2593ef9e2142032da99aa0ec461b8"
+        ],
+        [
+          "libs/depth_anything_3/bench/datasets/hiroom.py",
+          14960,
+          "3498497a2f682768cec8babb615d9f85f14bacf6f4fa5008a6bc8e72ce0c4451"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/RECORD",
+          14775,
+          "f8fc39a2e468016f7eb822212e5f6ffb6c156cc1ab2f1bd44f41a59392aa805e"
+        ],
+        [
+          "libs/yaml/representer.py",
+          14190,
+          "22e58ff9c016f6c1ca1274b4802a926bcf78935060e1c813c5a0f021c6d143e6"
+        ],
+        [
+          "libs/yaml/__init__.py",
+          12311,
+          "e10e69ae910866e2fc82d2a2ee1f421a8ac41a570f69a1f3bee6a63f0538ca06"
+        ],
+        [
+          "libs/depth_anything_3/model/utils/gs_renderer.py",
+          12249,
+          "8311e4b6cba4c2616b33e6d83bb89c6e77d2345baab776d582b598cf84f821ec"
+        ],
+        [
+          "libs/omegaconf/_yaml.py",
+          12174,
+          "2862647dc0c082c385627d6f09ecca4e0f7f8e5019e6847461bcc4e95da7216e"
+        ],
+        [
+          "libs/depth_anything_3/utils/pose_align.py",
+          12141,
+          "3e58caa51c499b13650f24049f68b7f659e0f1ce07b9bec24df1c23aaf920428"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/Lexer.py",
+          11506,
+          "0466a0538beca4de7fb750bbade26643d69fdfe0f9ae3ab2b3629eaf5bc3dae6"
+        ],
+        [
+          "libs/depth_anything_3-0.1.1.dist-info/licenses/LICENSE",
+          11355,
+          "78446e29c48900cda82620a8df183cca61f0a595e05a49d0401a5fd604dd1870"
+        ],
+        [
+          "libs/depth_anything_3/app/modules/file_handlers.py",
+          11122,
+          "1ccc7d93ce237bc5b69755a115afb240f9558efedbc6323622307d3f0ce3f99d"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/BufferedTokenStream.py",
+          10750,
+          "fb7b60c91d35df0b2c07a2a7232cb39e396c4d75c19f0894ca069965d5d810e9"
+        ],
+        [
+          "libs/depth_anything_3/utils/pca_utils.py",
+          10631,
+          "c0792e83cd0bd3f650bf48fdf6b813f30b9ceae3c66688d0237f513d6ebf08a2"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/SemanticContext.py",
+          10551,
+          "acc4b1378cc2d5d27e16bde23ccdf9f6ccce90e403f72bb5e85e9e6a61e9e7e2"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/TokenStreamRewriter.py",
+          10312,
+          "c192c2d3c760eba1ea5b0df0cf9790eb40a6582a209b4a364964d33f4e024cf4"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/LexerAction.py",
+          10014,
+          "294789c0a7a405c8749b5a6848fb241c887ed7975c2801b8951ef396af7cb737"
+        ],
+        [
+          "libs/depth_anything_3/app/modules/model_inference.py",
+          9638,
+          "f0873fddfd3f946ceb587ef18b8734d1a81cf8737de888b73c36635c65cb9295"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/xpath/XPath.py",
+          9607,
+          "9f0d51c88c56ad3121f651bcbd2c0cd48ae155562a0022a5c93c7df5e9252b5f"
+        ],
+        [
+          "libs/depth_anything_3/utils/constants.py",
+          9486,
+          "631d18da0159ef6f4a30be446b733b60cbc10f7b867ef61fabeddf89ab380612"
+        ],
+        [
+          "libs/depth_anything_3-0.1.1.dist-info/RECORD",
+          9390,
+          "51624158106ff368a3cada9a714097d2832be5e0377809a219630ed8682a1b6a"
+        ],
+        [
+          "libs/depth_anything_3/services/input_handlers.py",
+          9279,
+          "29b19244f9d61eb481ca7b437af53702475cfa5e57977ddb9ae9e817c75cab8a"
+        ],
+        [
+          "libs/yaml/resolver.py",
+          9004,
+          "f4bf9561f9b89961f1503d558385fbae30d12bfed565de9bf76c33abb63620a6"
+        ],
+        [
+          "libs/depth_anything_3/services/inference_service.py",
+          8827,
+          "dcb4ead700967ec9ed46afa1a826db0c67644efda0f620d1f33b6c4914e0c890"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/Transition.py",
+          8742,
+          "1fb5b385fa0165b2cd76772739a9befc7d05e7b3d66a5bdb3437188887e21b77"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATNConfigSet.py",
+          8282,
+          "eba7d22c7919feb1f1f9037fc202a69d02a3634a99b31c7cedd3a9dd140c44e0"
+        ],
+        [
+          "libs/depth_anything_3/model/gs_adapter.py",
+          8114,
+          "2b2b4924c6b1ebd1faed5462aede053fa977ee970d05963575f540e43b91c420"
+        ],
+        [
+          "libs/depth_anything_3/model/utils/head_utils.py",
+          8107,
+          "efed71ecd3b742d5969d1a938bbf34c9923d202dfd5232f204641c4674f0bd6b"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/RuleContext.py",
+          8087,
+          "5bf26f11cb147a72eeffaadd15dfa50db3ca5c09c208208e835ac394eb9210d3"
+        ],
+        [
+          "libs/depth_anything_3/model/reference_view_selector.py",
+          7858,
+          "5e1238298a0053e76eab1f2cfd207ae8b0f30fb441c24c915320efed349301e3"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/rope.py",
+          7793,
+          "dcd09808cf03ceae7abfdcbe6805ee36990412b5308b09a86c4b51a040cff38b"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/LL1Analyzer.py",
+          7704,
+          "5c7e22fe9360a984ebad1988e5458865d533d7528b1730cc07e7a85b6ff047c0"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATNState.py",
+          7658,
+          "f44c3d4f27fe4f8477a22e556066945c4c81e4c42a368c77166f73b7817bf222"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/ParserInterpreter.py",
+          7134,
+          "3398b6860d54795e4f8d1cc4a9a720a89189a326960028582171c449484e2e69"
+        ],
+        [
+          "libs/omegaconf/_impl.py",
+          7077,
+          "61049635ec2515c9de6f9affb75b0138b7a6146e72efea72db49d735f522a5cb"
+        ],
+        [
+          "libs/depth_anything_3/app/modules/utils.py",
+          6824,
+          "c3dc496a7eb07c5b288adbaf94d16a36a5e1ed5cfbd5818bec8910b60cff877d"
+        ],
+        [
+          "libs/yaml/reader.py",
+          6794,
+          "d1d9b38ab3a20c6e17a38d519ee412ecaf6b918df18c78956ac7c330d4ea08dc"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/ParserRuleContext.py",
+          6744,
+          "989dce761d79d3575853f97a6bad6dfc419234d4a01fe41f430fe96e5f99f949"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/error/Errors.py",
+          6739,
+          "2228a0bba6506d72edcfeb5f47f881a084dd46767d2c5f398ea9820d9206a749"
+        ],
+        [
+          "libs/depth_anything_3/utils/layout_helpers.py",
+          6567,
+          "63c5e9da249ee8aafa41e969657ef449728120afff287b26e917f35f01824b99"
+        ],
+        [
+          "libs/depth_anything_3/model/utils/transform.py",
+          6549,
+          "98d5c499f40e6e3e63cdaf0e269b8eeeb998ed125bcd63da41e2dec9ad32b8b9"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATNConfig.py",
+          6545,
+          "1b7a7580be5d4d888c96eb49d8d20e42bf0447b74905789e73c6828330279558"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/LexerActionExecutor.py",
+          6410,
+          "f9cdbe74c0d7a67135520c500423dccd727caaf76055921b5b29cb21a6e1a348"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/_pygrun.py",
+          6284,
+          "e80bdfa8595732aed73b9f6be04778b761ecf7ea4bccbc6a65f454825ab551d2"
+        ],
+        [
+          "libs/depth_anything_3/utils/gsply_helpers.py",
+          6253,
+          "1c29955aee34b74fbdc505693008b74ed44a20696b4bda5c4dedbd2db9b1a0d4"
+        ],
+        [
+          "libs/depth_anything_3/bench/datasets/dtu64.py",
+          6105,
+          "af9432a8b79de5f680e3ca516fe48e75c7b571efe4c926616e8ced8b5357a35c"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/IntervalSet.py",
+          5959,
+          "f2f8d6436dacb01233b214e7cc9445744532befcceea538f926ad6fdf4bd0121"
+        ],
+        [
+          "libs/depth_anything_3/utils/io/output_processor.py",
+          5863,
+          "4c877deb4550736907162ae397c11a4b726a49fcbb2ab2c901e536814033469e"
+        ],
+        [
+          "libs/omegaconf/grammar/gen/OmegaConfGrammarParserListener.py",
+          5861,
+          "404ef3c9d947d02430428da9641de698f8c0aba81b15874c1db4da386fb80dce"
+        ],
+        [
+          "libs/omegaconf/resolvers/oc/__init__.py",
+          5803,
+          "dc120ebc48bb2da351561be805e5b2a7f83fbe39ecce4e2a31958208da99d74e"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATN.py",
+          5759,
+          "94f1a5c0d4a6c12be7368b3566f059d4a20a94ff4aebed2b189cdb7384d6e18d"
+        ],
+        [
+          "libs/omegaconf/grammar_parser.py",
+          5708,
+          "0e3b55f251dc854ecb6569c2130038bdab581d51ab2708108b11384138b3a256"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/dfa/DFAState.py",
+          5573,
+          "4820c0f10451bbf00ed2652e82556b573b6bddc05815d453ded079d6925fe9c9"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/Tree.py",
+          5567,
+          "6c5ad9c6cca1534f46279fededd64f8a6400aae784fc230b56a58b0d3ce13055"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/gs.py",
+          5528,
+          "4c34093f973812446777aa5c4b5fb6a7bbdb0363546328a6e2ec17ce90e0f604"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/Recognizer.py",
+          5354,
+          "b176aab4950773db1f8374de0fb4e3cd9c08bc90eb16e2ce81560957a753ab24"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/dfa/DFA.py",
+          5353,
+          "2f0469f1cd1ba055c1cd826c0b367208392fedc00b9e4d7ad0995bcbfec24880"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/ListTokenSource.py",
+          5338,
+          "8e2d51ac621f0a02b49be2d1c2134b40a28eba0d8390f983cd89525825acf72b"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/colmap.py",
+          5280,
+          "8745653a85801cd964883842b3c883587701ea70b8f9c91578b8e23c6c648bc8"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/Token.py",
+          5206,
+          "3ad58269be14b79d97fe72cb000fbcc78665eb1685e9310dfb4d37dee6a8684a"
+        ],
+        [
+          "libs/depth_anything_3/utils/model_loading.py",
+          5065,
+          "a51083012a5fe2dc8d1cebfe574a62b1a57383912af27ccaa5765a9aba7c0485"
+        ],
+        [
+          "libs/depth_anything_3/cfg.py",
+          5037,
+          "655a018ab35ad715454fdbca047354591287b6b86c10c91b8c0a920df0153014"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/block.py",
+          5010,
+          "88924cf5cd9fb18b17a8329e4c9910528205c302d8be40be29ad74e97ae7a3b8"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/METADATA",
+          4933,
+          "8ec408361bf79ca9c53f5b266097692f89db8ef00ac75abeaf0679af8ceb3312"
+        ],
+        [
+          "libs/depth_anything_3/model/gsdpt.py",
+          4912,
+          "723dbfac19aa41a1272de0435c97d8048e06a8885676d050bb54306b9e39b4ee"
+        ],
+        [
+          "libs/depth_anything_3/utils/alignment.py",
+          4907,
+          "7a18fe1c050e42970c7e243adb073ca695e24d197f671d74d16655760a827a88"
+        ],
+        [
+          "libs/addict/addict.py",
+          4901,
+          "49c39f72568033bba0c99a17396d871cbf60097b7f5cf7be8b96d32e263cb9f5"
+        ],
+        [
+          "libs/yaml/composer.py",
+          4883,
+          "fcaa37d16afa783594794a5ab94193dcb720f503c19ce3d59539c8311189f453"
+        ],
+        [
+          "README.md",
+          4752,
+          "722790fb0240e22cca4d01e347f32e100150f266a3ae96af28cd5b407a9774b7"
+        ],
+        [
+          "libs/omegaconf/_key_path.py",
+          4571,
+          "34f24d1050632869997077739def1110705896eb9d529c592109657f3e7c7530"
+        ],
+        [
+          "libs/depth_anything_3/utils/memory.py",
+          4503,
+          "070814acb0a89b333211e5c9fef6583564465940d102cfec6ac232417f8f12ac"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/ParseTreeMatch.py",
+          4475,
+          "c9cd5b8a59a699bb8a529f3583f8b81e6aedf68bf52bdae89af8b5102cb4a815"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/error/DiagnosticErrorListener.py",
+          4416,
+          "7835289b61dc81df7e55d6446bfef0323153e935d7967e63f2b2eb71a4c0350b"
+        ],
+        [
+          "libs/depth_anything_3/bench/dataset.py",
+          4362,
+          "4c4ba9ada70b10ffa0d48b0c1e6a6cacef2f774caa2b4069dfa0df447a3d7415"
+        ],
+        [
+          "libs/depth_anything_3/utils/parallel_utils.py",
+          4288,
+          "e691c31ab459e31e5e98231d67ef519199576b9425efd07273b7e137592514b6"
+        ],
+        [
+          "libs/yaml/serializer.py",
+          4165,
+          "0a1b85826854d35863e31808f0668abfabdf33606e8f06bd8bb7761401e3edc0"
+        ],
+        [
+          "libs/depth_anything_3/utils/visualize.py",
+          4123,
+          "8e853a56ba0f00501361425a6fd32dded11563f80cfbec115827eb2f64ae4fd0"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/Trees.py",
+          3948,
+          "e86a6a4bd2706d64797570aa4dc669bafd6cd84f647aa37fd6d0ae038280182e"
+        ],
+        [
+          "libs/yaml/cyaml.py",
+          3851,
+          "e99ac01bd7c062f7557b614aff0d21997a06ed962ca185306a91bc0a20bbd87d"
+        ],
+        [
+          "libs/depth_anything_3/model/utils/attention.py",
+          3811,
+          "8e8a3dd3aca75ce403bc1a2f7a0b2086cc516b221fcc394b888ebc5ddc9a8a33"
+        ],
+        [
+          "libs/omegaconf/grammar/gen/OmegaConfGrammarParserVisitor.py",
+          3635,
+          "668acf6ff74067996b4473d9c03ad07a4550a9df0e5185d95ca51d4790a821fa"
+        ],
+        [
+          "libs/omegaconf/errors.py",
+          3577,
+          "c346cae7c2732465a9482a89425c4d40919e02f47b234d47a23b5bc13c157ce9"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/xpath/XPathLexer.py",
+          3442,
+          "10b6a50074b46b9a86d4e31afe758a28f5f973badc0b831c8a45ae53d6e35a18"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/attention.py",
+          3264,
+          "d9db2bd66c612df689ec19aa2b60138c4185e38c8cfaaef48fc17f39a5b17c81"
+        ],
+        [
+          "libs/depth_anything_3/utils/sh_helpers.py",
+          3237,
+          "6f52781fd2552b482e86f8f482a1852d6b1b306ecad3ad6970978bb3fa3f8040"
+        ],
+        [
+          "libs/depth_anything_3/bench/configs/eval_bench.yaml",
+          3106,
+          "3bc5fa85fe1aa89b2083d176f5baa3c5373a74d7b5e4bcaad0d04c75543f0463"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/patch_embed.py",
+          2903,
+          "72f14d7b3daf3f545ba93c085b0a90f3b63efcf1a14f8d694dc77763c0607528"
+        ],
+        [
+          "libs/yaml/dumper.py",
+          2837,
+          "3cb72d66563064ba7b5e679477046ebf89d8399d940670c8532f3e94a7cb17ea"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/ParseTreePattern.py",
+          2820,
+          "afa188644de73a459f5061530ec257896fd432098b6359e92821988951e27ed5"
+        ],
+        [
+          "libs/depth_anything_3/model/utils/block.py",
+          2756,
+          "b0ec438942816169a5215a3678b4bff72b3783472e35942337b4a1142555c57b"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/CommonTokenStream.py",
+          2752,
+          "9d74a41acfda43568166843ba517060a62cb552a4d956bff3d87e9edf28276e6"
+        ],
+        [
+          "libs/depth_anything_3/bench/registries.py",
+          2749,
+          "29d07b40740c56bbc29007a8b33cb755f87da395a8ea0c1baae1a8cc9ac6182f"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/error/ErrorListener.py",
+          2722,
+          "c8ffcc0e0ba89780a3d3fa443f2373787defe19bd48d6e62c038e16135401db1"
+        ],
+        [
+          "libs/pyyaml-6.0.5.dist-info/RECORD",
+          2693,
+          "176a08b02a1ef302edd8ab2b77c3004409e0e749b7d75977792e5b096f02aefa"
+        ],
+        [
+          "libs/yaml/tokens.py",
+          2573,
+          "953408cd2570f0c83dc2fe39f7e4e388e41eeb05738aa69196a5f6ffcf6ba79e"
+        ],
+        [
+          "libs/depth_anything_3/model/cam_enc.py",
+          2538,
+          "3831baa5d661d9693222d209f5908279a350c7711d03c0daf50f7d1aac9b59a2"
+        ],
+        [
+          "libs/yaml/error.py",
+          2533,
+          "021f73fada072546c4f63f8cf18a7181244ce4280b09cc15cc980b2d1176171a"
+        ],
+        [
+          "libs/depth_anything_3/utils/logger.py",
+          2513,
+          "03ea0032564443ae6df63aa88ab9e4e63b5933ed10463acee607d0bea5836910"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/dfa/DFASerializer.py",
+          2504,
+          "58633d0890b4c3c25d037773f246612b60193c49d14f67439a507bc708828d9a"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/npz.py",
+          2477,
+          "873285bc2e2667d9e364ed90af44e3629c9f4b31d2cb8f18206cafa854de7ce8"
+        ],
+        [
+          "libs/yaml/events.py",
+          2445,
+          "e74fd392c810884e2ea7e94aa3f57e9c1cbeb402319083d0c58e6a0e1282787c"
+        ],
+        [
+          "libs/pyyaml-6.0.5.dist-info/METADATA",
+          2361,
+          "e85e217823d3524c5b902015fd5beb4f4fa7c0d87b6bb3642fe2c2b33e34e834"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/InputStream.py",
+          2328,
+          "3335fc670ff6ae7ecec68bfbd487b4d358627f92f8503f4b64bf97ce93ae0aa1"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/feat_vis.py",
+          2325,
+          "ee862f209765878e12518c8b9fde9f85eaff2a49edd202fa60f27003b3e5dd11"
+        ],
+        [
+          "libs/omegaconf/resolvers/oc/dict.py",
+          2324,
+          "38bee267f68122dee4617c613221714b2b24897fb15c1bc623f0e705b771a95b"
+        ],
+        [
+          "libs/omegaconf/_conversion_warnings.py",
+          2303,
+          "f29ce211aebc8713bed7181336c912dee0b9438d441692283b5470600851dbd1"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATNSimulator.py",
+          2278,
+          "fae6ee88dfa02019527e2884da856547579bb55ebeb275d57bdea89b80a7b5cf"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/__init__.py",
+          2259,
+          "1a298572e7dd217ba959be24a62f631bfc4fd420b7218e5ea2a75024806e617a"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/CommonTokenFactory.py",
+          2104,
+          "e7943cfcf152a1058d36aa2fcc963dbb17d4689dd41292185a3c5eb5e061d384"
+        ],
+        [
+          "libs/yaml/loader.py",
+          2061,
+          "5156becc8aa6905482218abf3e04869b835226db4763645fff3438fdbd5f1cdd"
+        ],
+        [
+          "libs/depth_anything_3/registry.py",
+          2047,
+          "fefb3b12c7d91acdf2ad478cf4809d23312fcb1b741062d977a0e85a6b16a57d"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/RuleTagToken.py",
+          2017,
+          "980367718f6979547f5eded526c1f7fd28aa6155118e366a038d08e06ebec773"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/swiglu_ffn.py",
+          1858,
+          "f0e0bab6e9e835b81c53bd69616af43d254a91af4b119923160b7df1602b1562"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/dinov2.py",
+          1824,
+          "5d8e603113731365b3f46a3df4d159ad58f8723ec011440bf1961a4cbe101ca2"
+        ],
+        [
+          "libs/depth_anything_3/model/cam_dec.py",
+          1713,
+          "f7bc81d846b786e314c03eaaf809126505fa0c82eb5177b95eadbfad5beefd63"
+        ],
+        [
+          "libs/depth_anything_3/specs.py",
+          1686,
+          "d1835f7e15db46d50d6cb27ecedbd8a358ad06d12fc6588fd271fd0fdbcd2df0"
+        ],
+        [
+          "libs/depth_anything_3/utils/api_helpers.py",
+          1633,
+          "1c792f4f74ec886475386e23532180b274f72c77fc63cd1910348341358fe83c"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/depth_vis.py",
+          1611,
+          "c3cd5e42679591085792116144c54228dfd17207bc7864a40a3bdd7b1f8f6195"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/TokenTagToken.py",
+          1571,
+          "ddfed264a74689234592ae7c02dc06b7ccccfe432e81b25b03f08929d605eb08"
+        ],
+        [
+          "libs/depth_anything_3/bench/__init__.py",
+          1565,
+          "ab214a1a879c9d11e38de148a0fa6bf73b229ad2b8c7a06b66dda47858c6bf99"
+        ],
+        [
+          "libs/yaml/nodes.py",
+          1541,
+          "fa376a112df9aa885aaae228fd47ca5c0aac5075e7bfb61b1ee7300e53fe2df7"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/licenses/LICENSE",
+          1518,
+          "b31375ed5d5cbe7ec2d0c4c14df8afa7a8e5501bbe25f70b6cbc461685f4b91a"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/licenses/ATTRIBUTION/LICENSE-antlr4",
+          1480,
+          "3db1fb3ee79a4b4f9918fc4d0f6133bf18a3cf787f126cd22f8aa9b862281c0c"
+        ],
+        [
+          "libs/depth_anything_3/app/modules/__init__.py",
+          1474,
+          "9566773f49b2ac25c6993a55c5b06907d5e313e2befc520e036d07c6cdc74a07"
+        ],
+        [
+          "libs/omegaconf/__init__.py",
+          1431,
+          "8c3039053dec1b58e552cd4951fcc0f731b1fbb75891ead72b55606234da181d"
+        ],
+        [
+          "libs/_yaml/__init__.py",
+          1402,
+          "d3801eff9a2cc5a8692476b75c165401fe308ba5d7df6811f03e97ea9eb81840"
+        ],
+        [
+          "libs/depth_anything_3/configs/da3-giant.yaml",
+          1340,
+          "05bdb8f591395f31aaa159e81825519d15e2323ecb6495e07a3a3a4b38673b31"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/mlp.py",
+          1271,
+          "4f17c26120d04e4e4368b07a2396a977044b00d1dcbf1bbd1a9d3447be1aa6cf"
+        ],
+        [
+          "libs/depth_anything_3/utils/export/utils.py",
+          1252,
+          "fdca3a5aa4132bcd644a3c3b332fa0189c83e8505ad4efa631fa946f5e028caa"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/drop_path.py",
+          1146,
+          "80b5cc50297f3049d313c5659c1244901407bdac80cf424c5d7ed64ae79cd141"
+        ],
+        [
+          "libs/pyyaml-6.0.5.dist-info/licenses/LICENSE",
+          1101,
+          "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4"
+        ],
+        [
+          "libs/addict-2.4.0.dist-info/LICENSE",
+          1085,
+          "ca488d33c512d0b226142090af90e89ae266a901a293f89fd642dfec931e22c1"
+        ],
+        [
+          "libs/depth_anything_3/utils/registry.py",
+          1051,
+          "30f64f69e384560ab998dd7919aa0d41b20df3c6240993ceb09bf6d947703bd2"
+        ],
+        [
+          "libs/addict-2.4.0.dist-info/METADATA",
+          1028,
+          "66320967996f85fa211f1216a7bf5f921d13b41b0de5db97f389daddbc54eaf4"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATNDeserializationOptions.py",
+          1010,
+          "95457f6c65ba9b18fbb76d1eb1d6b962ff97f66f94ff1d7ed3168b89f85720fa"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/layer_scale.py",
+          1000,
+          "23aba2710d7d425b5abd50c006edef9c9224360d6499171b6c1ec18ef73c0b00"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/__init__.py",
+          999,
+          "1d21a4dbe229eb8cfb27cd254a8c0f046561708786d148688a41ed147b084c32"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/Utils.py",
+          931,
+          "3b283c0890912f54eb17f41207f2cb955756381e25a1570a3a014d4fe89c3bb7"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/FileStream.py",
+          862,
+          "3746e1b1f88c264a5475cccc5e837e0f1799717a6acaf4e398473158b877fd7c"
+        ],
+        [
+          "config.json",
+          845,
+          "649809acdfe99631293430bfb8bcd85620a1bba47bb4e27689bd204c645a4204"
+        ],
+        [
+          "libs/addict-2.4.0.dist-info/RECORD",
+          800,
+          "f07231b3c98ad507b3b7e840d8933e783df3777b3a864195676c40b2219f429b"
+        ],
+        [
+          "libs/depth_anything_3/configs/da3-large.yaml",
+          785,
+          "16da10fad86488c2627db6346eb4a11acc02fe489c9f00c59c8d3fa64891cc85"
+        ],
+        [
+          "libs/depth_anything_3/configs/da3-base.yaml",
+          778,
+          "930542dc5e3340d0125d1ec0c5e9fbdb0e37c638542e438a80216eafb7a28d26"
+        ],
+        [
+          "libs/depth_anything_3/bench/datasets/__init__.py",
+          777,
+          "cfc476c45a6457c9a3431d8f31a095ee5aec0f7c9b3ed10b6427780c574695a3"
+        ],
+        [
+          "libs/depth_anything_3/configs/da3-small.yaml",
+          774,
+          "94f69159d682b897dd95ca6d2787148159782c2bcd3112a87e6fab037d7744ed"
+        ],
+        [
+          "libs/depth_anything_3/services/__init__.py",
+          770,
+          "89097afd92ee36b4b2c656d3452c5cb37b349ea38578a6e996bfb2b298b57fe9"
+        ],
+        [
+          "libs/depth_anything_3/model/__init__.py",
+          755,
+          "e6fd99e59aec06a5f8a19255d11e7ecd9fa6482bdacad0e3e1a8fe2991cd64b6"
+        ],
+        [
+          "libs/omegaconf/typing.py",
+          734,
+          "ca6efac3905be9472e0dd8945a31f47071788d015f22fa116a04f2a621d43c58"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/Chunk.py",
+          695,
+          "a022198e894babdc64c6d54344e103c5f50682775c127b035b479498b33b1a99"
+        ],
+        [
+          "libs/depth_anything_3/model/dinov2/layers/__init__.py",
+          644,
+          "321a97ffc00375d6d48569cbc851a38e7d2dc8bbdbfcffbee722c6c27783acda"
+        ],
+        [
+          "libs/omegaconf/_missing.py",
+          556,
+          "b0834b394a2f2ff6511a484dbd4797e4ac456a7de16dae303a67708783c8c2a6"
+        ],
+        [
+          "libs/omegaconf/version.py",
+          514,
+          "3633fa8935fa9f41ed5958d64dc1e6fc3d2c8122b340ce39e55ef77c9ccf3c64"
+        ],
+        [
+          "libs/depth_anything_3/configs/da3metric-large.yaml",
+          508,
+          "b7051f0e1b000b7bc92d190fe87db5338364560aea2d290e0400eacf0d7dcb07"
+        ],
+        [
+          "libs/depth_anything_3/configs/da3mono-large.yaml",
+          508,
+          "b7051f0e1b000b7bc92d190fe87db5338364560aea2d290e0400eacf0d7dcb07"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/ATNType.py",
+          422,
+          "c60bfc00c554eed734ed4ef7fe14539b502267b32f1a1a1a3f97d388eaeb0868"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/StdinStream.py",
+          297,
+          "f98405ea38602aaa993c3e3c0f7d09b5c20f078ce7281b7519645c5c5c1fa15e"
+        ],
+        [
+          "libs/addict/__init__.py",
+          233,
+          "c6694d898615a000f7fc57e681f38cd9c737c08d7b19282c3013836c546cfe66"
+        ],
+        [
+          "libs/depth_anything_3/configs/da3nested-giant-large.yaml",
+          222,
+          "1146a67071cec57f658284a748dd3aab5f3bb49d0c8317b8321d3d4464cbe673"
+        ],
+        [
+          "libs/pyyaml-6.0.5.dist-info/WHEEL",
+          101,
+          "1a3368594293c15a983a1f8601e3aa996b3c2b9325cff626d85dfd9bdd5753c4"
+        ],
+        [
+          "libs/addict-2.4.0.dist-info/WHEEL",
+          92,
+          "11546323af45e6a5639bf620a9c4d73e74c0bf705f494af4595007b923f75e8a"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/WHEEL",
+          91,
+          "61532836a2b3111b7ec23519c09df7c41180c27165fb872a6d8913b566b88ad1"
+        ],
+        [
+          "libs/depth_anything_3-0.1.1.dist-info/WHEEL",
+          87,
+          "41c708c5adba6e097513ab8ccb9f1d7865a2fb469e22491a9e01dcc64da459fc"
+        ],
+        [
+          "libs/omegaconf/resolvers/__init__.py",
+          60,
+          "cc4fbc589c22a460b67173ead76086033e3d9bcd85d43d5c28cc2e5771284fb9"
+        ],
+        [
+          "libs/depth_anything_3-0.1.1.dist-info/entry_points.txt",
+          49,
+          "dc320794cc10e0bc79be4f898f10e228e5a33bcbf1ef99417ecb88a8895c9db2"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/atn/__init__.py",
+          28,
+          "82c9d076d4c7f085200a2554a507f3871c76a4546f92c5bbe928f0224ddf6129"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/dfa/__init__.py",
+          28,
+          "82c9d076d4c7f085200a2554a507f3871c76a4546f92c5bbe928f0224ddf6129"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/error/__init__.py",
+          28,
+          "82c9d076d4c7f085200a2554a507f3871c76a4546f92c5bbe928f0224ddf6129"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/xpath/__init__.py",
+          28,
+          "82c9d076d4c7f085200a2554a507f3871c76a4546f92c5bbe928f0224ddf6129"
+        ],
+        [
+          "libs/pyyaml-6.0.5.dist-info/top_level.txt",
+          11,
+          "ae98f42153138ac02387fd6f1b709c7fdbf98e9090c00cfa703d48554e597614"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/top_level.txt",
+          10,
+          "f062d8459fe9afa9fa0b3175e4712a2b7e0d8a473874042a718ecfc41624db28"
+        ],
+        [
+          "libs/addict-2.4.0.dist-info/top_level.txt",
+          7,
+          "1867d02accf537e6d2458ccda72a7c198f2e004aa1dd259a5d16c09c150a8c70"
+        ],
+        [
+          "libs/addict-2.4.0.dist-info/INSTALLER",
+          4,
+          "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/INSTALLER",
+          4,
+          "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508"
+        ],
+        [
+          "libs/pyyaml-6.0.5.dist-info/INSTALLER",
+          4,
+          "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508"
+        ],
+        [
+          "libs/addict-2.4.0.dist-info/REQUESTED",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        [
+          "libs/omegaconf-2.4.0.dist-info/REQUESTED",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        [
+          "libs/omegaconf/grammar/__init__.py",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        [
+          "libs/omegaconf/grammar/gen/__init__.py",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        [
+          "libs/omegaconf/py.typed",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        [
+          "libs/omegaconf/vendor/__init__.py",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        [
+          "libs/omegaconf/vendor/antlr4/tree/__init__.py",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      ],
+      "puesto": 670757167,
+      "piezas": [
+        {
+          "n": "da3_mono_large.1de1.6a1718.ia",
+          "tam": 670757167,
+          "sha256": "6a17181aa4c570addee3ddc07c0c626f01aff7e9d45a5cd20caedfaafc42eeda"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/da3_mono_large/model.safetensors",
+            1336734448
+          ]
+        ]
+      ],
+      "huella": "cb4f65b65feb504f2bb7a0fa137c283a1512fb94d11e7b8aa7576e6b8296bf90"
+    },
+    {
+      "id": "dfine_x",
+      "nombre": "D-FINE X",
+      "para": "encuentra a cada persona entera",
+      "licencia": "Apache-2.0",
+      "de_quien": "Peterande y USTC",
+      "origen": "https://huggingface.co/ustc-community/dfine-xlarge-obj2coco",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (herramientas/aligerar_ia.py).",
+      "en": [
+        "w6",
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/dfine_x",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          125908736,
+          "7b177ed569a8a73d6e44c31f856b13564f02c5f623cfcdb3f463e237a5fc93b6"
+        ],
+        [
+          "config.json",
+          6966,
+          "012e2d718d2d0d2cf70a72dcf3467c1ecb253074d70af909448a5fd830468415"
+        ],
+        [
+          "README.md",
+          2821,
+          "70ada8b6ea8fe1bbc9aeb4b376309f9708fce6bfbd4677526e01b08086786a66"
+        ],
+        [
+          "preprocessor_config.json",
+          470,
+          "7e9e2245806aa3ef068a5321f5eebee3116fa4cec560173231954ffaca930eca"
+        ],
+        [
+          "LEEME_ALIGERADO.txt",
+          185,
+          "e1de0cb4b89a91038d9e60e05a5cde6f8a8f4a4b2bbacde5e9bfad4366bb7ef6"
+        ]
+      ],
+      "puesto": 125919178,
+      "piezas": [
+        {
+          "n": "dfine_x.1de1.d67dd0.ia",
+          "tam": 125919178,
+          "sha256": "d67dd0ba82132169aeb9335ae9dbc42eb36457c2b917ff023376a7a9a2d4c281"
+        }
+      ],
+      "huella": "1944a8839b8ffee61889ce65552c3528ae9425785491174605815732cea9f469"
+    },
+    {
+      "id": "vitpose_large",
+      "nombre": "ViTPose++",
+      "para": "ve cabezas, hombros y manos",
+      "licencia": "Apache-2.0",
+      "de_quien": "USYD",
+      "origen": "https://huggingface.co/usyd-community/vitpose-plus-large",
+      "cambio": "Solo su experto de personas, y los pesos de 32 a 16 bits, por Tráiler automático (herramientas/aligerar_ia.py).",
+      "en": [
+        "w6",
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/vitpose_large",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          617140202,
+          "73660ad6e0bbebd4356ccbd953d51eacca9554dea3d24abb6c4cebf91e1d1af7"
+        ],
+        [
+          "README.md",
+          11656,
+          "30a0d289721b1470b9f513268afdd7c80fb54ff52035fe2916aa22371064aa22"
+        ],
+        [
+          "config.json",
+          2485,
+          "6678955ba5cbc2d501ab96b463dfcc39c3c6321e3d1be3b6550958b8f28bd468"
+        ],
+        [
+          "preprocessor_config.json",
+          363,
+          "9b11cadc98c30b968a70cc1658ce1fbd74b721b0f21402a2ff8bc1dc9d1474a0"
+        ],
+        [
+          "LEEME_ALIGERADO.txt",
+          268,
+          "8d9202268274d2a662d9a2e71a6c67e799f4458170cf74b9c295cc89ada13a16"
+        ]
+      ],
+      "puesto": 617154974,
+      "piezas": [
+        {
+          "n": "vitpose_large.1de1.e2096c.ia",
+          "tam": 617154974,
+          "sha256": "e2096c955c92219dfea3f8e26aaa0959d873206eb09709abc1a6605f972ca553"
+        }
+      ],
+      "huella": "dbf297432bfb2d8c777a161abaa42fd09e01ab71fc722f685f7e9a6027f71fd8"
+    },
+    {
+      "id": "sam21_tiny",
+      "nombre": "SAM 2.1",
+      "para": "sigue a la festejada",
+      "licencia": "Apache-2.0",
+      "de_quien": "Meta",
+      "origen": "https://huggingface.co/facebook/sam2.1-hiera-tiny",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w6",
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/sam21_tiny",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          155908064,
+          "48c14467e5cf9e51870511feb72c89688e82dd74523142c0538b663e193ac2a7"
+        ],
+        [
+          "config.json",
+          5695,
+          "860aff9751b139d83a4ad7df1e5535416fded533e0ead02625edbefcb9953cce"
+        ],
+        [
+          "video_preprocessor_config.json",
+          705,
+          "9fccfe5f464ec38c2f236d0e6a68e95511c80c22132fc2fa4b9f7b65f24fad95"
+        ],
+        [
+          "preprocessor_config.json",
+          683,
+          "6ebf229ee259368ce4a8d4f2fe893a72b053023710853e257253939e601f583d"
+        ],
+        [
+          "processor_config.json",
+          95,
+          "f8a68e865cfad115c1c2763f3d93eca7b1c622da06da2a9273eb437fb2389b6d"
+        ]
+      ],
+      "puesto": 155915242,
+      "piezas": [
+        {
+          "n": "sam21_tiny.1de1.4e161b.ia",
+          "tam": 155915242,
+          "sha256": "4e161b6f2543444f47dd8b07c1a0ca9ebd75e10e6df4907e9a8d9273d8d1977a"
+        }
+      ],
+      "huella": "0ff13f7c6de0ae761caa14cc55310fecc0c42d2ceeb9fb356a68c6c5683f3419"
+    },
+    {
+      "id": "lr_asd",
+      "nombre": "LR-ASD",
+      "para": "ve quién está hablando",
+      "licencia": "MIT",
+      "de_quien": "Junhua Liao",
+      "origen": "https://github.com/Junhua-Liao/LR-ASD",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/lr_asd",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "LR-ASD-main/weight/pretrain_AVA.model",
+          3426337,
+          "85e6c77fc981595234790d1e128ebb60352d37726b2445e0ef8891e2512fe9e3"
+        ],
+        [
+          "LR-ASD-main/Columbia_test.py",
+          21575,
+          "65e4cdfb762b85fdf5a985754c30f64497d934e71f059ca1b33f754244d2db62"
+        ],
+        [
+          "libs/python_speech_features/base.py",
+          10904,
+          "5da9dd3a98ebf697d5ac0dec1cc79e605f6df4874d1aa327096acf3002aaabd1"
+        ],
+        [
+          "LR-ASD-main/utils/tools.py",
+          9863,
+          "28443119959bfe9377fbcdc30ee429072f5819e6f8e50cbe187d46707c176f83"
+        ],
+        [
+          "LR-ASD-main/utils/get_ava_active_speaker_performance.py",
+          8871,
+          "c7ca785fc17f0c1a4e7924559e42ab9354ca5bffc882f02ba9e9ddde9cc43b13"
+        ],
+        [
+          "LR-ASD-main/model/faceDetector/s3fd/box_utils.py",
+          7092,
+          "e4864183274435767739e6521eef41b80bc743f6bef8962d21bbb0030979eefc"
+        ],
+        [
+          "LR-ASD-main/dataLoader.py",
+          6410,
+          "e9213416a08dc294ca2b5e41b05aa951fb425fc811dd1ac81c652959e4276609"
+        ],
+        [
+          "LR-ASD-main/model/faceDetector/s3fd/nets.py",
+          5598,
+          "3e9dad22a2f1234014b46e4f96f46d5ff578d524eb332d063a69a476924f0ee5"
+        ],
+        [
+          "LR-ASD-main/model/Encoder.py",
+          5408,
+          "4d3b03584c6329b5710488cd35192e41ea42e48eb3d5a91afe81a1bedecfe493"
+        ],
+        [
+          "libs/python_speech_features/sigproc.py",
+          5371,
+          "f4769a1c7b01c1d42d11549e2c5db4a84159e755d61a2f72c59afdbaad0b1352"
+        ],
+        [
+          "LR-ASD-main/ASD.py",
+          4739,
+          "ac8c0dc5499415342580826f2eb429cd04b1c90b6016e194df90d98e2c6c2f70"
+        ],
+        [
+          "LR-ASD-main/train.py",
+          4374,
+          "fb51c9288c32bcb863e458e616634482326e08ddb02c7fa79977b9cdace85999"
+        ],
+        [
+          "LR-ASD-main/README.md",
+          4098,
+          "5ddfb17b1f855c39151d73579cac2e50b311a72eb68c223a414efa3f3ba4ec22"
+        ],
+        [
+          "LR-ASD-main/model/faceDetector/s3fd/__init__.py",
+          2360,
+          "7ff5971b3a11af0d801760d02a317089a8b83697efdda3983ddf09232c438134"
+        ],
+        [
+          "LR-ASD-main/model/Classifier.py",
+          1645,
+          "76d6e0c24a30c216482acc66bc2447b9f3cc86649a842b0c2ae36a646912e0b9"
+        ],
+        [
+          "LR-ASD-main/model/Model.py",
+          1417,
+          "7c2225fd03b4de081d2b01463d626371b4c344d72d990daaa47f9e5a2abe6682"
+        ],
+        [
+          "LR-ASD-main/loss.py",
+          1125,
+          "155200fa5b19dc2405ff5f46c2028db6d3f111e8a3b04d5161af961ec80599aa"
+        ],
+        [
+          "LR-ASD-main/LICENSE",
+          1068,
+          "1ea9714e15424fb28d551675751172ba635b45c9d137a203a9988937e8215931"
+        ],
+        [
+          "libs/python_speech_features-0.6.dist-info/RECORD",
+          1009,
+          "f065612e42c8ca40341d0bc3831b15791a4cd94cc2c52d7dc91971895dbb3fa2"
+        ],
+        [
+          "libs/python_speech_features-0.6.dist-info/METADATA",
+          344,
+          "6cc7da17a7c2dd37e23d110909cd297bb46ce15231ce9c7e9cda12fbdff2527c"
+        ],
+        [
+          "LR-ASD-main/model/faceDetector/README.md",
+          106,
+          "7856aa251e81304b32c5fff167d17f5a474eef4d20ef7a1137ddad995b23a2a0"
+        ],
+        [
+          "libs/python_speech_features-0.6.dist-info/WHEEL",
+          91,
+          "98e75747d0b7c0c568bfb71263c3d8f970b3a374a6996087bc642be5cb09a1aa"
+        ],
+        [
+          "LR-ASD-main/model/__init__.py",
+          61,
+          "b6f8ba9472fc00786b156f97de462edbd9768c7c3c489042f1972d10c501eb79"
+        ],
+        [
+          "libs/python_speech_features-0.6.dist-info/top_level.txt",
+          23,
+          "2b0ff4d2194edbdd8289d9a554e6f0c001b792c4fecb97dd1c26e4ad42130b2f"
+        ],
+        [
+          "LR-ASD-main/model/faceDetector/__init__.py",
+          22,
+          "1f3f1baac2c3ce57d4190ea351da93648abfd8e4f6e361b21201d8f31686bf18"
+        ],
+        [
+          "libs/python_speech_features/__init__.py",
+          20,
+          "1119a63b1cfff6652422e71c35bcd46b963a8152cb543772738702c5b08251b6"
+        ],
+        [
+          "libs/python_speech_features-0.6.dist-info/INSTALLER",
+          4,
+          "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508"
+        ],
+        [
+          "libs/python_speech_features-0.6.dist-info/REQUESTED",
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ]
+      ],
+      "puesto": 3529935,
+      "piezas": [
+        {
+          "n": "lr_asd.1de1.d94084.ia",
+          "tam": 3529935,
+          "sha256": "d940848fd189640fc9e5ca07dde95beb2d5d35c1ca9fbbbf4517ae3624924158"
+        }
+      ],
+      "huella": "ceb7adf1c58bce616ca5ea3584d9fb351c19c82e4ae54c2b911503d2ddebc478"
+    },
+    {
+      "id": "cohere_transcribe_2",
+      "nombre": "Cohere Transcribe 2",
+      "para": "escribe lo que se dice",
+      "licencia": "Apache-2.0",
+      "de_quien": "Cohere Labs",
+      "origen": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/cohere_transcribe_2",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          4294823566,
+          "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"
+        ],
+        [
+          "tokenizer.json",
+          1816684,
+          "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"
+        ],
+        [
+          "alignment_tokenizer/tokenizer.json",
+          1639617,
+          "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+        ],
+        [
+          "README.md",
+          38367,
+          "7767af78604a230f54d4743f21a3ec6b1ea5314ccbf5082b9a554877358b185a"
+        ],
+        [
+          "LICENSE",
+          11358,
+          "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        ],
+        [
+          "tokenizer_config.json",
+          4238,
+          "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3"
+        ],
+        [
+          "special_tokens_map.json",
+          4086,
+          "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf"
+        ],
+        [
+          "config.json",
+          1938,
+          "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68"
+        ],
+        [
+          "chat_template.jinja",
+          1921,
+          "54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c"
+        ],
+        [
+          "processor_config.json",
+          1187,
+          "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"
+        ],
+        [
+          "alignment_tokenizer/tokenizer_config.json",
+          269,
+          "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68"
+        ],
+        [
+          "generation_config.json",
+          250,
+          "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4"
+        ]
+      ],
+      "puesto": 4298343481,
+      "piezas": [
+        {
+          "n": "cohere_transcribe_2.1de3.7223ad.ia",
+          "tam": 1880000000,
+          "sha256": "7223ade0c08b3863960bbf487b3046f32dc01d15b4b166c28d232a111c102434"
+        },
+        {
+          "n": "cohere_transcribe_2.2de3.05ff6d.ia",
+          "tam": 1880000000,
+          "sha256": "05ff6d191100530b0f18eba6c380678cfabb654279c36f9339998bcb20b34a33"
+        },
+        {
+          "n": "cohere_transcribe_2.3de3.8c7196.ia",
+          "tam": 538343481,
+          "sha256": "8c71960dcd224403f97e3464ea89559f5b4ba844190f32ed157480f57e74a6c7"
+        }
+      ],
+      "huella": "9f9048678ec018aaed32ce859a7da5f450ebf8e0b154e1752117dadfb8e94356"
+    },
+    {
+      "id": "whisper_grande",
+      "nombre": "Whisper large-v3",
+      "para": "da la segunda opinión de lo dicho",
+      "licencia": "MIT",
+      "de_quien": "OpenAI (convertido por Systran)",
+      "origen": "https://huggingface.co/Systran/faster-whisper-large-v3",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/whisper_grande",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.bin",
+          3087284237,
+          "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1"
+        ],
+        [
+          "tokenizer.json",
+          2480617,
+          "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca"
+        ],
+        [
+          "vocabulary.json",
+          1068114,
+          "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
+        ],
+        [
+          "config.json",
+          2394,
+          "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9"
+        ],
+        [
+          "README.md",
+          2052,
+          "39e96252229f5a3d0141dc81afb65a36fd205461ac21e5b70f2cd1248ef0082c"
+        ],
+        [
+          "preprocessor_config.json",
+          340,
+          "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"
+        ]
+      ],
+      "puesto": 3090837754,
+      "piezas": [
+        {
+          "n": "whisper_grande.1de2.335b75.ia",
+          "tam": 1880000000,
+          "sha256": "335b75596c0abdc040e4491a2d38b1eb3274b3907db916d888fec706f6654fb5"
+        },
+        {
+          "n": "whisper_grande.2de2.329650.ia",
+          "tam": 1210837754,
+          "sha256": "3296504b7b7eb024ec6acc132f399b0c731297670bd85df2ef8970470ef44b75"
+        }
+      ],
+      "huella": "65c954dfc6a99ade6c8f4452d7234c27359a24e8750f263322d6221d87f1ddc5"
+    },
+    {
+      "id": "whisper",
+      "nombre": "Whisper turbo",
+      "para": "escucha rápido lo que se dice",
+      "licencia": "MIT",
+      "de_quien": "OpenAI (convertido por Mobius Labs)",
+      "origen": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/whisper",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.bin",
+          1617884929,
+          "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"
+        ],
+        [
+          "tokenizer.json",
+          2710337,
+          "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"
+        ],
+        [
+          "vocabulary.json",
+          1068114,
+          "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
+        ],
+        [
+          "config.json",
+          2263,
+          "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e"
+        ],
+        [
+          "preprocessor_config.json",
+          340,
+          "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"
+        ]
+      ],
+      "puesto": 1621665983,
+      "piezas": [
+        {
+          "n": "whisper.1de1.b6e2a7.ia",
+          "tam": 1621665983,
+          "sha256": "b6e2a79474f950a28a1e01b018a22fb735a2d7b78441c98d9928e5d489a48504"
+        }
+      ],
+      "huella": "4c5d7e7f45fefc37b17dc9ccd38c7cbfbe1e9c789847702d589267a868e73d8e"
+    },
+    {
+      "id": "nemotron3_diarization",
+      "nombre": "Nemotron 3",
+      "para": "sabe quién habla y cuándo",
+      "licencia": "OpenMDW-1.1",
+      "de_quien": "NVIDIA",
+      "origen": "https://huggingface.co/nvidia/Nemotron-3-Diarization",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/nemotron3_diarization",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          396954592,
+          "c074d86335b3b794f8fa5edc25594558f128bdb3914d27806a3a5a2e44963cb6"
+        ],
+        [
+          "README.md",
+          44081,
+          "111370508eeeb0f397b13cef6c0d5c6cfa55a0f7089c8df7dd54dd2e8e597e86"
+        ],
+        [
+          "LICENSE",
+          2748,
+          "34707e65b8c626f44f319c119d9dd8c667067883accdea6ddf0b23d6db8d82f7"
+        ],
+        [
+          "config.json",
+          1458,
+          "dd795ec07ffa09acf18d231aa3fa8642aa5c521760953754e02559a7413b6873"
+        ],
+        [
+          "processor_config.json",
+          623,
+          "91726746788a024a2f0f2f699a6c3667f0d74e6a0e9288fc44fe3018e23af68e"
+        ]
+      ],
+      "puesto": 397003502,
+      "piezas": [
+        {
+          "n": "nemotron3_diarization.1de1.610154.ia",
+          "tam": 397003502,
+          "sha256": "610154d7dfb30067584e15482679f5c133233c2c080d8865a8ad8e19ffc3fdb0"
+        }
+      ],
+      "huella": "9120efa6fa4c6e7e7a619899566a128b5aa48959f6289485f5f7d8be70b16dbc"
+    },
+    {
+      "id": "wavlm",
+      "nombre": "WavLM",
+      "para": "reconoce cada voz",
+      "licencia": "CC-BY-SA-3.0",
+      "de_quien": "Microsoft",
+      "origen": "https://huggingface.co/microsoft/wavlm-base-plus-sv",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/wavlm",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "pytorch_model.bin",
+          404547053,
+          "e906bce2fa42fb497a1d1a9ecf81548adb7e03b12a5644e32d2f42f0d6500fad"
+        ],
+        [
+          "config.json",
+          58639,
+          "c6ac8c0ce55b18d4612677931036fe5ce78093e87361c552a173f00a0bb07514"
+        ],
+        [
+          "preprocessor_config.json",
+          215,
+          "99272fe8ccfab114b68b478681ea47ee3a1ce62bb788cb92dd6e4f69fb1f1da2"
+        ]
+      ],
+      "puesto": 404605907,
+      "piezas": [
+        {
+          "n": "wavlm.1de1.10df19.ia",
+          "tam": 404605907,
+          "sha256": "10df19f13a69bec64b2fed5cff43794d7c6332adbfa2afccd9f8a110d4c4f596"
+        }
+      ],
+      "huella": "d83e5c3b9a61286fd77a12ffb42b5f6dd47d9a36a44a9123b64979b742a9f895"
+    },
+    {
+      "id": "voz_isolator_v15",
+      "nombre": "Voice Isolator 1.5",
+      "para": "limpia la voz de música y gente",
+      "licencia": "Apache-2.0",
+      "de_quien": "Inworld AI",
+      "origen": "https://huggingface.co/inworld/voice-isolator-v1.5",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w6",
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/voz_isolator_v15",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "denoiser.safetensors",
+          523727752,
+          "1cd585365e4a1666c8ea6b016eaabf083bba4bf580ba97ef1f44965e0c890744"
+        ],
+        [
+          "README.md",
+          12176,
+          "7757b524eb5265fc75e66a54d67752f7bd8205ee88dfcfb8053c4101c1328882"
+        ],
+        [
+          "LICENSE",
+          11358,
+          "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        ],
+        [
+          "NOTICE",
+          904,
+          "86e7455d0804e20c3f31a84b10b9b5e39995a526dc9e4f1d210e64513c3f3e9b"
+        ]
+      ],
+      "puesto": 523752190,
+      "piezas": [
+        {
+          "n": "voz_isolator_v15.1de1.0a734b.ia",
+          "tam": 523752190,
+          "sha256": "0a734bb77f1da84d2d3279cbef9c7f0af3d3e14f4b25411657a8190b720b8b45"
+        }
+      ],
+      "huella": "8eaf429202c048ec05f6a010c2bb1d52f0bbb4ce3289db1802a1be63604c1e39"
+    },
+    {
+      "id": "voz_reuse",
+      "nombre": "RE-USE",
+      "para": "quita el eco de la iglesia",
+      "licencia": "OpenMDW-1.1",
+      "de_quien": "NVIDIA",
+      "origen": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w6",
+        "w10",
+        "w12"
+      ],
+      "carpeta": "modelos/voz_reuse",
+      "rev": "31f82f2efad1",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          38592940,
+          "06badaf4029b297f97f7fe48d62990b48d5482608210df577354e0d4e0ed70e1"
+        ],
+        [
+          "README.md",
+          11941,
+          "6fa6e175b953fdb596d5d1c10feed5ac249f249f65e40c6d9ad981650924a9f2"
+        ],
+        [
+          "LICENSE",
+          3211,
+          "a3d882953f026d3e2fdd57842d9c522c8320d4c0388af2278bcf4d438d255a2c"
+        ],
+        [
+          "config.json",
+          830,
+          "e69986483774f01893d2727503addc49ef201d19e6e1a266b8d4e971e28c478d"
+        ]
+      ],
+      "puesto": 38608922,
+      "piezas": [
+        {
+          "n": "voz_reuse.1de1.cfd743.ia",
+          "tam": 38608922,
+          "sha256": "cfd743497ea44f3a9fc8a70758cb39a025477bc63476b6bb99ed9a78835fbc95"
+        }
+      ],
+      "huella": "2db87da0d20a034b6a31c3d2240b9e2b6fe3a73e10ae2d522f9285474d51017d"
+    },
+    {
+      "id": "melbandroformer",
+      "nombre": "Mel-Band RoFormer",
+      "para": "separa la voz de la música",
+      "licencia": "MIT",
+      "de_quien": "Kimberley Jensen",
+      "origen": "https://huggingface.co/KimberleyJSN/melbandroformer",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (MelBandRoformer.ckpt: 684 matrices de 32 a 16 bits).",
+      "en": [
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "modelos/melbandroformer",
+      "rev": "ac9b0614ab3c",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "MelBandRoformer.ckpt",
+          456672567,
+          "e5708b174406d18e4b7f1a8fc4e9ce340045847a558a47a91bca7f2200ebf5bc"
+        ],
+        [
+          "README.md",
+          20,
+          "5c1b3fd193f37b9dcdd947a12e566189f1c9d2664f4e5e95548e6a4b9fc7adab"
+        ]
+      ],
+      "puesto": 456672587,
+      "piezas": [
+        {
+          "n": "melbandroformer.1de1.096dcb.ia",
+          "tam": 456672587,
+          "sha256": "096dcb0e1e93fbf9c5d54caa1087d92abcfb1fe02f1575f75b704cc81fbc7ae6"
+        }
+      ],
+      "tambien": [
+        [
+          [
+            "modelos/melbandroformer/MelBandRoformer.ckpt",
+            913106900
+          ]
+        ]
+      ],
+      "huella": "b0572634abf4ec39a11fcb33aada147afdaf8b7fbb09cc43d8b38595e5f9cc27"
+    },
+    {
+      "id": "oido_ast",
+      "nombre": "AST",
+      "para": "oye aplausos, risas y vítores",
+      "licencia": "BSD-3-Clause",
+      "de_quien": "MIT (Yuan Gong)",
+      "origen": "https://huggingface.co/MIT/ast-finetuned-audioset-10-10-0.4593",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w0",
+        "w6",
+        "w10",
+        "w12",
+        "m8",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "earshot/hf/models--MIT--ast-finetuned-audioset-10-10-0.4593",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "snapshots/f826b80d28226b62986cc218e5cec390b1096902/model.safetensors",
+          346404948,
+          "ae0c1e2ad4e1381d851fa9bf298ba13ebc9c5a914cdee2dbe427a6583869924d"
+        ],
+        [
+          "snapshots/f826b80d28226b62986cc218e5cec390b1096902/config.json",
+          26763,
+          "a93d525511d77e8ecc933d09674b85099815bbbb417c228a4edd655e252fb9ff"
+        ],
+        [
+          "snapshots/f826b80d28226b62986cc218e5cec390b1096902/preprocessor_config.json",
+          297,
+          "8d04ba5a9c6fca5d39d0de2b1fd05ecf79deb589fbba279728bbebac39934231"
+        ]
+      ],
+      "puesto": 346432008,
+      "piezas": [
+        {
+          "n": "oido_ast.1de1.6676d0.ia",
+          "tam": 346432008,
+          "sha256": "6676d0a21f9c51bda85b9315deb3a3fe90dfd34d98a88af5a5cdd80671d1ef76"
+        }
+      ],
+      "huella": "6930ccc00b73c869dbd1a1787ae2bfe2f34c6bff92165a95e63f316ae37edd2d"
+    },
+    {
+      "id": "oido_clap",
+      "nombre": "CLAP",
+      "para": "los oye aunque suene la música",
+      "licencia": "Apache-2.0",
+      "de_quien": "LAION",
+      "origen": "https://huggingface.co/laion/larger_clap_general",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w10",
+        "w12",
+        "m16",
+        "m24"
+      ],
+      "carpeta": "earshot/hf/models--laion--larger_clap_general",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/model.safetensors",
+          776327440,
+          "c3d0e564a97cb5eccea412f11d5c51c8a1ccceb80c51e3c6957bb5a796b423b6"
+        ],
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/tokenizer.json",
+          2108774,
+          "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5"
+        ],
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/vocab.json",
+          798293,
+          "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e"
+        ],
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/merges.txt",
+          456318,
+          "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+        ],
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/tokenizer_config.json",
+          1362,
+          "e2eb445cfdbf4711de620cbdf10478b0423950799e85652d9f28da47066ab86d"
+        ],
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/config.json",
+          643,
+          "6268f76a067e3104bf9001e97d7dcc0fcfb16f3086cfb478ee72d95900d7fc1d"
+        ],
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/preprocessor_config.json",
+          541,
+          "9739f58296aa6f9ac18008fd0150fb2649bc554985fbde86d0a4041c882ac753"
+        ],
+        [
+          "snapshots/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/special_tokens_map.json",
+          280,
+          "06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f"
+        ]
+      ],
+      "puesto": 779693651,
+      "piezas": [
+        {
+          "n": "oido_clap.1de1.b9bfd5.ia",
+          "tam": 779693651,
+          "sha256": "b9bfd5d1357a57d02430f3fee37ae585bdf150d5c49fb8dd00b8b1e9018314c5"
+        }
+      ],
+      "huella": "04ae780a047509d4f9dda99da6a0a4a24d628365e325976e7113d536c948237b"
+    },
+    {
+      "id": "d3_flash",
+      "nombre": "d3 flash",
+      "para": "decide viendo el movimiento",
+      "licencia": "Apache-2.0",
+      "de_quien": "vLLM Semantic Router (GGUF de ggml-org)",
+      "origen": "https://huggingface.co/ggml-org/vllm-d3-flash-GGUF",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w12",
+        "m24"
+      ],
+      "carpeta": "gguf/d3_flash",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "vllm-d3-flash-Q4_K_M.gguf",
+          6603024896,
+          "b8753da41b5170a884528940e4403d1a6bdef78de674f11b22358aeceea7750f"
+        ],
+        [
+          "mmproj-vllm-d3-flash-Q8_0.gguf",
+          624229792,
+          "0291125ad889adb09a0097cc7ba081ce2cfbd2eaf4f253160559da14de93e14c"
+        ],
+        [
+          "README.md",
+          550,
+          "7ba338e9904a8669853e289ff15b85074b12222aa9c996155f38a48ccda7f133"
+        ]
+      ],
+      "puesto": 7227255238,
+      "piezas": [
+        {
+          "n": "d3_flash.1de4.65ec81.ia",
+          "tam": 1880000000,
+          "sha256": "65ec81197aec86e1a1e51b106db9787a8a346cf4813e5942f818b1d620693307"
+        },
+        {
+          "n": "d3_flash.2de4.af5c62.ia",
+          "tam": 1880000000,
+          "sha256": "af5c62cf5eb78a4694d9eaff10ed99c784aca5c827a8e5b8a121e91b9fa0f93c"
+        },
+        {
+          "n": "d3_flash.3de4.24cd8b.ia",
+          "tam": 1880000000,
+          "sha256": "24cd8b6ad788078d24618c05021b25728638a41b00602491120734cf0c2cd050"
+        },
+        {
+          "n": "d3_flash.4de4.126c25.ia",
+          "tam": 1587255238,
+          "sha256": "126c25779924886d9399be2f86b2771aa8cf2e5653b23eb97c87d8265b059dd3"
+        }
+      ],
+      "huella": "e226b9cb04ae2189d7ec87223d0f3b7ab519199582ba968eafc44f473dd1c56f"
+    },
+    {
+      "id": "d3_mini",
+      "nombre": "d3 mini",
+      "para": "decide viendo el movimiento",
+      "licencia": "Apache-2.0",
+      "de_quien": "vLLM Semantic Router (GGUF de ggml-org)",
+      "origen": "https://huggingface.co/ggml-org/vllm-d3-mini-GGUF",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w6",
+        "w10",
+        "m16"
+      ],
+      "carpeta": "gguf/d3_mini",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "vllm-d3-mini-Q4_K_M.gguf",
+          3707523584,
+          "1e5e5a87dd6903b6d8585331eee94a2f01d5069e369b143e1dceb9de51ba2902"
+        ],
+        [
+          "mmproj-vllm-d3-mini-Q8_0.gguf",
+          366894720,
+          "bb79ba9f091df890684388f559f3145649007b5715d03760f99b767de41d9eda"
+        ],
+        [
+          "README.md",
+          546,
+          "1e5966bc48b0a7c9ba458d7c2d32c6390e23bcf4482970de5d374815360b75c2"
+        ]
+      ],
+      "puesto": 4074418850,
+      "piezas": [
+        {
+          "n": "d3_mini.1de3.a1188b.ia",
+          "tam": 1880000000,
+          "sha256": "a1188be32d9ab56331d7864efe4c104b6cd993fb38b3880aa068c1baf1b59e20"
+        },
+        {
+          "n": "d3_mini.2de3.31f0ba.ia",
+          "tam": 1880000000,
+          "sha256": "31f0ba533746228d91e08a1a1e654459d218b05692ecf0529ed1b3b568c23a4b"
+        },
+        {
+          "n": "d3_mini.3de3.b23e84.ia",
+          "tam": 314418850,
+          "sha256": "b23e84d94f482a44dab7f9cc4b9cfd7785ba114539914b705ce8131c8de047d6"
+        }
+      ],
+      "huella": "995c10d9b7970ac3d2dbc721b8c366c6bf3eb37708f4588ae2433f714391efaa"
+    },
+    {
+      "id": "qwen3_17b",
+      "nombre": "Qwen3",
+      "para": "traduce lo que ven las otras",
+      "licencia": "Apache-2.0",
+      "de_quien": "Alibaba (Qwen)",
+      "origen": "https://huggingface.co/Qwen/Qwen3-1.7B",
+      "cambio": "Sin su segundo archivo, que solo repite una matriz del primero (tie_word_embeddings).",
+      "en": [
+        "w6",
+        "w10"
+      ],
+      "carpeta": "modelos/qwen3_17b",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          3441185608,
+          "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5"
+        ],
+        [
+          "tokenizer.json",
+          11422654,
+          "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+        ],
+        [
+          "vocab.json",
+          2776833,
+          "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        ],
+        [
+          "merges.txt",
+          1671853,
+          "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+        ],
+        [
+          "README.md",
+          13963,
+          "257e52c419dac2258852643f18af6c974f21f8c6c1b6f371b6cca6201cf29091"
+        ],
+        [
+          "LICENSE",
+          11343,
+          "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+        ],
+        [
+          "tokenizer_config.json",
+          9732,
+          "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+        ],
+        [
+          "config.json",
+          726,
+          "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197"
+        ],
+        [
+          "generation_config.json",
+          239,
+          "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+        ]
+      ],
+      "puesto": 3457092951,
+      "piezas": [
+        {
+          "n": "qwen3_17b.1de2.7fd28a.ia",
+          "tam": 1880000000,
+          "sha256": "7fd28a1fc28262cc89bd3a9ebb65af8c911b89ce76c266fc215011fe3cf92403"
+        },
+        {
+          "n": "qwen3_17b.2de2.fadb79.ia",
+          "tam": 1577092951,
+          "sha256": "fadb793e70e5f60edb0ccbc01a427c49f5894d582f7667241803737bb9bd9ce5"
+        }
+      ],
+      "huella": "893e220661cba980ee48f33736cd66a82eb325f781dc19aa682bc0e800bf9adf"
+    }
+  ],
+  "fecha": "2026-12-25",
+  "firma": {
+    "alg": "ed25519",
+    "clave": "d02b9e47",
+    "valor": "aEg4z7sa3BUkjt9VlqOErv/PUXgnksjCHZLlYetY5a8fLCUptZLkYy/udEMNZyactTEc0HBAfN1OND8dxLQBAQ=="
+  }
+}

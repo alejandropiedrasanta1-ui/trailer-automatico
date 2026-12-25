@@ -63,10 +63,40 @@ PY
 }
 VER_TXT() { cat "$(find "$1" -name version.txt 2>/dev/null | head -1)" 2>/dev/null | tr -d ' \r\n'; }
 montar() { hdiutil attach "$1" -noverify ${2:-} | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//'; }
-PUBLICADA_JSON="https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download/version.json"
+# (25-dic) la app instalada, con un guion dentro (guion_actualizar.py) que contesta «Actualizar» a su aviso; lo demas lo hace el programa: baja la
+# nueva, se cierra, el servicio la instala y lo vuelve a abrir. $1 = de quien es el boton
+con_el_boton() {
+    local Q="$1" DE P T INI C
+    C="$SAL/$(echo "$1" | tr -c 'a-zA-Z0-9.\n' '_')"
+    DE="$(VER_TXT "$APP")"
+    cp "$(dirname "$0")/guion_actualizar.py" "$APP/Contents/Frameworks/medir_fluidez.py"
+    codesign --force --deep --sign - "$APP" >/dev/null 2>&1
+    INI=$(date +%s)
+    TRAILER_MEDIR_FLUIDEZ="$C" "$BIN" > "$C.txt" 2>&1 &
+    P=$!
+    for i in $(seq 1 150); do
+        [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && ! kill -0 $P 2>/dev/null && pgrep -f "$BIN" >/dev/null && break
+        sleep 2
+    done
+    T=$(( $(date +%s) - INI ))
+    cp "$DATOS/actualizacion/fondo.log" "$C.fondo.log" 2>/dev/null
+    grep -q "Actualizar" "$C/avisos.txt" 2>/dev/null && ok "$Q: el programa avisa de la $PUBLICADA y se pulsa «Actualizar»" \
+        || falla "$Q: el programa no aviso de la version nueva: $(tail -1 "$C/avisos.txt" 2>/dev/null | cut -c1-140)"
+    kill -0 $P 2>/dev/null && falla "$Q: el programa sigue abierto, no se cerro para actualizarse" || ok "$Q: el programa se cierra solo"
+    [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && ok "$Q: actualizada de la $DE a la $PUBLICADA (en $T s desde que se abre, sin contrasena)" \
+        || falla "$Q: no se actualizo (sigue en $(VER_TXT "$APP")): $(tail -1 "$C.fondo.log" 2>/dev/null | cut -c1-140)"
+    codesign -v --deep "$APP" 2>/dev/null && ok "$Q: la firma de la app verifica" || falla "$Q: la firma de la app no verifica"
+    sleep 15; foto "4_$(basename "$C")"
+    pgrep -f "$BIN" >/dev/null && ok "$Q: el programa se volvio a abrir solo" || falla "$Q: el programa no se volvio a abrir"
+    grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && grep -q "no se borra" "$CAN" 2>/dev/null && ok "$Q: siguen su evento y su cancion" || falla "$Q: se perdio algo de la persona"
+    pkill -f "$BIN" 2>/dev/null; sleep 4
+}
+# (25-dic) con otra direccion (pruebas_equipos.yml, «manifiesto») el cliente se actualiza a una compilacion sin publicar, servida desde aqui
+DE_SIEMPRE="https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json"
+PUBLICADA_JSON="${PUBLICADA_JSON:-$DE_SIEMPRE}"
 
-DMG="$(ls "$BASE/3 INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
-[ -f "$DMG" ] || { falla "no hay .dmg en 3 INSTALADORES/Mac"; exit 1; }
+DMG="$(ls "$BASE/INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
+[ -f "$DMG" ] || { falla "no hay .dmg en INSTALADORES/Mac"; exit 1; }
 echo "dmg: $DMG"
 COMPLETO=1; case "$(basename "$DMG")" in Actualizar_*) COMPLETO=0 ;; esac     # el publico no trae musica
 
@@ -79,7 +109,7 @@ if [ "${PROBAR_VIEJAS:-0}" != 0 ]; then
     if [ "$PROBAR_VIEJAS" = 1 ]; then
         URL="$(curl -sL "$PUBLICADA_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['estable']['archivos']['$CLAVE']['url'])" 2>/dev/null)"
     else
-        URL="https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/download/v$PROBAR_VIEJAS/Actualizar_Trailer_automatico_Mac_${ARQ_N}_$PROBAR_VIEJAS.dmg"
+        URL="https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$PROBAR_VIEJAS/Actualizar_Trailer_automatico_Mac_${ARQ_N}_$PROBAR_VIEJAS.dmg"
     fi
     VIEJO="$SAL/publicado.dmg"
     curl -sL "$URL" -o "$VIEJO"
@@ -155,6 +185,11 @@ open "$MONTAJE"; sleep 6
 foto "1_disco_$MODO"
 VN="$(ver_disco "$MONTAJE")"
 
+VIGIA=""
+if swiftc -O "$(dirname "$0")/vigia_cuadros.swift" -o "$SAL/vigia" 2> "$SAL/vigia.txt"; then
+    "$SAL/vigia" 900 "$SAL/cuadros" & VIGIA=$!
+else nota "sin swiftc no se vigila si macOS pregunta algo al abrir: $(tail -1 "$SAL/vigia.txt" | cut -c1-120)"; fi
+
 if [ "$MODO" = instalador ]; then
     # ---- 2. doble clic en «Instalar Trailer automatico», como la persona: la ventana copia, fija en el Dock, prepara y abre
     INI=$(date +%s)
@@ -185,16 +220,18 @@ if [ "$MODO" = instalador ]; then
     for i in $(seq 1 15); do [ -d "$MONTAJE" ] || break; sleep 1; done
     [ -d "$MONTAJE" ] && falla "el disco no se expulso solo" || ok "el disco se expulso solo"
     [ -d "$MONTAJE" ] && { hdiutil detach "$MONTAJE" -quiet 2>/dev/null || hdiutil detach "$MONTAJE" -force -quiet 2>/dev/null; }
-    # segunda vez: con la misma version ya instalada, el instalador solo abre el programa (sin ventana)
+    # segunda vez: con la misma version ya instalada no copia nada: mira si falta alguna IA (la ventana, un momento), abre el programa y se cierra
     pkill -f "$BIN" 2>/dev/null; sleep 3
     M2="$(montar "$DMG")"
     INI=$(date +%s)
+    COPIAS=$(grep -c 'copia:' "$DATOS/registro/instalador_mac.log" 2>/dev/null)
     open "$M2/$INSTALADOR"
-    for i in $(seq 1 30); do pgrep -f "$BIN" >/dev/null && break; sleep 1; done
-    sleep 2
+    for i in $(seq 1 60); do pgrep -f "$BIN\$" >/dev/null && break; sleep 1; done          # («$BIN --tarea …» no cuenta: es el instalador preguntandole)
+    pgrep -f "$BIN\$" >/dev/null && ok "segunda vez: abre el programa ya instalado (en $(( $(date +%s) - INI )) s)" || falla "segunda vez: no abrio el programa"
+    for i in $(seq 1 15); do pgrep -f "$INSTALADOR/Contents/MacOS/instalar" >/dev/null || break; sleep 1; done
     foto 4_segunda_vez
-    pgrep -f "$BIN" >/dev/null && ok "segunda vez: abre el programa ya instalado (en $(( $(date +%s) - INI )) s)" || falla "segunda vez: no abrio el programa"
-    pgrep -f "$INSTALADOR/Contents/MacOS/instalar" >/dev/null && falla "segunda vez: el instalador quedo abierto" || ok "segunda vez: sin ventana de instalar"
+    pgrep -f "$INSTALADOR/Contents/MacOS/instalar" >/dev/null && falla "segunda vez: el instalador quedo abierto" || ok "segunda vez: el instalador se cierra solo"
+    [ "$(grep -c 'copia:' "$DATOS/registro/instalador_mac.log" 2>/dev/null)" = "$COPIAS" ] && ok "segunda vez: no copia el programa otra vez" || falla "segunda vez: copio el programa otra vez"
     hdiutil detach "$M2" -quiet 2>/dev/null || hdiutil detach "$M2" -force -quiet 2>/dev/null
 else
 # ---- 2. «arrastrar» a Aplicaciones como la persona: sin sudo
@@ -212,12 +249,33 @@ for i in $(seq 1 60); do pgrep -f "$BIN" >/dev/null && break; sleep 1; done
 pgrep -f "$BIN" >/dev/null && ok "el programa abre desde Aplicaciones" || falla "el programa no abrio"
 fi
 
+# (25-dic) desde que macOS dice que sirve y desde cual sirve de verdad (minimo_macos.py): si dice menos, en un macOS viejo se cierra sin explicar nada
+MINI="$(python3 "$(dirname "$0")/minimo_macos.py" "$APP" 2>&1)"
+REAL="$(echo "$MINI" | sed -n 's/^macOS \([0-9.]*\) o mas nuevo.*/\1/p')"
+DICE="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null)"
+nota "$(echo "$MINI" | head -1)"
+[ -n "$REAL" ] && [ "$DICE" = "$REAL" ] && ok "dice que sirve desde macOS $DICE, y es verdad" \
+    || falla "dice que sirve desde macOS $DICE y pide el $REAL:$(echo "$MINI" | sed -n '2,4p' | tr -s ' \n' ' ')"
+
+PIEZAS="$(python3 "$(dirname "$0")/piezas_mac.py" "$APP" 2>&1)" && ok "sus $(echo "$PIEZAS" | head -1 | cut -c1-90)" \
+    || falla "le faltan librerias: $(echo "$PIEZAS" | sed -n '2,5p' | tr -s ' \n' ' ' | cut -c1-260)"
+
 # ---- 3. primer arranque: lo que hacia el instalador lo hace el programa
 for i in $(seq 1 120); do [ "$(cat "$DATOS/instalado.txt" 2>/dev/null)" = "$VN" ] && break; sleep 2; done
 sleep 4
 foto 2_programa_abierto
 [ "$(cat "$DATOS/instalado.txt" 2>/dev/null)" = "$VN" ] && ok "primer arranque hecho para la $VN: $(tail -1 "$DATOS/instalacion.txt" 2>/dev/null | cut -c1-150)" \
     || falla "el primer arranque no termino ($(tail -1 "$DATOS/instalacion.txt" 2>/dev/null | cut -c1-120))"
+# (25-dic) al abrir por primera vez no puede salir ningun cuadro de macOS («quiere controlar System Events», «quiere acceder a tu Escritorio»…):
+# el vigia (vigia_cuadros.swift) mira la pantalla desde antes de abrirlo. 25 s mas: el programa mira sus permisos despues de armar la ventana
+if [ -n "$VIGIA" ]; then
+    sleep 25
+    kill "$VIGIA" 2>/dev/null
+    if grep -qiE 'tr.{1,4}iler' "$SAL/cuadros/ventanas.txt" 2>/dev/null; then              # (la «á» son 2 o 3 bytes)
+        [ -s "$SAL/cuadros/cuadros.txt" ] && falla "al abrir por primera vez sale un cuadro de macOS: $(tr '\n' ' ' < "$SAL/cuadros/cuadros.txt" | cut -c1-120) (cuadros/cuadro.png)" \
+            || ok "al abrir por primera vez, macOS no pregunta nada"
+    else falla "el vigia de los cuadros no llego a ver la ventana del programa: no se sabe si macOS pregunto algo"; fi
+fi
 N_AUD=$(ls /Users/Shared/TrailerAutomatico/audio 2>/dev/null | wc -l | tr -d ' ')
 if [ $COMPLETO = 1 ]; then
     [ "$N_AUD" -ge 15 ] && ok "musica y efectos guardados aparte ($N_AUD archivos)" || falla "la musica no se guardo aparte ($N_AUD)"
@@ -234,10 +292,18 @@ REG="$DATOS/registro/registro.log"
 cp "$REG" "$SAL/registro.log" 2>/dev/null
 if grep -qE "Traceback|ERROR " "$REG" 2>/dev/null; then falla "errores en el registro: $(grep -m1 -E 'Traceback|ERROR ' "$REG" | cut -c1-160)"
 else ok "registro sin errores"; fi
+# (25-dic) y tampoco pide permisos el programa. En una Mac de verdad puede faltar «Acceso total al disco»; en las de GitHub no se puede saber
+case "$(grep -m1 -oE 'Permisos: (faltan .*|no falta ninguno)' "$REG" 2>/dev/null)" in
+    "Permisos: no falta ninguno") ok "al abrir por primera vez, el programa no pide ningun permiso" ;;
+    "") nota "esta version no apunta que permisos pide al abrir" ;;
+    *) falla "al abrir por primera vez, el programa pide: $(grep -m1 -oE 'Permisos: faltan .*' "$REG" | cut -c19-160)" ;;
+esac
 
-# ---- 4. actualizacion sin contrasena
+# ---- 4. actualizacion sin contrasena (con una version vieja, no: ese pedido la actualiza DE VERDAD y, a la vez, esta prueba reemplazaba la
+#      misma app; 25-dic, VISTO en macOS 15: las dos copias se pisaban y el servicio no volvia a intentar en 6 h. Con la vieja, el paso 5)
 pkill -f "$BIN" 2>/dev/null; sleep 4
 mkdir -p "$DATOS/actualizacion/pedidos"
+if [ "${PROBAR_ACTUALIZACION:-0}" != 1 ]; then
 echo '{"dmg": "", "reabrir": false, "pid": 0}' > "$DATOS/actualizacion/pedidos/pedido_prueba.json"
 for i in $(seq 1 45); do [ -z "$(ls -A "$DATOS/actualizacion/pedidos" 2>/dev/null)" ] && break; sleep 2; done
 cp "$DATOS/actualizacion/fondo.log" "$SAL/fondo_usuario.log" 2>/dev/null
@@ -254,18 +320,44 @@ else
     falla "no se reemplazo la app (codigo $COD): $(tail -2 "$SAL/instalar_dmg.txt" | tr '\n' ' ' | cut -c1-200)"
 fi
 [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && ok "no quedaron copias a medias" || falla "quedaron restos (.nuevo / .viejo)"
-"$BIN" --tarea verificar "$SAL/autoprueba_reemplazada.txt" >/dev/null 2>&1
+SIN_M=0; [ $COMPLETO = 1 ] || SIN_M=1      # (7-dic) el publico no trae musica: como en probar_instalacion.sh
+TRAILER_SIN_MUSICA=$SIN_M "$BIN" --tarea verificar "$SAL/autoprueba_reemplazada.txt" >/dev/null 2>&1
 case "$(tail -1 "$SAL/autoprueba_reemplazada.txt" 2>/dev/null)" in OK*) ok "la app reemplazada arranca (autoprueba completa)" ;; *) falla "la app reemplazada no pasa la autoprueba" ;; esac
 [ $COMPLETO = 1 ] && { N2=$(ls /Users/Shared/TrailerAutomatico/audio 2>/dev/null | wc -l | tr -d ' '); [ "$N2" -ge 15 ] && ok "la musica sigue despues de reemplazar ($N2)" || falla "se perdio la musica ($N2)"; }
+fi
 
 # ---- 5. con una version vieja, el servicio la actualiza solo a la publicada
 if [ "${PROBAR_ACTUALIZACION:-0}" = 1 ]; then
     V0="$(VER_TXT "$APP")"
     PUBLICADA="$(curl -sL "$PUBLICADA_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["estable"]["version"])' 2>/dev/null)"
     echo "instalada $V0 · publicada $PUBLICADA"
+    # (25-dic) lo de la persona: un evento suyo y un archivo, que la version nueva no puede tocar
+    EST="$DATOS/analisis/estado_programa.json"
+    mkdir -p "$DATOS/analisis" "$DATOS/trabajo"
+    python3 -c 'import json, os, sys
+p = sys.argv[1]
+d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+d["nombre_xv"] = "Ana y Jose (cliente)"
+json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$EST"
+    echo "no se toca" > "$DATOS/trabajo/de la persona.txt"
+    if [ "$PUBLICADA_JSON" != "$DE_SIEMPRE" ]; then
+        python3 -c 'import json, os, sys
+p, url = sys.argv[1:3]
+d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+d["url_actualizaciones"] = url
+json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$DATOS/config.json" "$PUBLICADA_JSON"
+        nota "la $PUBLICADA se sirve desde este equipo: no esta publicada"
+    fi
+    # su cancion, dentro de la app vieja (asi venia en el instalador completo): al abrirla, el programa la guarda aparte
+    AUD="$(dirname "$(find "$APP" -name version.txt 2>/dev/null | head -1)")/recursos/audio"
+    CAN="/Users/Shared/TrailerAutomatico/audio/cancion del cliente.mp3"
+    mkdir -p "$AUD" && echo "no se borra" > "$AUD/cancion del cliente.mp3"
+    TRAILER_SIN_MUSICA=1 "$BIN" --tarea instalar "$SAL/guarda_cancion.txt" >/dev/null 2>&1
+    [ -f "$CAN" ] && ok "la $V0 guardo aparte la cancion de la persona" || falla "la $V0 no guardo la cancion: $(tail -1 "$SAL/guarda_cancion.txt" 2>/dev/null | cut -c1-120)"
+    LINEAS=$(wc -l < "$REG" 2>/dev/null | tr -d ' ')          # el registro sigue: despues se miran solo las lineas nuevas
     launchctl kickstart -k "gui/$(id -u)/$ETQ"
     INI=$(date +%s); V="$V0"
-    for i in $(seq 1 240); do V="$(VER_TXT "$APP")"; [ -n "$V" ] && [ "$V" != "$V0" ] && break; sleep 2; done
+    for i in $(seq 1 240); do V="$(VER_TXT "$APP")"; [ -n "$V" ] && [ "$V" != "$V0" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && break; sleep 2; done
     sleep 5
     cp "$DATOS/actualizacion/fondo.log" "$SAL/fondo_usuario.log" 2>/dev/null
     if [ "$V" = "$PUBLICADA" ]; then
@@ -275,7 +367,46 @@ if [ "${PROBAR_ACTUALIZACION:-0}" = 1 ]; then
     else
         falla "no se actualizo (sigue en $V, publicada $PUBLICADA): $(tail -1 "$SAL/fondo_usuario.log" 2>/dev/null | cut -c1-140)"
     fi
+    codesign -v --deep "$APP" 2>/dev/null && ok "la firma de la app actualizada verifica" || falla "la firma de la app actualizada no verifica"
+    open "$APP"; sleep 25                                     # y la abre, como la persona
     foto 3_despues_de_actualizar
+    pgrep -f "$BIN" >/dev/null && ok "la $V abre" || falla "la $V no abre"
+    if grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && [ -f "$DATOS/trabajo/de la persona.txt" ]; then ok "su evento y sus archivos siguen"
+    else falla "se perdio algo de la persona al actualizar"; fi
+    grep -q "no se borra" "$CAN" 2>/dev/null && ok "y su cancion ($CAN)" || falla "se perdio la cancion de la persona"
+    tail -n "+$(( ${LINEAS:-0} + 1 ))" "$REG" > "$SAL/registro_actualizada.log" 2>/dev/null
+    if grep -qE "Traceback|ERROR " "$SAL/registro_actualizada.log"; then falla "errores en el registro de la $V: $(grep -m1 -E 'Traceback|ERROR ' "$SAL/registro_actualizada.log" | cut -c1-160)"
+    elif grep -q "automatico $V " "$SAL/registro_actualizada.log"; then ok "registro de la $V sin errores"
+    else falla "la $V no dejo nada en el registro"; fi
+    pkill -f "$BIN" 2>/dev/null; sleep 4
+
+    # ---- 5b. y el boton «Actualizar» de la PUBLICADA, que la proxima vez es la que manda. La misma app que acaba de quedar puesta, con su
+    #      numero rebajado: para su propio codigo, la publicada vuelve a ser una version nueva, de verdad y con su firma. Un guion dentro de
+    #      ella (guion_actualizar.py) contesta «Actualizar» al aviso; lo demas lo hace el programa: la baja, se cierra, el servicio la
+    #      instala y lo vuelve a abrir. (25-dic: en la 1.9.132 y en la 1.9.145 se cerraba y no instalaba nada)
+    BAJA="$(python3 -c 'import sys
+p = [int(x) for x in sys.argv[1].split(".")]
+print("%d.%d.%d" % ((p[0], p[1], p[2] - 1) if p[2] else (p[0], p[1] - 1, 999)))' "$PUBLICADA")"
+    printf '%s' "$BAJA" > "$(find "$APP" -name version.txt 2>/dev/null | head -1)"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $BAJA" "$APP/Contents/Info.plist"
+    [ "$(VER_TXT "$APP")" = "$BAJA" ] && ok "la $PUBLICADA, con el numero rebajado a la $BAJA" || falla "no pude rebajarle el numero"
+    con_el_boton "el boton de la $PUBLICADA"
+
+    # ---- 5b2. y el de la version que tiene el cliente, si ya sirve (hasta la 1.9.145 se cerraba y no instalaba nada)
+    if [ "$(printf '%s\n1.9.146\n' "$V0" | sort -V | head -1)" = 1.9.146 ]; then
+        "$BIN" --tarea instalar_dmg "$DMG" > "$SAL/volver_a_la_vieja.txt" 2>&1
+        [ "$(VER_TXT "$APP")" = "$V0" ] && con_el_boton "el boton de la $V0" || falla "no volvi a la $V0: $(tail -1 "$SAL/volver_a_la_vieja.txt" | cut -c1-160)"
+    else nota "el boton de la $V0 no instala (se arreglo en la 1.9.146): ese cliente se actualiza solo, con el programa cerrado"; fi
+fi
+
+# ---- 5c. los dos estilos de la ventana con el programa instalado: abrirlo tal cual y, sobre una copia con el guion dentro, con el raton
+if [ "${PROBAR_EXTRA:-0}" = 1 ] && [ "${PROBAR_ACTUALIZACION:-0}" != 1 ]; then
+    pkill -f "$BIN" 2>/dev/null; sleep 3
+    python3 "$(dirname "$0")/probar_estilos.py" --programa "$APP" --solo primera,isla,clasico --salida "$SAL/estilos" > "$SAL/estilos.txt" 2>&1
+    [ -s "$SAL/estilos/resultado.txt" ] || falla "los dos estilos: la prueba no llego a empezar: $(tail -1 "$SAL/estilos.txt" | cut -c1-160)"
+    while read -r QUE RESTO; do
+        case "$QUE" in OK) ok "estilos · $RESTO" ;; FALLA) falla "estilos · $RESTO" ;; NOTA) nota "estilos · $RESTO" ;; esac
+    done < "$SAL/estilos/resultado.txt"
 fi
 
 # ---- 6. autoprueba, el servicio lee la version publicada y desinstalar sin dejar nada

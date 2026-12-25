@@ -21,19 +21,19 @@ Nada de esto corre en el hilo de la ventana.
 """
 import os
 import re
-import ssl
 import json
 import time
 import base64
 import hashlib
 import platform
 import subprocess
+import sys
 import urllib.request
 
 import rutas
 import firma_ed25519
 
-URL_MANIFIESTO = "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download/version.json"
+URL_MANIFIESTO = "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json"
 # claves PUBLICAS que pueden firmar el manifiesto (id -> hex). Las privadas NUNCA van al repositorio: ~/TrailerAutomatico_claves
 CLAVES_FIRMA = {
     "be15d909": "e5ff9690acd6b4422fe1e0f80508d36a84c449ce543c6d1ea36f27db80470896",   # principal
@@ -70,7 +70,7 @@ def clave_plataforma():
         maq = platform.machine().lower()
         if maq == "x86_64":                                   # Rosetta: el proceso dice x86_64 en una Mac con chip Apple
             try:
-                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, timeout=5)
+                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, errors="replace", timeout=5)
                 if r.stdout.strip() == "1":
                     maq = "arm64"
             except Exception:
@@ -80,11 +80,7 @@ def clave_plataforma():
 
 
 def _contexto_ssl():
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except Exception:
-        return ssl.create_default_context()
+    return rutas.contexto_ssl()             # (4-dic) en Mac tambien con /etc/ssl/cert.pem
 
 
 def _abrir(url, timeout):
@@ -117,6 +113,17 @@ def leer_manifiesto(timeout=12):
         return json.loads(r.read(2_000_000).decode("utf-8"))
 
 
+def macos_sirve(minimo):
+    """(25-dic) ¿Esta Mac puede abrir una versión que pide ese macOS («14.4»)? Lo dice el manifiesto (archivos.mac_arm64.macos, del
+    Info.plist recién compilado). Sin el dato, o fuera de una Mac, sí."""
+    if not rutas.ES_MAC or not minimo:
+        return True
+    mio, pide = ([int(x) for x in re.findall(r"\d+", str(v))[:2]] for v in (platform.mac_ver()[0], minimo))
+    if mio[:1] == [16]:                      # macOS 26 le dice «16» a los programas hechos con herramientas de antes: no existe un macOS 16
+        mio = [26, 0]
+    return not mio or not pide or mio >= pide
+
+
 def comprobar(version_local=None, timeout=12):
     """{'estado': 'al_dia'|'nueva'|'error', 'version', 'notas', 'archivo': {url, sha256, tam}|None, 'mensaje'}"""
     local = version_local or rutas.version()
@@ -134,6 +141,10 @@ def comprobar(version_local=None, timeout=12):
         res["estado"] = "al_dia"
     elif not archivo or not archivo.get("url") or not re.fullmatch(r"[0-9a-f]{64}", str(archivo.get("sha256", ""))):
         res.update(estado="error", mensaje="la versión %s no trae instalador para este equipo" % remota)
+    elif not macos_sirve(archivo.get("macos")):
+        # no se baja una versión que después no abre: la de ahora sigue funcionando
+        res.update(estado="error", mensaje="la versión %s pide macOS %s: actualiza tu Mac (gratis) en Ajustes del Sistema > General" % (
+            remota, archivo["macos"]))
     else:
         res["estado"] = "nueva"
     return res
@@ -198,14 +209,18 @@ def descargar(archivo, progreso=None, cancelado=None, timeout=30, carpeta=None):
     return destino
 
 
-def servicio_mac_instalado():
-    return rutas.ES_MAC and os.path.exists(SERVICIO_MAC)
+def donde_esta():
+    """(24-dic) Para el instalador: la carpeta del programa abierto, que la versión nueva quede en la MISMA (la que eligió la
+    persona al instalar) aunque el registro de Windows diga otra o ya no esté."""
+    if rutas.CONGELADO and rutas.ES_WIN:
+        return ["/dir=" + os.path.dirname(os.path.realpath(sys.executable))]
+    return []
 
 
 def instalar(ruta, reabrir=True):
     """Lanza la instalacion y vuelve enseguida: el programa debe cerrarse despues (el instalador lo cierra si sigue abierto)."""
     if rutas.ES_WIN:
-        args = [ruta] if reabrir else [ruta, "/silencioso", "/noabrir"]
+        args = [ruta] + (["/actualizar"] if reabrir else ["/silencioso", "/noabrir"]) + donde_esta()
         subprocess.Popen(args, close_fds=True, cwd=os.path.dirname(ruta),
                          creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         return "windows"

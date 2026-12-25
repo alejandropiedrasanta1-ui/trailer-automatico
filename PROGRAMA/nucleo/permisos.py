@@ -8,8 +8,10 @@ Revisa lo que el sistema tiene que dejar hacer al programa y, si la persona lo p
   Windows  DaVinci con «Scripting externo = Local» (sin eso no se le puede controlar), el «Acceso controlado a
            carpetas» de Windows Defender (si esta activo bloquea que el programa y ffmpeg escriban en el Escritorio y
            en Videos), escribir en las carpetas del programa, leer todos los discos y las rutas largas.
-  Mac      Acceso total al disco, Accesibilidad (controlar la Mac), Automatizacion (controlar otras apps), Grabacion
-           de pantalla (leer las ventanas de DaVinci) y el mismo scripting de DaVinci.
+  Mac      Acceso total al disco (sin el, macOS pregunta por cada carpeta y disco del material) y el mismo scripting de DaVinci.
+           (25-dic) Mirarlos NUNCA hace que macOS pregunte: al abrir el programa no puede salir ningun cuadro suyo. Lo que se usa, se pide
+           cuando se va a usar y con nuestro aviso antes: apagar la Mac al terminar (para_apagar, pedir_para_apagar) y el Escritorio, al
+           empezar un evento (pedir_salida).
 
 Lo que pide administrador va en UNA sola ventana de Windows (UAC); lo de la Mac abre su panel de Privacidad (macOS no
 deja darlo desde un programa: la persona activa el interruptor). Nada se da sin que la persona pulse «Dar permisos».
@@ -20,7 +22,7 @@ deja darlo desde un programa: la persona activa el interruptor). Nada se da sin 
 import os
 import re
 import sys
-import glob
+import time
 import shutil
 import subprocess
 
@@ -143,7 +145,7 @@ def _como_admin(ordenes):
     externo = ("$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden "
                "-ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','%s'; exit $p.ExitCode" % cod)
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", externo], capture_output=True, text=True,
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", externo], capture_output=True, text=True, errors="replace",
                            timeout=300, creationflags=SIN_VENTANA)
         return r.returncode == 0
     except Exception:
@@ -175,33 +177,87 @@ def _mac_lib(nombre):
     return ctypes.cdll.LoadLibrary(ctypes.util.find_library(nombre) or nombre)
 
 
-def _mac_accesibilidad():
+def _mac_automatizacion(preguntar=False):
+    """¿Deja macOS que el programa le mande algo a System Events? True = sí; False = la persona dijo que no; None = aún no se le ha
+    preguntado, o no se sabe (System Events está cerrado). Solo con preguntar=True sale el cuadro de macOS, y espera a que contesten.
+    (25-dic, VISTO en las Mac de GitHub con la 1.9.146) Antes se probaba mandándole algo de verdad: a un cliente nuevo le salía «TrailerAutomatico
+    quiere controlar System Events» encima de la ventana, nada más abrir y sin saber para qué."""
+    import ctypes as c
     try:
-        f = _mac_lib("ApplicationServices").AXIsProcessTrusted
-        f.restype = __import__("ctypes").c_bool
-        return bool(f())
+        if preguntar:                                    # macOS solo puede preguntar por un programa abierto
+            subprocess.run(["/usr/bin/open", "-gj", "-b", "com.apple.systemevents"], capture_output=True, timeout=15)
+            time.sleep(1.0)
+        cs = _mac_lib("CoreServices")
+        cs.AECreateDesc.argtypes, cs.AECreateDesc.restype = [c.c_uint32, c.c_char_p, c.c_long, c.c_void_p], c.c_int16
+        cs.AEDisposeDesc.argtypes, cs.AEDisposeDesc.restype = [c.c_void_p], c.c_int16
+        mira = cs.AEDeterminePermissionToAutomateTarget
+        mira.argtypes, mira.restype = [c.c_void_p, c.c_uint32, c.c_uint32, c.c_ubyte], c.c_int32
+        bund, todo = (int.from_bytes(x, "big") for x in (b"bund", b"****"))      # typeApplicationBundleID, typeWildCard
+        quien, desc = b"com.apple.systemevents", c.create_string_buffer(64)      # (un AEDesc, con sitio de sobra)
+        if cs.AECreateDesc(bund, quien, len(quien), desc) != 0:
+            return None
+        try:
+            r = mira(desc, todo, todo, 1 if preguntar else 0)
+        finally:
+            cs.AEDisposeDesc(desc)
     except Exception:
         return None
+    return {0: True, -1743: False}.get(r)                # -1744 = habría que preguntar · -600 = System Events, cerrado
 
 
-def _mac_pantalla():
-    try:
-        f = _mac_lib("CoreGraphics").CGPreflightScreenCaptureAccess
-        f.restype = __import__("ctypes").c_bool
-        return bool(f())
-    except Exception:
-        return None
+def para_apagar():
+    """¿Puede el programa apagar la computadora al terminar? True, False (en la Mac, dijo que no) o None (falta preguntarle). Al momento y
+    sin cuadros. Es lo ÚNICO para lo que se manda algo a otra app en Mac (trailer_xv.orden_apagar)."""
+    return _mac_automatizacion() if rutas.ES_MAC else True
 
 
-def _mac_automatizacion():
-    try:
-        r = subprocess.run(["/usr/bin/osascript", "-e", 'tell application "System Events" to return name of first '
-                            'application process'], capture_output=True, text=True, timeout=8)
-    except Exception:
-        return None
-    if r.returncode == 0:
+def pedir_para_apagar():
+    """Hace que macOS lo pregunte (con nuestro aviso ya dado) y espera a la persona: en un hilo. True = lo permitió. Si otro día ya dijo que
+    no, macOS no lo pregunta más (contesta al momento): se le abre su panel de Privacidad. Si lo acaba de decir, no se insiste."""
+    if para_apagar() is True:
         return True
-    return False if "-1743" in (r.stderr or "") or "not allowed" in (r.stderr or "").lower() else None
+    t = time.time()
+    if _mac_automatizacion(preguntar=True) is True:
+        return True
+    if time.time() - t < 2.5:                            # (1 s es de abrir System Events)
+        _mac_abrir("Privacy_Automation")
+    return False
+
+
+# Escritorio, Documentos y Descargas: macOS pregunta la PRIMERA vez que un programa los lee o escribe en ellos (verlos desde fuera no cuenta)
+def _mac_protegida(d):
+    casa = os.path.expanduser("~")
+    return any((os.path.abspath(d) + os.sep).startswith(os.path.join(casa, x) + os.sep) for x in ("Desktop", "Documents", "Downloads"))
+
+
+def salida_vista():
+    """(25-dic) ¿Se puede leer la carpeta de los eventos terminados sin que macOS pregunte? Con ella en el Escritorio de una Mac, solo si el
+    programa ya terminó algún evento (entonces ya contestaron). Si no ha terminado ninguno, ahí no hay nada suyo que leer."""
+    if not rutas.ES_MAC or not _mac_protegida(rutas.SALIDA):
+        return True
+    try:
+        return bool(rutas.leer_config().get("salida_vista")) or bool(rutas.eventos_plantillas_dentro())
+    except Exception:
+        return False
+
+
+def pedir_salida():
+    """Al EMPEZAR un evento, con la persona delante: se escribe y se quita un archivo en la carpeta de los terminados. Si es el Escritorio de
+    una Mac, macOS pregunta ahora (con la frase del Info.plist) y no al final, cuando quizá ya no hay nadie y el video se quedaría esperando.
+    En un hilo: espera a que contesten. False = no dejó."""
+    if not rutas.ES_MAC or salida_vista():
+        return True
+    try:
+        p = os.path.join(rutas.SALIDA, ".prueba_permiso_trailer")
+        with open(p, "w") as f:
+            f.write("ok")
+        os.remove(p)
+    except OSError:
+        return False
+    d = rutas.leer_config()
+    d["salida_vista"] = True
+    rutas.guardar_config(d)
+    return True
 
 
 def _mac_abrir(panel):
@@ -210,6 +266,14 @@ def _mac_abrir(panel):
 
 
 # ------------------------------------------------------------------ comunes
+def _hay_davinci():
+    try:
+        import editores
+        return editores._davinci(con_version=False) is not None
+    except Exception:
+        return os.path.exists(rutas.RESOLVE_APP)
+
+
 def _carpetas():
     out = [rutas.DATOS, rutas.DIR_LUT_MCP]
     for f in ("carpeta_proxies", "_escritorio"):          # los proxies (Videos) y EVENTO TERMINADO (Escritorio)
@@ -218,7 +282,10 @@ def _carpetas():
             out.append(v() if callable(v) else v)
         except Exception:
             pass
-    return [x for x in out if x]
+    if not _hay_davinci():                                # (25-dic) sin DaVinci, su carpeta de colores no hace falta (ni se puede crear en una Mac)
+        out.remove(rutas.DIR_LUT_MCP)
+    # (25-dic) el Escritorio de una Mac no se toca hasta que haga falta: escribir en él para mirar hace que macOS pregunte al abrir
+    return [x for x in out if x and not (rutas.ES_MAC and _mac_protegida(x) and not salida_vista())]
 
 
 def _escribir():
@@ -250,7 +317,12 @@ def _discos():
                 continue
             try:
                 os.listdir(raiz)
-            except PermissionError:
+            except PermissionError as ex:
+                # (5-dic, VISTO en esta PC: G:, el lector de tarjetas VACÍO, contesta «El dispositivo no está listo»
+                # —winerror 21— como PermissionError: el popup salía en cada arranque y «Dar permisos» no podía
+                # arreglar nada) sin disco puesto no es falta de permiso
+                if getattr(ex, "winerror", None) in (21, 1005):     # no está listo / sin sistema de archivos
+                    continue
                 return False
             except OSError:
                 pass                                                         # lector sin disco
@@ -264,25 +336,24 @@ def revisar():
 
     def poner(ident, nombre, para, ok):
         res.append({"id": ident, "nombre": nombre, "para": para, "ok": ok})
-    poner("scripting", "Controlar DaVinci Resolve", "armar, colorear y renderizar en DaVinci (Scripting externo = Local)",
-          _scripting())
+    # (25-dic) armando sin DaVinci (editores.propio) no se pide nada de lo que solo sirve para manejarlo a él
+    propio = os.environ.get("TRAILER_EDITOR") == "propio"
+    if not propio:
+        poner("scripting", "Controlar DaVinci Resolve", "armar, colorear y renderizar en DaVinci (Scripting externo = Local)",
+              _scripting())
     ok_esc, _ = _escribir()
-    poner("escribir", "Guardar en tus carpetas", "los videos terminados en el Escritorio, los proxies en Videos y los "
-          "colores en DaVinci", ok_esc)
+    poner("escribir", "Guardar en tus carpetas", "todo en %s (videos, proxies y datos) y los colores en DaVinci" % rutas.CASA
+          if rutas.CASA else "los videos terminados en el Escritorio, los proxies en Videos y los colores en DaVinci", ok_esc)
     if rutas.ES_WIN:
         poner("carpetas", "Carpetas protegidas de Windows", "que Windows Defender no bloquee al programa ni a ffmpeg al "
-              "escribir en el Escritorio y en Videos", _cfa())
+              "escribir en %s" % (rutas.CASA or "el Escritorio y en Videos"), _cfa())
         poner("discos", "Leer todos los discos", "usar el material donde esté (D:, discos externos, memorias)", _discos())
         poner("rutas_largas", "Rutas largas", "carpetas de eventos con nombres largos o muy adentro", _rutas_largas())
     elif sys.platform == "darwin":
         poner("disco_mac", "Acceso total al disco", "leer el material en cualquier disco y guardar en Escritorio y "
               "Películas", _mac_disco())
-        poner("accesibilidad", "Controlar la Mac (Accesibilidad)", "manejar ventanas y teclas de DaVinci",
-              _mac_accesibilidad())
-        poner("automatizacion", "Controlar otras apps (Automatización)", "avisos y abrir / cerrar DaVinci",
-              _mac_automatizacion())
-        poner("pantalla", "Ver las ventanas (Grabación de pantalla)", "saber qué tiene abierto DaVinci",
-              _mac_pantalla())
+        # (25-dic) ni Accesibilidad ni Grabación de pantalla: ninguna parte del programa las usa en una Mac, y pedirlas solo asustaba al
+        # abrirlo por primera vez. Apagar la Mac se pide al elegirlo (para_apagar)
     if os.environ.get("TRAILER_PERMISOS_PRUEBA"):          # para probar el popup en una PC que ya los tiene todos
         for p in res[:3]:
             p["ok"] = False
@@ -290,7 +361,10 @@ def revisar():
 
 
 def faltan(lista=None):
-    return [p for p in (lista if lista is not None else revisar()) if p["ok"] is False]
+    out = [p for p in (lista if lista is not None else revisar()) if p["ok"] is False]
+    import registro                                       # (25-dic) lo miran las pruebas de Mac: a un cliente nuevo no se le pide nada de más
+    registro.info("Permisos: %s" % ("faltan " + ", ".join(p["nombre"] for p in out) if out else "no falta ninguno"))
+    return out
 
 
 def dar(lista):
@@ -316,17 +390,6 @@ def dar(lista):
             msj.append("Permisos de Windows dados." if _como_admin(ordenes) else
                        "Windows no dio los permisos (se canceló la ventana de administrador).")
     elif sys.platform == "darwin":
-        if "automatizacion" in ids:
-            _mac_automatizacion()                    # la primera vez macOS pregunta solo
-            if _mac_automatizacion() is False:
-                _mac_abrir("Privacy_Automation")
-        if "pantalla" in ids:
-            try:
-                _mac_lib("CoreGraphics").CGRequestScreenCaptureAccess()
-            except Exception:
-                _mac_abrir("Privacy_ScreenCapture")
-        if "accesibilidad" in ids:
-            _mac_abrir("Privacy_Accessibility")
         if "disco_mac" in ids:
             _mac_abrir("Privacy_AllFiles")
         msj.append("Se abrió Privacidad y seguridad: activa «Tráiler automático» en cada lista y vuelve al programa.")

@@ -8,6 +8,7 @@ lo va leyendo (mismo patron que CineCaptions).
 
   instalar          carpetas de trabajo, musica/SFX guardados aparte, fuentes, DCTL/LUT de color, datos de la version anterior,
                     y (Windows) la tarea programada de actualizaciones
+  cuanto_ias, poner_ias [carpeta]   las IA que vienen con el instalador (paquete_ia.py; el contrato, en compilar/CONTRATO_IAS.md)
   verificar         autoprueba: librerias, recursos, firma de actualizaciones, ffmpeg y el scripting de DaVinci (sin abrirlo)
   actualizar_fondo  actualizaciones con el programa cerrado (tarea programada de Windows / servicio de la Mac)
   instalar_dmg      Mac: reemplaza la app instalada con la del .dmg que se le pasa (lo mismo que hace una actualizacion)
@@ -45,8 +46,16 @@ class Estado:
     def progreso(self, n, texto):
         self._escribir("PROGRESO|%d|%s" % (n, texto))
 
+    def linea(self, *campos):
+        """Una línea de campos separados por «|» (las IA del instalador: compilar/CONTRATO_IAS.md)."""
+        self._escribir("|".join(" ".join(str(c).replace("|", "/").split()) for c in campos))
+
     def fin(self, ok, texto):
         self._escribir("%s|%s" % ("OK" if ok else "ERROR", texto))
+
+    def parar(self):
+        """(24-dic) ¿Cerró la persona la ventana del instalador? (deja un archivo: así la mudanza para en un punto bueno)"""
+        return bool(self.ruta) and os.path.exists(self.ruta + ".parar")
 
 
 def instalar(est):
@@ -148,6 +157,13 @@ def verificar(est):
     prueba("PySide6", lambda: __import__("PySide6.QtWidgets"))
     prueba("numpy", lambda: __import__("numpy"))
     prueba("Pillow", lambda: __import__("PIL.Image"))
+    # (4-dic) los que la Mac NO traia (caras, vertical, ritmo, estabilizador, recorte de persona y el grado de 2 nodos)
+    prueba("onnxruntime", lambda: __import__("onnxruntime").get_available_providers())
+    prueba("OpenCV", lambda: __import__("cv2").__version__)
+    prueba("zstd", lambda: __import__("drx_nodos")._zstd())
+    # (5-dic) las redes ABIERTAS de verdad: el instalado las importaba sin su libreria y ninguna foto se leia (ojos
+    # cerrados, sonrisa, mirada: gestos.py y, desde el 25-dic, malla_cara.py en vez de MediaPipe)
+    prueba("ojos y sonrisa de las fotos", _probar_gestos)
     for m in ("motor", "analizar_material", "renderizar", "masterizar", "mezcla", "ritmo", "ruido", "sfx", "indexar",
               "escenas_ia", "actualizaciones", "actualizar_fondo"):
         prueba(m, lambda m=m: __import__(m))
@@ -161,7 +177,10 @@ def verificar(est):
     prueba("firma de actualizaciones", lambda: _probar_firma())
     prueba("DCTL", lambda: any(f.endswith(".dctl") for f in os.listdir(rutas.DCTL)))
     est.progreso(60, "ffmpeg")
-    prueba("ffmpeg", lambda: subprocess.run(["ffmpeg", "-version"], capture_output=True, timeout=30,
+    if rutas.CONGELADO:          # (4-dic) el SUYO: en la Mac de GitHub el de Homebrew hacia pasar la prueba sin el propio
+        prueba("ffmpeg propio", lambda: all(os.path.isfile(os.path.join(rutas.PROGRAMA, "ffmpeg", b + (".exe" if rutas.ES_WIN else "")))
+                                            for b in ("ffmpeg", "ffprobe")))
+    prueba("ffmpeg",lambda: subprocess.run(["ffmpeg", "-version"], capture_output=True, timeout=30,
                                             creationflags=rutas.SIN_VENTANA).returncode == 0)
     prueba("ffprobe", lambda: subprocess.run(["ffprobe", "-version"], capture_output=True, timeout=30,
                                              creationflags=rutas.SIN_VENTANA).returncode == 0)
@@ -196,6 +215,13 @@ def probar_davinci(est):
     return True
 
 
+def _probar_gestos():
+    import gestos
+    if gestos.disponible():
+        return True
+    raise RuntimeError(gestos.ULTIMO_ERROR or "no arranca")
+
+
 def _probar_firma():
     """La verificacion Ed25519 del programa funciona (si fallara, no aceptaria ninguna actualizacion)."""
     import firma_ed25519
@@ -205,7 +231,9 @@ def _probar_firma():
         not firma_ed25519.verificar(firma_ed25519.publica(k), b"trailer!", s)
 
 
-def correr(nombre, archivo):
+def correr(nombre, archivo, extra=None):
+    if extra is None and "--tarea" in sys.argv:     # lo que va detrás del estado (la carpeta de las piezas de las IA)
+        extra = (sys.argv[sys.argv.index("--tarea") + 3:] + [None])[0]
     if nombre == "actualizar_fondo":
         import actualizar_fondo
         return actualizar_fondo.correr()
@@ -228,7 +256,29 @@ def correr(nombre, archivo):
             return 1
     est = Estado(archivo)
     try:
-        if nombre == "instalar":
+        if nombre == "mudar":                       # (24-dic) lo de la instalación anterior, a la carpeta elegida
+            import mudanza
+            try:
+                aqui = os.path.join(rutas.CASA or "", "Programa")
+                n = mudanza.traer_recursos(os.environ.get("TRAILER_PROGRAMA_VIEJO"), aqui) if rutas.CASA else 0
+                est.fin(True, "Listo: %s%s" % (mudanza.mudar(est, os.environ.get("TRAILER_CASA_VIEJA") or None,
+                                                             os.environ.get("TRAILER_PROGRAMA_VIEJO") or None),
+                                               " · %d archivos de música, efectos y plantillas que ya tenías" % n if n else ""))
+            except mudanza.NoCabe as ex:
+                est.fin(False, str(ex))
+                return 1
+        elif nombre == "quitar_viejo":              # con todo ya en su sitio: el programa de antes
+            import mudanza
+            viejo = os.environ.get("TRAILER_PROGRAMA_VIEJO") or ""
+            hecho = bool(rutas.CASA) and mudanza.quitar_programa(viejo, os.path.join(rutas.CASA, "Programa"))
+            est.fin(True, ("Listo: se quitó el programa de %s" if hecho else "Listo: lo de %s se queda (ocupado o no hacía falta)") % viejo)
+        elif nombre == "cuanto":                    # cuánto ocupa lo que pasaría (lo pregunta el instalador antes de empezar)
+            import mudanza
+            est.fin(True, "%d|%d" % mudanza.cuanto(os.environ.get("TRAILER_CASA_VIEJA") or None))
+        elif nombre in ("cuanto_ias", "poner_ias"):  # (25-dic) las IA que vienen con el instalador
+            import paquete_ia
+            return paquete_ia.tarea(nombre, est, extra)
+        elif nombre == "instalar":
             instalar(est)
         elif nombre == "verificar":
             return 0 if verificar(est) else 1
@@ -244,4 +294,4 @@ def correr(nombre, archivo):
 
 
 if __name__ == "__main__":
-    sys.exit(correr(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None))
+    sys.exit(correr(*(sys.argv[1:4] + [None, None])[:3]))

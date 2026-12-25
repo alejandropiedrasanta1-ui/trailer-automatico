@@ -75,7 +75,7 @@ def _dentro(o):
     return o
 
 
-class _Metodo(object):
+class _Metodo:
     """Un atributo de un objeto de DaVinci: casi siempre un metodo (se mide al llamarlo); en Fusion tambien una entrada
     de una herramienta (tool.Center[cuadro] = ...)."""
     __slots__ = ("_o", "_n")
@@ -119,7 +119,7 @@ class _Metodo(object):
     __str__ = __repr__
 
 
-class Remoto(object):
+class Remoto:
     """Un objeto de DaVinci (Resolve, Project, MediaPool, Timeline, clip, comp de Fusion...) que mide lo que se le pide."""
     __slots__ = ("_o",)
 

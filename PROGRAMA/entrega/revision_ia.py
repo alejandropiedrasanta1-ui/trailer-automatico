@@ -37,7 +37,7 @@ NOTA_IMAGEN = ("Aquí el video se queda en negro o congelado (un hueco en la lí
 
 def _duracion(ruta):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", ruta],
-                       capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                       capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
     try:
         return float(json.loads(r.stdout)["format"]["duration"])
     except Exception:
@@ -46,8 +46,54 @@ def _duracion(ruta):
 
 FUNDIDO_S = 0.4          # (1.8.7) cerca de un corte se ven dos imagenes a la vez (el fundido): no se pregunta
 CERCA_INSTANTE_S = 2.0   # un cuadro del video final cuenta como ya visto si la IA vio bien su toma a menos de esto
+PLANO_CORTO_S = 8.0      # (2605) un plano así de corto está visto si el juez de las tomas lo miró (2-3 cuadros)
+SIN_VER_MAX = 24         # (2605) cuadros de más que se preguntan, como mucho, por los planos que no miró nadie…
+SIN_VER_JUEZ = 40        # …y planos que juzga la IA grande al terminar, si está en la tarjeta (~1 s cada uno)
 CONFIRMAR_S = 1.2        # (1.8.7) cada aviso se confirma con otro cuadro de la MISMA toma a esta distancia
 AL_REVES_FUERZA, AL_REVES_VENTAJA = 6.0, 3.0   # (1.8.7) caras giradas claras antes de preguntarle a la IA de vista
+
+
+_mejora = rutas.mejora
+
+
+def _codigo(mpi, s0, fps):
+    """(23-dic, mejora 2809) El código de tiempo con que empieza ese video, que DaVinci suma a su segundo de origen."""
+    try:
+        import vista_previa
+        return vista_previa.codigo_de(mpi, s0, float(mpi.GetClipProperty("FPS") or fps) or fps)
+    except Exception:
+        return 0.0
+
+
+class _Tramos(list):
+    """Los tramos de una línea (tramos_vistos) y, en `juez`, lo que el juez de las tomas sabe de cada plano a la vista
+    (mejora 2605: armado/juez_plan.linea_vista); None si no se pudo saber. conoce: vio bastante de esta línea para que
+    «no lo miró nadie» quiera decir algo (sin la IA grande no ve ninguno: entonces todo sigue como antes)."""
+    juez = None
+    conoce = False
+
+
+def _lo_del_juez(tl, clips, items, fps, desde):
+    """(22-dic, mejora 2605; VISTO en el XV 19-dic: con DaVinci llenando la tarjeta, la vista ligera miró 10 cuadros de 3
+    videos en 54 s y dijo «nada fuera de lugar»; tenían 14 planos malos) Cada plano de la línea, tal como quedó, cruzado
+    con lo que el juez de cuadros ya vio al armar. Lo malo que ya lleva su marcador de antes del render no se repite."""
+    if not _mejora(2605):
+        return None
+    try:
+        import juez_plan
+        import revision_previa
+        r = juez_plan.linea_vista(None, list(items.values()), {
+            "nombre": tl.GetName(), "video": clips, "ancho": float(tl.GetSetting("timelineResolutionWidth") or 1920),
+            "alto": float(tl.GetSetting("timelineResolutionHeight") or 1080)})
+        antes = (desde - tl.GetStartFrame()) / fps
+        dichos = [f / fps - antes for f, m in (tl.GetMarkers() or {}).items()
+                  if (m or {}).get("name") == revision_previa.MARCADOR]
+        for x in r or ():
+            if x["malo"] and any(x["t0"] - 0.2 <= t <= x["t1"] + 0.2 for t in dichos):
+                x["malo"] = ""
+        return r
+    except Exception:
+        return None
 
 
 def tramos_vistos(tl, desde_frame=None):
@@ -61,7 +107,8 @@ def tramos_vistos(tl, desde_frame=None):
     import persona_delante as pdl
     try:
         with open(os.path.join(rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
-            items = {os.path.normcase(i["ruta"]): i for i in json.load(f).get("items") or [] if i.get("ruta")}
+            import juez_plan
+            items = juez_plan.Tomas(json.load(f).get("items"))        # (2605) por su ruta o, si los movieron, por su nombre
     except Exception:
         return []
     fps = float(tl.GetSetting("timelineFrameRate") or 24)
@@ -81,8 +128,8 @@ def tramos_vistos(tl, desde_frame=None):
     # (1.8.7, MEDIDO) GetIsTrackEnabled da False en TODAS las pistas de una linea que no es la activa (el de 30 min con el
     # de 15 abierto): la revision no salteaba nada del de 30 y marcaba sus aereas. Solo se cree si alguna dice que si.
     if not any(encendida.values()):
-        encendida = {v: True for v in pistas}
-    out = []
+        encendida = dict.fromkeys(pistas, True)
+    out, clips = _Tramos(), []
     for v in pistas:
         if not encendida[v]:                       # (revision) una pista apagada no es lo que se ve
             continue
@@ -92,7 +139,15 @@ def tramos_vistos(tl, desde_frame=None):
             ok, origen = False, None
             try:
                 m = it.GetMediaPoolItem()
-                d = items.get(os.path.normcase(m.GetClipProperty("File Path") or ""))
+                ruta_m = m.GetClipProperty("File Path") or ""
+                d = items.get(ruta_m)
+                if d:                                # (2605) el plano, como en vista_previa._items
+                    s0, s1 = (float(it.GetSourceStartTime()), float(it.GetSourceEndTime())) if d.get(
+                        "tipo") == "video" else (0.0, 1.0)
+                    tc = _codigo(m, s0, fps) if d.get("tipo") == "video" else 0.0
+                    s0, s1 = s0 - tc, s1 - tc
+                    clips.append({"pista": v, "t0": (it.GetStart() - desde) / fps, "t1": (it.GetEnd() - desde) / fps,
+                                  "ruta": ruta_m, "src": s0, "src_dur": max(0.04, s1 - s0)})
                 inst = [(float(x[0]), x[2] is True) for x in ((d or {}).get("ia") or {}).get("instantes") or []
                         if len(x) > 2]
                 # (1.8.7, visto en NUESTRA BODA: 13 marcas rojas por video y casi todas falsas) lo que es asi a proposito
@@ -103,6 +158,8 @@ def tramos_vistos(tl, desde_frame=None):
                 elif inst:
                     try:
                         s0, s1 = float(it.GetSourceStartTime()), float(it.GetSourceEndTime())
+                        tc = _codigo(m, s0, fps)
+                        s0, s1 = s0 - tc, s1 - tc
                     except Exception:
                         s0 = s1 = None
                     if s0 is not None and s1 > s0:
@@ -116,6 +173,10 @@ def tramos_vistos(tl, desde_frame=None):
             except Exception:
                 ok = False
             out.append(((it.GetStart() - desde) / fps, (it.GetEnd() - desde) / fps, v, ok, origen))
+    out.juez = _lo_del_juez(tl, clips, items, fps, desde)
+    if out.juez:
+        import juez_plan
+        out.conoce = juez_plan.la_conoce(out.juez)
     return out
 
 
@@ -129,6 +190,13 @@ def _visto(tramos, t):
     arriba = max(cerca, key=lambda x: x[2])
     if not (arriba[0] + FUNDIDO_S <= t < arriba[1] - FUNDIDO_S):
         return True
+    for x in getattr(tramos, "juez", None) or ():    # (2605) el juez de las tomas ya vio ese plano (o nadie lo vio)
+        if x["t0"] <= t < x["t1"]:
+            if x["n"] and x["t1"] - x["t0"] <= PLANO_CORTO_S:
+                return True
+            if not x["n"] and tramos.conoce:
+                return False
+            break                                    # uno largo, o el juez no conoce la línea: como siempre
     if arriba[3]:
         return True
     origen = arriba[4] if len(arriba) > 4 else None
@@ -215,7 +283,8 @@ def hoja_revisar(ruta, malos, cuadros, log=print):
     quita (es nuestra, del render anterior). Nunca frena la entrega."""
     try:
         import vision_ia
-        carpeta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ruta))), CARPETA_REVISAR)
+        # (7-dic) por dentro del programa: en EVENTO TERMINADO solo los videos
+        carpeta = rutas.por_dentro(rutas.evento_de_video(ruta), CARPETA_REVISAR)
         salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
         if not malos:
             if os.path.isfile(salida):
@@ -249,6 +318,96 @@ def hoja_revisar(ruta, malos, cuadros, log=print):
         return None
 
 
+def _ligera_lista():
+    try:
+        import mejoras
+        import vista_ligera
+        return mejoras.activa(391) and vista_ligera.disponible()
+    except Exception:
+        return False
+
+
+def _con_vista_ligera(ligera, malos, cuadros, vistos, cuantos, log):
+    """(14-dic, mejora 391 de las 200) Con la IA grande fuera de la tarjeta (DaVinci la ocupa tras el render) la revisión
+    del video final se quedaba en «lo visto al analizar». Ahora esos cuadros los mira la vista ligera (CLIP + caras,
+    ~0,15 s por cuadro) y solo cuenta lo que ella decide segura (de cabeza, techo, piso: lo que acierta en eventos que
+    no vio), confirmado en un segundo cuadro de la misma toma como hace la IA grande."""
+    try:
+        import mejoras
+        if not mejoras.activa(391):
+            return
+        import vista_ligera
+        import ia_tomas
+        if not vista_ligera.disponible():
+            return
+    except Exception:
+        return
+    import time
+    t0 = time.time()
+    ia_tomas.usar()
+    try:
+        def malo(ruta, t):
+            j = vista_ligera.juzgar(cuadros.jpg64(ruta, t, 448), log)
+            return j["motivo"] if j and j.get("seguro") and j.get("motivo") else ""
+        hallados = []
+        for ruta, t in ligera:
+            m = malo(ruta, t)
+            cuantos[ruta] = cuantos.get(ruta, 0) + 1
+            if m:
+                t2 = _otro_cuadro((vistos or {}).get(ruta), t)
+                if t2 is None or malo(ruta, t2):
+                    hallados.append((ruta, t, m))
+        for ruta, t, m in hallados:
+            if not any(abs(t - x) < 0.5 for x, _ in malos[ruta]):
+                malos[ruta].append((t, m))
+        log("Revisión con la vista ligera (sin la IA grande): %d cuadros en %.0f s, %d avisos." % (
+            len(ligera), time.time() - t0, len(hallados)))
+    except Exception as ex:
+        log("Aviso: la vista ligera no pudo revisar (%s)" % ex)
+    finally:
+        ia_tomas.soltar()
+
+
+def _los_del_juez(rutas_, vistos, con_ia, log):
+    """(mejora 2605) {ruta: [(segundo, motivo)]} los planos del video terminado que el juez de las tomas da por malos.
+    con_ia: la IA grande está en la tarjeta: los que nadie había mirado los juzga ahora, en la toma original y como se ven
+    en la línea (2 cuadros por plano, SIN_VER_JUEZ planos como mucho), y quedan en su memoria."""
+    out, juzgados = {}, 0
+    try:
+        import juez_plan
+        for ruta in rutas_:
+            planos = getattr((vistos or {}).get(ruta), "juez", None)
+            if not planos:
+                continue
+            sin = [x for x in planos if not x["n"]]
+            if sin and con_ia:
+                fresco = juez_plan._Fresco(log)
+                try:
+                    if sin[0].get("linea"):
+                        fresco.se_ve(sin[0]["linea"] == "v", [x["item"] for x in planos])
+                    sin = sin[:max(0, SIN_VER_JUEZ - juzgados)]
+                    juzgados += len(sin)
+                    van = [(x.get("visto") or x["item"], x["a"], x["l"]) for x in sin]     # (2608) tal como se armó
+                    fresco.adelantar(van)
+                    with juez_plan.vara(sin[0].get("largo") if sin else False):      # (2800) con la vara de ese video
+                        for x, z in zip(sin, van):
+                            x["malo"] = fresco.juez(*z)
+                            x["n"] = int(fresco.visto(*z))
+                finally:
+                    fresco.cerrar()
+            malos = juez_plan.seguidos([x for x in planos if x["malo"]])
+            if malos:
+                out[ruta] = [(x["s"], x["malo"]) for x in malos]
+            faltan = sum(1 for x in planos if not x["n"])
+            if faltan < len(planos):
+                log("Revisión con el juez de las tomas de %s: %d planos a la vista, %d malo%s sin decir%s." % (
+                    os.path.basename(ruta), len(planos), len(malos), "" if len(malos) == 1 else "s",
+                    "; %d que nadie ha mirado" % faltan if faltan else ""))
+    except Exception as ex:
+        log("Aviso: no se cruzó el video terminado con el juez de las tomas (%s)" % ex)
+    return out
+
+
 def revisar(ruta, log=print):
     """[segundos] del video final donde la IA local ve algo que no deberia ir; None si no hay IA local."""
     return revisar_varios([ruta], log).get(ruta)
@@ -263,15 +422,22 @@ def revisar_varios(rutas_, log=print, vistos=None):
         import vision_ia
     except Exception:
         return {}
-    modelo = vision_ia.modelo(log)
-    if not modelo:
+    # (8-dic noche, VISTO: «Revision con IA: 0 cuadros de 3 videos») con todo ya visto al analizar no hay preguntas:
+    # la IA no se enciende para nada (antes se abría su servidor de nuevo, recién cerrado para el render); con Gemma
+    # en el equipo se enciende más abajo, y solo si queda algún cuadro por preguntar
+    hay_gemma = vision_ia.gemma_instalada()
+    modelo = vision_ia.MODELO_GEMMA if hay_gemma else vision_ia.modelo(log)
+    # (14-dic, mejora 391; VISTO en la prueba del 1 min: «Sin IA grande (solo 4,1 GB libres)» y la revisión no se hacía)
+    # sin ninguna IA grande, la vista ligera mira la muestra chica
+    sin_grande = not modelo
+    if sin_grande and not _ligera_lista() and not any(getattr(t, "juez", None) for t in (vistos or {}).values()):
         return {}
     import time
     t0 = time.time()
     duraciones = {r: _duracion(r) for r in rutas_}
 
     def repartir(maximo):
-        pedidos, cuantos, saltados, todos = [], {}, 0, []
+        pedidos, cuantos, saltados, todos, de_mas = [], {}, 0, [], 0
         for ruta in rutas_:
             dur = duraciones[ruta]
             paso = max(PASO_MIN_S, dur / float(maximo))
@@ -286,6 +452,12 @@ def revisar_varios(rutas_, log=print, vistos=None):
                     pedidos.append((ruta, round(t, 1)))
                     n += 1
                 t += paso
+            # (2605) y un cuadro de cada plano que nadie miró, por corto que sea (hasta SIN_VER_MAX)
+            for x in tramos.juez if getattr(tramos, "conoce", False) else ():
+                if de_mas < SIN_VER_MAX and not x["n"] and x["t1"] - x["t0"] > 2 * FUNDIDO_S and not any(
+                        r == ruta and x["t0"] <= t2 < x["t1"] for r, t2 in pedidos):
+                    pedidos.append((ruta, round((x["t0"] + x["t1"]) / 2.0, 1)))
+                    n, de_mas = n + 1, de_mas + 1
             cuantos[ruta] = n
         return pedidos, cuantos, saltados, todos
 
@@ -296,9 +468,28 @@ def revisar_varios(rutas_, log=print, vistos=None):
     # perdian TODAS las marcas de la revision (desde 1.9.34). Ahora la muestra usada queda aqui.
     maximo = CUADROS_MAX
     pedidos, cuantos, saltados, todos = repartir(maximo)
-    if pedidos and not vision_ia.en_gpu():
-        maximo = CUADROS_SIN_GPU                                         # DaVinci llenando la GPU: una muestra
+    ligera = []                                  # (mejora 391) lo que mira la vista ligera si la IA grande no puede
+    if sin_grande:
+        maximo = CUADROS_SIN_GPU
         pedidos, cuantos, saltados, todos = repartir(maximo)
+        ligera, pedidos, cuantos = list(pedidos), [], dict.fromkeys(rutas_, 0)
+    elif pedidos and hay_gemma:
+        modelo = vision_ia.modelo(log)
+        if not modelo:                           # no cabe ahora en la tarjeta: queda lo visto al analizar
+            log("Revisión con IA: la IA local no está disponible ahora (%s): queda lo visto al analizar." %
+                vision_ia.quien_ocupa())
+            ligera = list(pedidos)
+            modelo, pedidos, cuantos = vision_ia.MODELO_GEMMA, [], dict.fromkeys(rutas_, 0)
+    if pedidos and not vision_ia.en_gpu():
+        # (3-dic, la persona: «analiza cuál IA no sirve y descártala, consume recursos y no hace nada»; MEDIDO en su
+        # registro: fuera de la GPU, 13-23 s POR CUADRO en el procesador, todos los núcleos llenos —Windows trabado—
+        # para revisar 2-4 cuadros que ya se habían visto al analizar) sin la GPU no se pregunta: lo visto al analizar
+        # y la revisión técnica (negros, congelados, audio) siguen
+        log("Revisión con IA: el modelo no cabe en la tarjeta (%s): queda lo visto al analizar." % vision_ia.quien_ocupa())
+        maximo = CUADROS_SIN_GPU
+        pedidos, cuantos, saltados, todos = repartir(maximo)
+        ligera = list(pedidos)
+        pedidos, cuantos = [], dict.fromkeys(rutas_, 0)        # (la búsqueda de tomas al revés, barata, sigue)
 
     cuadros = _Cuadros()
 
@@ -312,7 +503,11 @@ def revisar_varios(rutas_, log=print, vistos=None):
         except Exception:
             return ruta, t, ""
     malos = {r: [] for r in rutas_}
-    with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+    del_juez = _los_del_juez(rutas_, vistos, modelo and pedidos, log)
+    for r in rutas_:                             # (2605) lo que el juez acaba de mirar no se pregunta otra vez
+        if getattr((vistos or {}).get(r), "juez", None):
+            pedidos = [(r2, t) for r2, t in pedidos if r2 != r or not _visto(vistos[r], t)]
+    with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
         for ruta, t, motivo in ex.map(uno, pedidos):
             if motivo:
                 malos[ruta].append((t, motivo))
@@ -322,7 +517,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
     pedir = [(r, t2) for (r, _t), t2 in otra.items() if t2 is not None]
     if pedir:
         segunda = set()
-        with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+        with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
             for ruta, t2, motivo in ex.map(uno, pedir):
                 if motivo:
                     segunda.add((ruta, t2))
@@ -332,6 +527,10 @@ def revisar_varios(rutas_, log=print, vistos=None):
         quitados = antes - sum(len(v) for v in malos.values())
         if quitados:
             log("Revision con IA: %d avisos no se repitieron en la segunda mirada (quitados)." % quitados)
+    # (23-dic, COMPROBADO con un cuadro de techo) lo de la vista ligera va DESPUÉS: ya trae su segundo cuadro, y arriba
+    # se le preguntaba a la IA grande, que en ese caso está apagada: no contestaba y se quitaban TODOS sus avisos
+    if ligera:
+        _con_vista_ligera(ligera, malos, cuadros, vistos, cuantos, log)
     # (1.8.7, la persona: «verifica que no haya tomas al revés, que la IA reconozca eso») en TODOS los cuadros (tambien
     # los ya vistos al analizar: lo girado lo hace DaVinci, no la toma), caras en las 4 rotaciones y, si parece girado,
     # la IA de vista lo confirma
@@ -351,6 +550,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
     log("Revision con IA: tomas al revés buscadas en %d cuadros en %.0f s (%d a la vez)." % (
         len(todos), time.time() - t_giro, a_la_vez))
     for r in rutas_:
+        malos[r] += [(t, m) for t, m in del_juez.get(r, ()) if not any(abs(t - x) < 0.5 for x, _ in malos[r])]
         malos[r].sort()
         hoja_revisar(r, malos[r], cuadros, log)
     out = {}
@@ -364,8 +564,9 @@ def revisar_varios(rutas_, log=print, vistos=None):
             log("Revision con IA de %s: nada fuera de lugar (%d cuadros)." % (os.path.basename(ruta), cuantos[ruta]))
         out[ruta] = [t for t, _ in m]
     s = time.time() - t0
+    n_vistos = len(pedidos) + len(ligera)
     log("Revision con IA: %d cuadros de %d videos en %.0f s (%.2f s por cuadro, %d a la vez%s%s)." % (
-        len(pedidos), len(rutas_), s, s / max(1, len(pedidos)), vision_ia.PARALELO,
+        n_vistos, len(rutas_), s, s / max(1, n_vistos), vision_ia.PARALELO,
         "" if maximo == CUADROS_MAX else ", modelo fuera de la GPU: muestra chica",
         ", %d ya vistos al analizar" % saltados if saltados else ""))
     return out

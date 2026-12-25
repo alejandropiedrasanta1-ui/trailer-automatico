@@ -50,7 +50,7 @@ def actividad(pid):
 class Mirada:
     """Lleva la cuenta de si un proceso avanza. quieto() = segundos seguidos sin procesador ni disco. cpu_por_s: para
     un programa que nunca está del todo quieto (DaVinci con su ventana gasta algo siempre), cuánto procesador por segundo
-    cuenta como trabajar (0,25 = un cuarto de núcleo, como vigia_davinci.CPU_QUIETO); disco_por_s igual, en bytes."""
+    cuenta como trabajar (0,25 = un cuarto de núcleo: el cuelgue de DaVinci del 18-nov gastaba 0,16); disco_por_s igual, en bytes."""
 
     def __init__(self, pid, cpu_por_s=0.0, disco_por_s=0.0):
         self.pid, self.cpu_por_s, self.disco_por_s = pid, cpu_por_s, disco_por_s
@@ -128,6 +128,33 @@ def correr(cmd, que="ffmpeg", quieto_s=None, intentos=3, timeout=3600, **kw):
     raise TimeoutError("%s se trabó %d veces seguidas" % (que, intentos))
 
 
+class Varias:
+    """(22-dic, mejora 2631) Una Mirada por cada Resolve.exe: DaVinci 21 renderiza en OTRO proceso (Resolve.exe -bgr) que
+    nace después de la orden, y el de la ventana se queda quieto. quieto() = segundos seguidos sin que trabaje NINGUNO."""
+    MIRA_S = 10.0             # cada cuánto se busca, con todos quietos, si nació otro
+
+    def __init__(self, pids, listar, vive):
+        self.listar, self.vive, self.visto = listar, vive, time.time()
+        self.miradas = {p: self._mirada(p) for p in pids}
+
+    @staticmethod
+    def _mirada(pid):
+        return Mirada(pid, cpu_por_s=0.25, disco_por_s=1e6)
+
+    def quieto(self):
+        q = {p: m.quieto() for p, m in self.miradas.items()}
+        for p in [p for p, s in q.items() if s == 0.0 and not self.vive(p)]:     # el que ya se cerró no cuenta
+            del self.miradas[p], q[p]
+        menos = min(q.values()) if q else 0.0
+        if (menos > 0.0 or not q) and time.time() - self.visto > self.MIRA_S:
+            self.visto = time.time()
+            nuevos = [p for p in self.listar() if p not in self.miradas]
+            self.miradas.update((p, self._mirada(p)) for p in nuevos)
+            if nuevos:
+                return 0.0
+        return menos
+
+
 def quieto_davinci(mirada=None):
     """Para el render: una Mirada sobre Resolve.exe (o None si no está o no se puede medir)."""
     if mirada is not None:
@@ -135,6 +162,12 @@ def quieto_davinci(mirada=None):
     try:
         import vigia_davinci as vd
         pids = vd._pids()
+        try:
+            import mejoras
+            if pids and mejoras.activa(2631):
+                return Varias(pids, vd._pids, vd._vive)
+        except ImportError:
+            pass
         return Mirada(pids[0], cpu_por_s=0.25, disco_por_s=1e6) if pids else None
     except Exception:
         return None

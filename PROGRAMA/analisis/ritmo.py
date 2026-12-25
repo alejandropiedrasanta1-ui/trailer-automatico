@@ -12,7 +12,7 @@ import json
 MIN_TRAMO = 5.0          # segundos: tramos mas cortos (risers, SFX) no se analizan
 # (1.9.28) lo ultimo que leyo golpes(): los INICIOS DE COMPAS (cuadros de la linea) y las subidas de la cancion, para
 # que el armado prefiera cortar en el «uno» del compas (build_trailers.al_ritmo)
-ULTIMO = {"compases": [], "subidas": []}
+ULTIMO = {"compases": [], "subidas": [], "partes": []}
 
 
 def tramos_musica(tl, fps):
@@ -129,6 +129,46 @@ def _golpes_rejilla(ruta, src, dur, bpm):
     return [round(float(t), 3) for t in (np.arange(fase, len(flujo), p) * paso + win / 2.0 / sr) if t < dur]
 
 
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _nombre_cancion(ruta):
+    """«02 ROMANTICA A.mp3» -> «Romantica A»; una canción con su título («Artista - Título») queda como está."""
+    import re
+    n = re.sub(r"^\d{1,3}[ ._-]+", "", os.path.splitext(os.path.basename(ruta))[0]).strip() or os.path.basename(ruta)
+    if n.isupper():                     # «ROMANTICA B IGLESIA» -> «Romantica B Iglesia»
+        n = " ".join(w if len(w) == 1 else w.capitalize() for w in n.split())
+    return n[:44]
+
+
+def _para_pantalla(tramos, tiempos, compases, partes, subidas):
+    """(17-dic, mejora 2344) La canción de una línea, corta, para la pantalla de trabajo: golpes y compases en segundos
+    de la línea (hasta 240 y 80), sus partes con su energía, los golpes por minuto y la canción principal."""
+    g = sorted(tiempos)
+    if not tramos or len(g) < 8:
+        return None
+    pasos = sorted(b - a for a, b in zip(g, g[1:]) if 0.25 < b - a < 2.0)
+    bpm = int(round(60.0 / pasos[len(pasos) // 2])) if pasos else 0
+    c = sorted({round(x, 2) for x in compases})
+    rutas_t = []
+    for t in sorted(tramos, key=lambda t: t[2]):
+        if t[0] not in rutas_t:
+            rutas_t.append(t[0])
+    principal = max(tramos, key=lambda t: t[3])[0]
+    kg = max(1, -(-len(g) // 240))
+    kc = max(1, -(-len(c) // 80))
+    return {"n": _nombre_cancion(principal), "k": len(rutas_t), "bpm": bpm, "ng": len(g), "nc": len(c),
+            "i": round(min(t[2] for t in tramos), 2), "d": round(max(t[2] + t[3] for t in tramos), 2),
+            "g": [round(x, 2) for x in g[::kg]], "c": c[::kc],
+            "p": [[round(a, 1), round(b, 1), round(float(e), 2)] for a, b, e in sorted(partes)[:24]],
+            "s": [round(x, 1) for x in sorted(subidas)[:6]]}
+
+
 def golpes(tl, fps, base, log=print, tramos=None):
     """Frames de la timeline (desde 0) donde cae un golpe de musica. tramos: los de otra musica (musica_propia) en
     lugar de los de la linea."""
@@ -147,6 +187,8 @@ def golpes(tl, fps, base, log=print, tramos=None):
         except Exception:
             pass
     tiempos, compases, subidas = [], [], []
+    fallidas = set()                             # (17-dic, auditoría) lo que falló vale [] AHORA pero no se guarda
+    partes = []                                  # (15-dic, mejora 328) [(ini, fin, energía 0-1)] en la línea
     nuevos = False
     try:
         import musica_ia
@@ -162,7 +204,16 @@ def golpes(tl, fps, base, log=print, tramos=None):
             clave_ia = "ia1|%s|%d|%s|%s" % (os.path.basename(ruta), os.path.getsize(ruta), src, dur)
             if clave_ia not in cache:
                 try:
-                    r = musica_ia.analizar(ruta, src, dur)
+                    # (4-dic) la canción entera una vez (guardada) y cada tramo recortado de ahí; un mix largo, por tramo
+                    clave_e = "ia2|%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
+                    ent = cache.get(clave_e)
+                    if ent is None and hasattr(musica_ia, "entera"):
+                        ent = musica_ia.entera(ruta)
+                        if ent:
+                            cache[clave_e] = ent
+                            nuevos = True
+                    r = (musica_ia.tramo(ruta, src, dur, ent) if ent and not ent.get("larga")
+                         else musica_ia.analizar(ruta, src, dur))
                     if r and len(r["golpes"]) >= 8:
                         cache[clave_ia] = r
                         nuevos = True
@@ -176,6 +227,13 @@ def golpes(tl, fps, base, log=print, tramos=None):
                 compases += [ini + x for x in r.get("compases") or [] if x < dur]
                 if r.get("subida") is not None and r["subida"] < dur:
                     subidas.append(ini + r["subida"])
+                for pa in r.get("partes") or []:
+                    try:
+                        a_p, b_p, e_p = float(pa[0]), float(pa[1]), float(pa[2])
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    if a_p < dur:
+                        partes.append((ini + a_p, ini + min(b_p, dur), e_p))
                 continue
         if bpm:                                 # pista propia: clave con su estilo y tamaño (se llaman igual en cada uno)
             clave = "rejilla|%s/%s|%d|%s|%s" % (os.path.basename(os.path.dirname(ruta)), os.path.basename(ruta),
@@ -189,6 +247,7 @@ def golpes(tl, fps, base, log=print, tramos=None):
                 except Exception as ex:
                     log("Aviso: no se pudo poner en rejilla el ritmo de %s (%s)" % (os.path.basename(ruta), ex))
                     cache[clave] = []
+                    fallidas.add(clave)
         if clave not in cache:
             try:
                 try:
@@ -203,11 +262,25 @@ def golpes(tl, fps, base, log=print, tramos=None):
             except Exception as ex:
                 log("Aviso: no se pudo analizar el ritmo de %s (%s)" % (os.path.basename(ruta), ex))
                 cache[clave] = []
+                fallidas.add(clave)
         tiempos += [ini + x for x in cache[clave] if x < dur]
     if nuevos:
+        # (17-dic, auditoría) sin lo que falló (antes su [] quedaba guardado y esa canción ya no tenía golpes NUNCA) y
+        # con un temporal (cortado a la mitad, la lectura se tragaba el error y se perdía toda la caché)
         os.makedirs(os.path.dirname(cache_ruta), exist_ok=True)
-        with open(cache_ruta, "w", encoding="utf-8") as f:
-            json.dump(cache, f)
+        tmp = "%s.%d.tmp" % (cache_ruta, os.getpid())
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({k: v for k, v in cache.items() if k not in fallidas}, f)
+            os.replace(tmp, cache_ruta)
+        except OSError:
+            pass
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     frames = []
     for t in sorted(tiempos):
         fr = int(round(t * fps))
@@ -215,4 +288,10 @@ def golpes(tl, fps, base, log=print, tramos=None):
             frames.append(fr)
     ULTIMO["compases"] = sorted({int(round(t * fps)) for t in compases})
     ULTIMO["subidas"] = sorted(int(round(t * fps)) for t in subidas)
+    ULTIMO["partes"] = sorted((int(round(a * fps)), int(round(b * fps)), e) for a, b, e in partes)
+    # (17-dic, mejora 2344) lo que la pantalla de trabajo dibuja de la canción («La música» sobre los capítulos)
+    try:
+        ULTIMO["pantalla"] = _para_pantalla(tramos, tiempos, compases, partes, subidas) if _mejora(2344) else None
+    except Exception:
+        ULTIMO["pantalla"] = None
     return frames

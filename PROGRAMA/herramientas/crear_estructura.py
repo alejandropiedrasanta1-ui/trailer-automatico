@@ -33,14 +33,6 @@ K = {"woosh": "50 overcrowed", "campanas": "campanas", "chispa": "chispa", "cbig
 
 # (pista, clave, seg_origen, t_ini, t_fin, vol_dB, fade_in_s, fade_out_s)
 # SFX: (clave, pista, t, largo_seg|None, vol_dB)
-V30 = {
-    "nombre": "TRAILER XV - 30s", "seg": 30, "lut": "XV_30s_FIESTA_VIBRANTE.cube", "grupo": "XV 30s - COLOR",
-    "look": "LOOK FIESTA VIBRANTE",
-    "actos": [(15, "ACTO 2 - FIESTA", "Blue")],
-    "musica": [(2, "dua", 10, 14.0, 30.0, -6, 1.0, 2.0)],
-    "sfx": [("woosh", 7, 14.3, 2.5, 0), ("cshort", 8, 18.0, None, -7), ("chispa", 5, 20.0, 6.0, 3),
-            ("cbig", 9, 24.0, 4.0, -7), ("aplauso", 8, 26.5, 3.5, -7)],
-}
 V60 = {
     "nombre": "TRAILER XV - 1min", "seg": 60, "lut": "XV_1min_CINE_TEAL_ORANGE.cube", "grupo": "XV 1min - COLOR",
     "look": "LOOK CINE TEAL ORANGE",
@@ -242,6 +234,9 @@ def construir(spec, issues):
     for k, (t0, etiqueta, _c) in enumerate(spec["actos"]):
         textos.append((t0 + 1.0, "TEXTO NOMBRE XV" if k == 0 else "TEXTO " + etiqueta.split(" - ")[0]))
     textos.append((max(T - 7.0, 16.0), "TEXTO FINAL - FECHA Y LUGAR"))
+    # (17-dic, auditoría; regla del proyecto: NUNCA InsertFusionTitleIntoTimeline) los textos de relleno ya no se ponen:
+    # esa llamada inserta desplazando pistas y la regla la prohíbe. Las plantillas de hoy traen sus títulos
+    textos = []
     n_txt = 0
     for (t, etiqueta) in textos:
         try:

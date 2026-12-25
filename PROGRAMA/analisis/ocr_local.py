@@ -25,8 +25,10 @@ def disponible():
 def _cargar():
     if "s" not in _estado:
         import onnxruntime as ort
+        ort.disable_telemetry_events()        # (25-dic) en Windows dejaba datos de uso en el registro del sistema
         op = ort.SessionOptions()
         op.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
+        op.add_session_config_entry("session.intra_op.allow_spinning", "0")      # (23-dic) sin hilos girando en vacío
         _estado["s"] = ort.InferenceSession(os.path.join(CARPETA, "rec.onnx"), op, providers=["CPUExecutionProvider"])
         with open(os.path.join(CARPETA, "dict.txt"), encoding="utf-8") as f:
             _estado["letras"] = [ln.rstrip("\r\n") for ln in f] + [" "]      # + el espacio (use_space_char)
