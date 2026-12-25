@@ -12,6 +12,8 @@
 #   compilacion = <numero de una ejecucion de «Instaladores Mac»>: con solo = mac, prueba ESE .dmg, sin publicarlo.
 #   manifiesto = <version.json firmado, en base64>: con solo = actualizar y compilacion, un cliente de antes se actualiza a ESE .dmg, que
 #   se sirve desde el propio equipo (sus direcciones son http://127.0.0.1:8899/...): se prueba la actualizacion ANTES de publicarla. Solo Mac.
+#   manifiesto = esperar: pide turno ya y, dentro, espera a la compilacion y a que PROGRAMA/compilar/mac/manifiesto_prueba.json de esta rama sea
+#   el suyo (la misma huella). Lo firma quien publica: aqui nunca hay una clave privada.
 # Actions > "Pruebas en varios equipos" > Run workflow. Resultados, registros y capturas en "Artifacts".
 name: Pruebas en varios equipos
 on:
@@ -48,7 +50,7 @@ jobs:
       matrix:
         os: [windows-2022, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Instalar y probar
@@ -67,7 +69,7 @@ jobs:
       matrix:
         runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Bajar el .dmg
@@ -77,6 +79,11 @@ jobs:
         run: |
           echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
           if [ -n "$COMPILACION" ]; then
+            # (25-dic) se puede pedir turno antes de que acabe de compilar: aqui se la espera (la cola de Mac de GitHub llego a tardar 2 h)
+            for i in $(seq 1 90); do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$COMPILACION/artifacts" --jq '.artifacts[].name' | grep -q '^Trailer-automatico-Mac-' && break
+              echo "todavia no ha salido la compilacion $COMPILACION"; sleep 30
+            done
             gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*' --dir "$RUNNER_TEMP/bajado"
             mkdir -p "3 INSTALADORES/Mac"
             find "$RUNNER_TEMP/bajado" -type f -exec mv {} "3 INSTALADORES/Mac/" \;
@@ -105,7 +112,7 @@ jobs:
       matrix:
         os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       - name: Actualizar desde la version vieja
@@ -126,7 +133,7 @@ jobs:
       matrix:
         runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       - name: Bajar la version vieja
@@ -146,10 +153,24 @@ jobs:
           MANIFIESTO: ${{ inputs.manifiesto }}
         run: |
           S="$RUNNER_TEMP/servidor"; mkdir -p "$S"
+          for i in $(seq 1 90); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$COMPILACION/artifacts" --jq '.artifacts[].name' | grep -q 'Trailer-automatico-Mac-.*-publico' && break
+            echo "todavia no ha salido la compilacion $COMPILACION"; sleep 30
+          done
           gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*-publico' --dir "$RUNNER_TEMP/bajado"
           find "$RUNNER_TEMP/bajado" -type f -exec mv {} "$S/" \;
           (cd "$S" && ls -la && shasum -a 256 -c *.sha256)
-          printf '%s' "$MANIFIESTO" | base64 --decode > "$S/version.json"
+          HUELLA="$(cut -c1-64 "$S"/*.sha256)"
+          if [ "$MANIFIESTO" = esperar ]; then
+            for i in $(seq 1 90); do
+              gh api "repos/$GITHUB_REPOSITORY/contents/PROGRAMA/compilar/mac/manifiesto_prueba.json?ref=$GITHUB_REF_NAME" --jq .content 2>/dev/null | base64 --decode > "$S/version.json" || true
+              grep -q "$HUELLA" "$S/version.json" && break
+              echo "todavia no esta firmado el manifiesto de $HUELLA"; sleep 30
+            done
+          else
+            printf '%s' "$MANIFIESTO" | base64 --decode > "$S/version.json"
+          fi
+          grep -q "$HUELLA" "$S/version.json" || { echo "el manifiesto no es el de esta compilacion"; exit 1; }
           nohup python3 -m http.server 8899 --bind 127.0.0.1 --directory "$S" > "$RUNNER_TEMP/servidor.log" 2>&1 &
           sleep 2
           curl -fsS http://127.0.0.1:8899/version.json | python3 -c 'import json, sys; e = json.load(sys.stdin)["estable"]; print("se sirve la", e["version"], e["archivos"]["mac_arm64"])'
@@ -172,7 +193,7 @@ jobs:
       matrix:
         runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 100
     env:
       PYTHONIOENCODING: utf-8
     steps:
