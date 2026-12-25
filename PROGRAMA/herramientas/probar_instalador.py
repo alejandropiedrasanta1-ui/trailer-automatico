@@ -9,6 +9,7 @@ la persona diga «Liberar»).
 
   python PROGRAMA/herramientas/probar_instalador.py [--otro-disco E:/algo] [--solo J,K]
 """
+import ctypes
 import json
 import os
 import shutil
@@ -217,7 +218,6 @@ class Equipo(pm.Usuario):
 
 def cerrar_ventana(pid):
     """Como pulsar la X: se le pide a la ventana de ese proceso que se cierre."""
-    import ctypes
     from ctypes import wintypes as w
     u, hechas = ctypes.windll.user32, []
 
@@ -323,9 +323,13 @@ def de_siempre(u, base, lejos):
         ver(c == 0 and programa_en(casa) and pm.huella(os.path.join(casa, "Datos"), saltar) == foto and os.path.isjunction(u.viejo), que, c)
 
     print("E. DOS A LA VEZ", flush=True)
+    turno = ctypes.windll.kernel32.CreateMutexW(None, 1, "Local\\TrailerAutomatico.Instalador")      # el turno, ocupado: como si ya hubiera otro abierto
+    c = u.instalar([], os.path.join(casa, "Programa"))
+    ctypes.windll.kernel32.CloseHandle(turno)
+    ver(c == 1 and programa_en(casa) and "Ya hay otro instalador abierto" in leer(casa, "Datos", "registro", "instalador.log"), "con otro abierto, se cierra sin tocar nada", c)
     ps = [u.abrir([], os.path.join(casa, "Programa")) for _ in range(2)]
-    cs = sorted(p.wait(timeout=1500) for p in ps)
-    ver(cs == [0, 1] and programa_en(casa), "uno instala y el otro se cierra", cs)
+    cs = sorted(p.wait(timeout=1500) for p in ps)               # (con el equipo cargado, el primero puede acabar antes de que el segundo arranque: 0 y 0)
+    ver(cs in ([0, 1], [0, 0]) and programa_en(casa), "y dos de golpe no se pisan", cs)
 
     print("F. A OTRA CARPETA Y VUELTA", flush=True)
     otra = os.path.join(base, "otra", "TrailerAutomatico")
@@ -503,6 +507,39 @@ def nuevas(u, base, lejos, toca):
         c = p.wait(timeout=1500)
         ver(c == 0 and programa_en(nueva), "y termina", c)
         pm.todo_en(v, nueva)
+
+    if toca("P", "NO CABE EN ESE DISCO: EL BOTÓN «USAR …» LLEVA AL QUE TIENE MÁS SITIO"):
+        zona = os.path.join(lejos, "P")
+        gb = {"lleno": 1, "chico": 2, "mediano": 50, "grande": 500, "otro": 300}      # carpetas que hacen de disco: nada se escribe en la raíz de los de verdad
+        for x in gb:
+            os.makedirs(os.path.join(zona, x))
+
+        def discos(*cuales):
+            return ";".join("%s=%d" % (os.path.join(zona, x), gb[x] * 10 ** 9) for x in cuales)
+
+        def dice(cuales, **mas):
+            """Lo que se ve al elegir el disco lleno: (el botón, ¿se puede pulsar?, el motivo)."""
+            f = os.path.join(base, "usar.png")
+            subprocess.run([u.exe, "/vista", "/elegir", "/casa=" + os.path.join(zona, "lleno"), "/captura=" + f, "/en=4"], timeout=600,
+                           env=dict(os.environ, TRAILER_INSTALADOR_PRUEBA="1", TRAILER_INSTALADOR_DISCOS=discos(*cuales), **mas))
+            l = leer(f + ".dice.txt").splitlines()
+            os.remove(f + ".dice.txt")
+            return l[0], l[1], l[2], os.path.relpath(l[3], zona)
+        suyo, letra = os.path.join("lleno", "TrailerAutomatico"), os.path.splitdrive(zona)[0].upper()
+        falta = "No cabe: hacen falta 3 GB y en %s hay 1 GB libres." % letra
+        ver(dice(("lleno", "chico", "mediano", "grande", "otro")) == ("USAR " + letra, "sí", falta, suyo), "lo dice, y ofrece otro disco", dice(("lleno", "chico", "mediano", "grande", "otro")))
+        ver(dice(("lleno", "chico")) == ("INSTALAR", "no", falta, suyo), "si no cabe en ninguno, no ofrece nada ni deja seguir", dice(("lleno", "chico")))
+        pm.poner(os.path.join(base, "IA", "resumen.txt"), "ias=31\nwindows=60000000000\n")
+        ver(dice(("lleno", "mediano"), TRAILER_INSTALADOR_IAS="1")[:2] == ("INSTALAR", "no") and dice(("lleno", "mediano", "otro"), TRAILER_INSTALADOR_IAS="1")[:2] == ("USAR " + letra, "sí"),
+            "y cuenta lo que pesan las IA: en 50 GB ya no caben, en 300 sí")
+        shutil.rmtree(os.path.join(base, "IA"))
+        v = Equipo(base, "Olga", piezas)
+        c = v.abrir(["/casa=" + os.path.join(zona, "lleno")], v.viejo, True, TRAILER_INSTALADOR_DISCOS=discos("lleno", "chico", "mediano", "grande", "otro")).wait(timeout=1500)
+        nueva = os.path.join(zona, "grande", "TrailerAutomatico")
+        ver(c == 0 and programa_en(nueva), "se pulsa, y se instala en el que tiene más sitio", (c, os.listdir(os.path.join(zona, "grande"))))
+        pm.todo_en(v, nueva)
+        pm.intacto(v)
+        ver(not [x for x in gb if x != "grande" and os.listdir(os.path.join(zona, x))], "y en los demás no queda ni una carpeta", {x: os.listdir(os.path.join(zona, x)) for x in gb})
 
 
 def main():

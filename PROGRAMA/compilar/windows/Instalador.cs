@@ -261,6 +261,7 @@ static class Instalador
         Mutex turno = Vista ? null : new Mutex(true, "Local\\TrailerAutomatico.Instalador", out solo);
         if (!solo)
         {
+            seSabeDonde = Casa == null || MismaRuta(Casa, CasaAntes);      // (que quede escrito, si la carpeta es la de siempre: en silencio no se entera nadie)
             Anotar("Ya hay otro instalador abierto: este se cierra.");
             if (!silencioso) MessageBox.Show("El instalador ya está abierto.", NOMBRE, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
@@ -314,7 +315,7 @@ static class Instalador
         if (Casa != null && HayQuePasar() && DiscoDeAntes() != DiscoDe(Casa)) l[2].Escena = 1;
         if (ConIAs)
         {
-            double gb = Math.Max(IAsPorPoner(), GB) / (double)GB;
+            double gb = Math.Max(IAsPorPoner(Casa), GB) / (double)GB;
             Paso ia = new Paso("Poner las IA", "Preparando...", ResumenIAs() == null ? 20.0 : Math.Max(1.0, Math.Min(30.0, gb * 0.4)));
             ia.Escena = 2;
             l.Add(ia);
@@ -458,11 +459,11 @@ static class Instalador
     }
 
     /// <summary>Lo que ocuparán las IA que falten (0 si ya están, o si no se sabe porque se traen de internet).</summary>
-    static long IAsPorPoner()
+    static long IAsPorPoner(string casa)
     {
         long[] r = ConIAs ? ResumenIAs() : null;
         if (r == null) return 0;
-        foreach (string d in new string[] { Casa == null ? null : Path.Combine(Casa, "Datos"), CasaAntes == null ? null : Path.Combine(CasaAntes, "Datos"), DatosViejos() })
+        foreach (string d in new string[] { casa == null ? null : Path.Combine(casa, "Datos"), CasaAntes == null ? null : Path.Combine(CasaAntes, "Datos"), DatosViejos() })
             if (d != null && File.Exists(Path.Combine(d, "ia", "paquete.json"))) return 0;
         return Math.Max(0, r[1] - iasAntes) + 3 * GB;
     }
@@ -530,7 +531,7 @@ static class Instalador
         string de = CasaAntes ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (DatosAntes > 0 && !MismaRuta(casa, CasaAntes) && !MismaRuta(Path.GetPathRoot(de), Path.GetPathRoot(casa)))
             n += Math.Max(0, DatosAntes - YaLlego(casa)) + 2 * GB;
-        return n + IAsPorPoner();
+        return n + IAsPorPoner(casa);
     }
 
     /// <summary>Lo que ya copió ahí una vez anterior que no terminó (mudanza.LLEVO): no hace falta otra vez ese sitio.</summary>
@@ -588,11 +589,32 @@ static class Instalador
                 while (nueva && q != null && !MismaRuta(q, arriba)) { try { Directory.Delete(q, false); } catch { break; } q = Path.GetDirectoryName(q); }
             }
             long hace = Hace(casa);
-            if (d.AvailableFreeSpace < hace)
-                return "No cabe: hacen falta " + Gigas(hace) + " GB y en " + raiz.TrimEnd('\\') + " hay " + Gigas(d.AvailableFreeSpace) + " GB libres.";
+            long libres = Libres(casa);
+            if (libres < hace)
+                return "No cabe: hacen falta " + Gigas(hace) + " GB y en " + raiz.TrimEnd('\\') + " hay " + Gigas(libres) + " GB libres.";
             return null;
         }
         catch (Exception ex) { return "Esa carpeta no sirve: " + ex.Message; }
+    }
+
+    /// <summary>Los discos de esta computadora: {raíz, bytes libres}. En las pruebas, las carpetas que se digan (TRAILER_INSTALADOR_DISCOS=carpeta=libres;…):
+    /// la raíz de los de verdad ni se toca.</summary>
+    static List<KeyValuePair<string, long>> Discos()
+    {
+        List<KeyValuePair<string, long>> l = new List<KeyValuePair<string, long>>();
+        string fingidos = PRUEBA ? Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_DISCOS") : null;
+        if (!string.IsNullOrEmpty(fingidos))
+            foreach (string x in fingidos.Split(';')) l.Add(new KeyValuePair<string, long>(x.Substring(0, x.LastIndexOf('=')), long.Parse(x.Substring(x.LastIndexOf('=') + 1))));
+        else
+            foreach (DriveInfo d in DriveInfo.GetDrives())
+                try { if (d.DriveType == DriveType.Fixed && d.IsReady) l.Add(new KeyValuePair<string, long>(d.RootDirectory.FullName, d.AvailableFreeSpace)); } catch { }
+        return l;
+    }
+
+    static long Libres(string casa)
+    {
+        if (PRUEBA) foreach (KeyValuePair<string, long> d in Discos()) if (Dentro(casa, d.Key)) return d.Value;
+        return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(casa))).AvailableFreeSpace;
     }
 
     /// <summary>Si en esa carpeta no cabe: la misma en el disco con más sitio donde sí cabe, o null.</summary>
@@ -600,19 +622,14 @@ static class Instalador
     {
         string mejor = null;
         long sitio = 0;
-        string era = Casa, eraDestino = Destino;
-        try
-        {
-            foreach (DriveInfo d in DriveInfo.GetDrives())
-                try
-                {
-                    if (d.DriveType != DriveType.Fixed || !d.IsReady || d.AvailableFreeSpace <= sitio || DiscoDe(d.Name) == DiscoDe(casa)) continue;
-                    PonerCasa(CarpetaPara(d.RootDirectory.FullName));
-                    if (Problema(Casa) == null) { mejor = Casa; sitio = d.AvailableFreeSpace; }
-                }
-                catch { }
-        }
-        finally { Casa = era; Destino = eraDestino; }
+        foreach (KeyValuePair<string, long> d in Discos())
+            try
+            {
+                if (d.Value <= sitio || Dentro(casa, d.Key)) continue;
+                string c = CarpetaPara(d.Key);
+                if (Problema(c) == null) { mejor = c; sitio = d.Value; }
+            }
+            catch { }
         return mejor;
     }
 
@@ -627,7 +644,7 @@ static class Instalador
         if (DatosAntes < 0 && Antes != null) return "Midiendo lo que ya tienes…";
         if (DatosAntes <= 0 && yaEsCasa) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
         long[] ia = ConIAs ? ResumenIAs() : null;
-        string y = !ConIAs || ia != null && IAsPorPoner() == 0 ? "" : ia == null ? " Las IA se bajan durante la instalación." : " Con sus " + ia[0] + " IA.";
+        string y = ia == null || IAsPorPoner(casa) == 0 ? "" : " Con sus " + ia[0] + " IA.";      // (si no están junto al instalador, se pregunta al final)
         return (DatosAntes > 0 ? "Lo que ya tienes pasa aquí, sin perder nada." : "Todo queda en esta carpeta.") + y;
     }
 
@@ -1558,6 +1575,7 @@ class Ventana : Form, IVista
         Opacity = 0;
         Armar();
         Location = new Point(libre.X + (libre.Width - Width) / 2, libre.Y + (libre.Height - Height) / 2);
+        quieta = Instalador.Callado;
         Resize += delegate { Centrar(); };
         Shown += delegate
         {
@@ -1576,6 +1594,7 @@ class Ventana : Form, IVista
                     tc.Stop();
                     try { using (Bitmap bm = new Bitmap(Width, Height)) { DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); bm.Save(Instalador.Captura); } } catch { }
                     try { File.WriteAllText(Instalador.Captura + ".txt", donde); } catch { }
+                    try { File.WriteAllLines(Instalador.Captura + ".dice.txt", new string[] { boton.Text, boton.Enabled ? "sí" : "no", banner.Linea1, banner.Ruta }); } catch { }
                     trabajando = false; Close();
                 };
                 tc.Start();
@@ -1584,6 +1603,20 @@ class Ventana : Form, IVista
     }
 
     protected override bool ShowWithoutActivation { get { return Instalador.Callado; } }
+
+    /// <summary>En las pruebas la ventana no se deja mover por otros: hay programas (un dock) que recolocan las recién abiertas, y se medía eso.</summary>
+    bool quieta = false;
+    [StructLayout(LayoutKind.Sequential)] struct DondeVa { public IntPtr h, tras; public int x, y, an, al; public uint como; }
+    protected override void WndProc(ref Message m)
+    {
+        if (quieta && m.Msg == 0x46)                             // WM_WINDOWPOSCHANGING
+        {
+            DondeVa d = (DondeVa)Marshal.PtrToStructure(m.LParam, typeof(DondeVa));
+            d.como |= 2;                                         // SWP_NOMOVE
+            Marshal.StructureToPtr(d, m.LParam, false);
+        }
+        base.WndProc(ref m);
+    }
 
     int E(float v) { return (int)Math.Round(v * esc); }
 
@@ -1867,7 +1900,10 @@ class Ventana : Form, IVista
         cuerpo.Visible = log.Visible = detalles;
         ClientSize = new Size(ClientSize.Width, E(AltoBase) + (detalles && !encima ? alto : 0));
         lnkDetalles.Text = detalles ? "Ocultar detalles" : "Ver detalles";
+        bool antes = quieta;
+        quieta = false;
         if (Bottom > libre.Bottom) Top = Math.Max(libre.Top, libre.Bottom - Height);
+        quieta = antes;
         Centrar();
     }
 
@@ -1898,9 +1934,9 @@ class Ventana : Form, IVista
         bCambiar.Visible = true;
         lnkAntes.Visible = Instalador.Antes != null && !aqui;    // (con CAMBIAR no había manera de volver a «donde está»)
         boton.Text = Instalador.Antes == null ? "INSTALAR" : aqui ? "ACTUALIZAR" : "PASAR TODO AQUÍ";
-        otroDisco = problema != null && problema.StartsWith("No cabe") ? Instalador.OtroDisco(Instalador.Casa) : null;
-        if (otroDisco != null) boton.Text = "USAR " + Instalador.DiscoDe(otroDisco);
-        boton.Enabled = boton.Lleno = problema == null || otroDisco != null;
+        otroDisco = null;
+        boton.Enabled = boton.Lleno = problema == null;
+        if (problema != null && problema.StartsWith("No cabe")) BuscarOtroDisco(Instalador.Casa);
         banner.Invalidate();
         if (Instalador.Sola && Instalador.DatosAntes >= 0 && boton.Enabled && !trabajando && Instalador.Resultado == null)
             BeginInvoke((MethodInvoker)delegate { if (eligiendo) Pulsar(); });
@@ -1912,6 +1948,30 @@ class Ventana : Form, IVista
         });
         mide.IsBackground = true;
         mide.Start();
+    }
+
+    /// <summary>Ahí no cabe: ¿en qué otro disco sí? En su hilo (un disco dormido tarda segundos en contestar); si lo hay, el botón lleva a él.</summary>
+    void BuscarOtroDisco(string casa)
+    {
+        Thread busca = new Thread(delegate ()
+        {
+            string otro = Instalador.OtroDisco(casa);
+            if (otro == null) return;
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    if (!eligiendo || trabajando || boton.Enabled || Instalador.Casa != casa) return;      // (mientras, eligió otra; o ya es REINTENTAR)
+                    otroDisco = otro;
+                    boton.Text = "USAR " + Instalador.DiscoDe(otro);
+                    boton.Enabled = boton.Lleno = true;
+                    if (Instalador.Sola) Pulsar();
+                });
+            }
+            catch (InvalidOperationException) { }                // (ya se cerró la ventana)
+        });
+        busca.IsBackground = true;
+        busca.Start();
     }
 
     void Empezar()
@@ -2009,7 +2069,6 @@ class Ventana : Form, IVista
         if (error && Instalador.Elegir && Instalador.Casa != null && !detalles && res.Length < 220)
         {
             Eleccion(res);                       // la misma pantalla de elegir, con el motivo: otra carpeta o reintentar
-            otroDisco = null;
             boton.Enabled = true;
             boton.Text = "REINTENTAR";
             return;
