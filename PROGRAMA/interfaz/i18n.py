@@ -5,7 +5,7 @@ El programa se escribe en español; con el idioma en inglés (Ajustes > «Englis
 traduce al mostrarse, sin tocar el código de cada texto:
   - tr(texto): los embudos de la ventana (popups, avisos, subtítulo, menús, Ajustes) lo pasan por aquí;
   - traducir_widgets(raiz): las etiquetas y botones ya creados (pestañas, barra) se traducen de una pasada;
-  - Traductor (QTranslator): los qsTr("…") de los QML, con el mismo diccionario.
+  - instalar(app): los qsTr("…") de los QML, con el mismo diccionario (un traductor nativo de Qt y, detrás, el de Python).
 El REGISTRO y lo que dice el armado siguen en español: la ventana los lee con expresiones regulares en español (si se
 tradujeran, dejaría de entenderlos). Un texto sin traducción sale en español, nunca vacío. Cambiar el idioma pide
 volver a abrir el programa (muchos textos se ponen al crear la ventana)."""
@@ -411,21 +411,56 @@ def traducir_menu(menu):
 
 
 _TRADUCTOR = {}
+# Lo que pide traducir el propio Qt al no poder abrir un archivo (ver instalar): se contesta sin Python, tal cual
+_DE_QT = ("No such file or directory", "Permission denied", "Too many open files", "No space left on device")
+
+
+def _qm(pares):
+    """{texto: traducción} en el formato .qm de Qt (el que hace lrelease), en memoria y sin contexto: vale para todos los QML."""
+    import struct
+    textos, indice = bytearray(), []
+    for texto, dicho in pares.items():
+        s, h = texto.encode("utf-8"), 0
+        for b in s:                                  # la huella con que Qt lo busca (elfHash)
+            h = ((h << 4) + b) & 0xFFFFFFFF
+            h = (h ^ (h & 0xF0000000) >> 24) & 0x0FFFFFFF
+        indice.append((h or 1, len(textos)))
+        d = dicho.encode("utf-16-be")
+        textos += b"\x03" + struct.pack(">I", len(d)) + d + b"\x06" + struct.pack(">I", len(s)) + s + b"\x01"
+    indice = b"".join(struct.pack(">II", *x) for x in sorted(indice))
+    return (bytes.fromhex("3cb86418caef9c95cd211cbf60a1bddd") + b"\x42" + struct.pack(">I", len(indice)) + indice
+            + b"\x69" + struct.pack(">I", len(textos)) + bytes(textos))
 
 
 def instalar(app):
-    """En inglés, o sin DaVinci: el traductor de los qsTr() de los QML (antes de cargar el primero)."""
-    if not cambia_algo() or "t" in _TRADUCTOR:
+    """En inglés, o sin DaVinci: los traductores de los qsTr() de los QML (antes de cargar el primero, y otra vez si cambia
+    con qué se arma). Son dos, y Qt pregunta primero al último puesto:
+      1. uno NATIVO, sin nada de Python, con todo el diccionario;
+      2. Traductor, solo para lo que lleva números o nombres (_PATRONES), que no puede ir en una lista.
+    (25-dic) En Mac, en inglés, el programa podía quedarse parado al abrir: mientras la ventana espera un QML con el
+    candado de Python cogido, el hilo que lo lee no encuentra su caché, Qt pide traducir «No such file or directory» y,
+    con el traductor en Python, ese hilo esperaba el mismo candado. Ahora eso lo contesta el nativo (_DE_QT)."""
+    if not cambia_algo() and not _TRADUCTOR:
         return
     from PySide6.QtCore import QTranslator
+    if "t" not in _TRADUCTOR:
+        class Traductor(QTranslator):
+            def translate(self, contexto, texto, desambiguacion=None, n=-1):
+                t = traducir(texto)
+                return t if t != texto else None
 
-    class Traductor(QTranslator):
-        def translate(self, contexto, texto, desambiguacion=None, n=-1):
-            t = traducir(texto)
-            return t if t != texto else None
-
-        def isEmpty(self):
-            return False
-    t = Traductor(app)
-    app.installTranslator(t)
-    _TRADUCTOR["t"] = t
+            def isEmpty(self):
+                return False
+        _TRADUCTOR["t"] = Traductor(app)
+        app.installTranslator(_TRADUCTOR["t"])
+    pares = {x: traducir(x) for x in (*EN, *SIN_DAVINCI)}
+    pares = {**{x: x for x in _DE_QT}, **{x: y for x, y in pares.items() if y and y != x}}
+    if pares == _TRADUCTOR.get("pares"):
+        return
+    antes, datos, nativo = _TRADUCTOR.get("nativo"), _qm(pares), QTranslator(app)
+    if nativo.load(datos):
+        app.installTranslator(nativo)
+        _TRADUCTOR.update(nativo=nativo, pares=pares)
+        _TRADUCTOR.setdefault("datos", []).append(datos)       # Qt no los copia: tienen que seguir vivos
+        if antes is not None:
+            app.removeTranslator(antes)
