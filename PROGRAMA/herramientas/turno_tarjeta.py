@@ -58,6 +58,26 @@ def _tarjeta():
         return None, None
 
 
+def _acabo(pid):
+    """True si ese proceso YA terminó aunque Windows lo siga listando. (25-dic: con 62 procesos que un controlador no soltaba hasta
+    reiniciar, uno del programa tuvo parada la fila 25 min; psutil los da por vivos)"""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    h = k.OpenProcess(0x1000, False, int(pid))               # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ctypes.get_last_error() == 87                 # 87: ya no hay tal proceso; 5: hay, pero no deja mirar
+    try:
+        cod = ctypes.c_ulong()
+        return bool(k.GetExitCodeProcess(h, ctypes.byref(cod))) and cod.value != 259      # STILL_ACTIVE
+    finally:
+        k.CloseHandle(h)
+
+
 def persona_trabaja():
     """'' si el programa de la persona está quieto; si no, qué hace (analiza, arma, renderiza u otro programa pesado)."""
     try:
@@ -67,7 +87,7 @@ def persona_trabaja():
     for p in psutil.process_iter(["name", "cmdline", "cpu_times"]):
         n = str(p.info.get("name") or "").lower()
         c = " ".join(p.info.get("cmdline") or [])
-        if n == "trailerautomatico.exe" and "--trabajo" in c:
+        if n == "trailerautomatico.exe" and "--trabajo" in c and not _acabo(p.pid):
             return "el programa de la persona está trabajando (pid %d)" % p.pid
         tope = next((t for x, t in PESADOS.items() if n.startswith(x)), None)
         if tope is not None:

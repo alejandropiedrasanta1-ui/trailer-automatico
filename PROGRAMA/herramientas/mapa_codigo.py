@@ -14,7 +14,7 @@ mapa_codigo.py - Consultar el codigo POR TEMA sin leer archivos enteros (para ah
   llamadas <nombre>   quien usa esa funcion/clase (archivo:linea: codigo)
   generar             reescribe el mapa de temas de CLAUDE.md desde docs/mapa.json y avisa de simbolos que ya no existen
   anotar <tema> vigente|nota <texto|@archivo>   escribe en el mapa y regenera (sin scripts): vigente <N> <texto> la
-                      cambia · quitar <N …> · simbolos a.b c.d · en un @archivo, «---» separa varias entradas
+                      cambia · quitar <N …> · simbolos a.b -c.d · en un @archivo, «---» separa varias entradas
 
 Uso:  python PROGRAMA/herramientas/mapa_codigo.py mapa color   |   mapa id=color buscar guardian   |   conexiones vertical
       |   simbolo cdl_para   |   donde texto   |   llamadas armar_todo
@@ -49,15 +49,50 @@ def _archivos():
 
 
 def indice():
-    """[(nombre_completo, tipo, ruta_relativa, ini, fin, doc1)] de todas las funciones, clases y metodos."""
+    """[(nombre_completo, tipo, ruta_relativa, ini, fin, doc1)] de todas las funciones, clases y metodos. (25-dic) Lo leido de cada
+    archivo se guarda con su fecha y su tamaño en datos/cache/indice_mapa.json: leer 268 archivos cada vez eran 7-10 s."""
     out = []
+    guardado, nuevo, cambio = {}, {}, False
+    cache = RAIZ / "datos" / "cache" / "indice_mapa.json"
+    try:
+        guardado = json.loads(cache.read_text(encoding="utf-8"))
+    except Exception:
+        pass
     for p in _archivos():
+        rel = p.relative_to(BASE).as_posix()
         try:
-            arbol = ast.parse(p.read_text(encoding="utf-8"))
+            s = p.stat()
+            marca = [s.st_mtime_ns, s.st_size]
+            g = guardado.get(rel)
+            if g and g[0] == marca:
+                de_este = [tuple(x) for x in g[1]]
+            else:
+                de_este, cambio = _simbolos_de(p, rel), True
         except Exception:
             continue
+        nuevo[rel] = [marca, de_este]
+        out += de_este
+    if cambio or len(nuevo) != len(guardado):
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".%d.tmp" % os.getpid())
+            tmp.write_text(json.dumps(nuevo, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, cache)
+        except OSError:
+            pass
+    for p in sorted((RAIZ / "compilar").rglob("*.cs")):          # metodos del instalador C#
         rel = p.relative_to(BASE).as_posix()
+        for i, l in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            m = re.match(r"\s*(?:public |static |private |override )+[\w<>\[\],]+ (\w+)\(", l)
+            if m:
+                out.append((m.group(1), "metodo C#", rel, i, i, ""))
+    return out
 
+
+def _simbolos_de(p, rel):
+    """Las funciones, clases, metodos y CONSTANTES de un archivo (falla si no se puede leer: se salta)."""
+    out = []
+    for arbol in (ast.parse(p.read_text(encoding="utf-8")),):
         def visitar(nodos, prefijo):
             for n in nodos:
                 if isinstance(n, ast.Assign) and (prefijo == "" or prefijo.endswith(".")):     # CONSTANTES en mayusculas
@@ -71,16 +106,13 @@ def indice():
                     if isinstance(n, ast.ClassDef) or prefijo == "":
                         visitar(n.body, prefijo + n.name + ".")
         visitar(arbol.body, "")
-    for p in sorted((RAIZ / "compilar").rglob("*.cs")):          # metodos del instalador C#
-        rel = p.relative_to(BASE).as_posix()
-        for i, l in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-            m = re.match(r"\s*(?:public |static |private |override )+[\w<>\[\],]+ (\w+)\(", l)
-            if m:
-                out.append((m.group(1), "metodo C#", rel, i, i, ""))
     return out
 
 
 _INDICE = []
+_POR = {}                           # (25-dic) nombre o cola («metodo», «clase.metodo») -> sus sitios en el indice: «generar» recorria
+                                    # el indice entero 11.800 veces (38 s de 41)
+_MODULOS = set()
 _NOMBRES = []                       # (21-dic) (nombre normalizado, modulo) de cada simbolo, hecho UNA vez: normalizar
 _HALLADO = {}                       # todo el indice en cada busqueda hacia que «generar» tardara minutos; y lo ya
                                     # buscado no se busca otra vez («mapa id=» prueba hasta 4 niveles de apretado)
@@ -90,21 +122,28 @@ def _buscar(nombre):
     if not _INDICE:                 # una sola vez: «generar» busca 400 simbolos y rehacerlo cada vez tardaba 3 min
         _INDICE.extend(indice())
         _NOMBRES.extend((_norm(s[0]), Path(s[2]).stem.lower()) for s in _INDICE)
+        for i, (k, m) in enumerate(_NOMBRES):
+            _MODULOS.add(m)
+            while True:                                          # «clase.metodo» se busca entero y por cada cola
+                _POR.setdefault(k, []).append(i)
+                if "." not in k:
+                    break
+                k = k.partition(".")[2]
     if nombre in _HALLADO:
         return _HALLADO[nombre]
-    idx = list(zip(_INDICE, _NOMBRES))
     # (1.9.2) «modulo.nombre» (vertical.medir, caras._grupos): el de ESE archivo (hay medir() en varios)
     pre, _, resto = nombre.partition(".")
     pre = pre.lower()
-    if resto and any(m == pre for _, (_, m) in idx):
-        en = [(s, k) for s, (k, m) in idx if m == pre]
+    if resto and pre in _MODULOS:
         n = _norm(resto)
-        r = [s for s, k in en if k == n or k.endswith("." + n)] or [s for s, k in en if n in k]
+        r = [_INDICE[i] for i in _POR.get(n, ()) if _NOMBRES[i][1] == pre] \
+            or [s for s, (k, m) in zip(_INDICE, _NOMBRES) if m == pre and n in k]
     else:
         n = _norm(nombre)
         # el nombre tal cual antes que un metodo con ese nombre (medir() del modulo antes que _medir_temblor.medir)
-        r = [s for s, (k, _) in idx if k == n] + [s for s, (k, _) in idx if k.endswith("." + n)]
-        r = r or [s for s, (k, _) in idx if n in k]
+        en = _POR.get(n, ())
+        r = [_INDICE[i] for i in en if _NOMBRES[i][0] == n] + [_INDICE[i] for i in en if _NOMBRES[i][0] != n]
+        r = r or [s for s, (k, _) in zip(_INDICE, _NOMBRES) if n in k]
     _HALLADO[nombre] = r
     return r
 
@@ -441,7 +480,7 @@ def anotar(tema, que, *resto):
       anotar <tema> vigente <texto|@archivo>        regla nueva        ·  anotar <tema> vigente <N> <texto|@archivo>  la cambia
       anotar <tema> nota <texto|@archivo>           nota nueva (lo primero que dice es su título)
       anotar <tema> quitar <N> [N ...]              quita esas reglas vigentes (un pendiente que se cerró)
-      anotar <tema> simbolos a.b c.d …              símbolos nuevos del tema (modulo.nombre)
+      anotar <tema> simbolos a.b -c.d …             símbolos nuevos del tema (modulo.nombre); con «-» delante, el que se quita
       anotar <tema> resumen <texto>                 la línea del tema en el mapa de CLAUDE.md"""
     crudo = MAPA.read_bytes().decode("utf-8")
     salto = "\r\n" if "\r\n" in crudo else "\n"
@@ -484,9 +523,12 @@ def anotar(tema, que, *resto):
         t["resumen"] = textos[0]
         hecho = "resumen cambiado"
     elif que == "simbolos":
-        nuevos = [s for s in resto if s not in t.setdefault("simbolos", [])]
+        fuera = {s[1:] for s in resto if s.startswith("-")}      # (25-dic) el de una función que ya no existe
+        antes = t.setdefault("simbolos", [])
+        t["simbolos"] = [s for s in antes if s not in fuera]
+        nuevos = [s for s in resto if not s.startswith("-") and s not in t["simbolos"]]
+        hecho = "%d símbolo(s) nuevo(s), %d quitado(s)" % (len(nuevos), len(antes) - len(t["simbolos"]))
         t["simbolos"].extend(nuevos)
-        hecho = "%d símbolo(s) nuevo(s)" % len(nuevos)
     else:
         return anotar.__doc__
     with open(MAPA, "w", encoding="utf-8", newline="") as f:

@@ -86,6 +86,22 @@ if (-not $SinMac) {
     }
 }
 
+# (25-dic, PASÓ: la 1.9.146 de Mac salió con el .dmg cortado —una descarga parada a los 100 s— y su huella estaba «bien» porque se
+# calculó sobre el trozo) antes de firmar nada, que cada instalador acabe como tiene que acabar: «koly» el disco de Mac y
+# «TRAILER1» el .exe, y que lo que hay DENTRO del .exe (un zip) se pueda leer entero
+function Entero($ruta) {
+    $f = [IO.File]::OpenRead($ruta)
+    try {
+        $n = if ($ruta -like "*.dmg") { 512 } else { 8 }
+        [void]$f.Seek(-$n, "End"); $b = New-Object byte[] $n; [void]$f.Read($b, 0, $n)
+        $quiero = if ($ruta -like "*.dmg") { "koly" } else { "TRAILER1" }
+        if ([Text.Encoding]::ASCII.GetString($b, 0, $quiero.Length) -ne $quiero) {
+            throw "$(Split-Path $ruta -Leaf) NO está entero ({0:N0} bytes, no acaba en «$quiero»): vuelve a bajarlo o a compilarlo" -f $f.Length
+        }
+    } finally { $f.Close() }
+}
+foreach ($x in @($exe) + @($dmgs.Values)) { Entero $x; Paso ("  entero: {0} ({1:N0} bytes)" -f (Split-Path $x -Leaf), (Get-Item $x).Length) }
+
 Paso "version.json firmado"
 $url = "https://github.com/$REPO_VERSIONES/releases/download/v$ver"
 function Archivo($ruta) {
@@ -122,6 +138,11 @@ foreach ($f in (@($exe) + @($dmgs.Values) + @($json))) {
         if (-not $ok) { Start-Sleep 20 }
     }
     if (-not $ok) { throw "No se pudo subir $f (queda el borrador v${ver}; vuelve a correr con -SinCompilar)" }
+}
+# y lo que quedó ARRIBA, con el mismo tamaño que aquí (los dos, antes de que nadie lo vea)
+$arriba = gh release view "v$ver" --repo $REPO_VERSIONES --json assets --jq '.assets[] | "\(.name)|\(.size)"'
+foreach ($f in (@($exe) + @($dmgs.Values) + @($json))) {
+    if ($arriba -notcontains ("{0}|{1}" -f (Split-Path $f -Leaf), (Get-Item $f).Length)) { throw "$(Split-Path $f -Leaf) no subió entero (queda el borrador v${ver})" }
 }
 gh release edit "v$ver" --repo $REPO_VERSIONES --draft=false --latest
 if ($LASTEXITCODE -ne 0) { throw "No se pudo publicar el release" }
