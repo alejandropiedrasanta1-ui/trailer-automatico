@@ -197,12 +197,21 @@ class Mira:
             yield h
             yield from self._piezas(h)
 
+    @staticmethod
+    def _lee(it, que):
+        """Una propiedad de una pieza QML, o None. (25-dic) Las que son otra pieza (un «property alias icono» a un IslaIcono) PySide no las sabe
+        pasar y saltaba el error: el guion se quedaba sin encontrar ningún botón de Isla."""
+        try:
+            return it.property(que)
+        except RuntimeError:
+            return None
+
     def de_isla(self, icono="", pagina=""):
         """El centro de un botón de Isla.qml: por su icono («x», «min», «max») o por la página a la que lleva."""
         for it in self._piezas(self.w.isla.raiz):
-            if icono and it.property("icono") == icono and it.property("punto") is not None:
+            if icono and self._lee(it, "icono") == icono and self._lee(it, "punto") is not None:
                 break
-            m = it.property("modelData") if pagina else None
+            m = self._lee(it, "modelData") if pagina else None
             m = m.toVariant() if hasattr(m, "toVariant") else m
             if isinstance(m, (list, tuple)) and len(m) == 4 and m[2] == pagina:
                 break
