@@ -7,6 +7,7 @@ Item {
     id: n
     property real k: 1
     property var fotos: []                       // las ocho; la última es la que queda
+    property var donde: null                     // (IslaFoto) dónde están los novios en cada una: la última acaba encuadrada como la foto grande
     property real radio: 70
     property string cual: ""
     property real t: 0
@@ -15,7 +16,7 @@ Item {
     property bool _lee: false                    // leyendo las fotos: aún no arranca
     property var _f: []                          // las de esta vez: aunque la foto grande cambie, no se mueven de carta
     readonly property bool ocupada: va || _lee
-    readonly property bool tapa: va && t > 40 && t < dura - 560      // la foto grande no hace falta debajo
+    readonly property bool tapa: va && t > 200 && t < dura - 560     // la foto grande no hace falta debajo (y no se quita de golpe: se funde con la intro que llega)
     readonly property var suDura: ({ "abanico": 2500, "polaroids": 2500, "pelicula": 2300, "mosaico": 2300, "muro": 2400, "giro": 2100, "vuelo": 2500, "luz suave": 2600, "sin fotos": 1700 })
     function clave(s) { return String(s).toLowerCase().replace("á", "a").replace("í", "i") }
     function haz(nombre) { reloj.stop(); if (!nombre || !fotos.length) { _lee = false; return } cual = clave(nombre); dura = suDura[cual] || 2100; t = 0; _f = fotos.slice(); _lee = true; tope.restart(); Qt.callLater(_sale) }
@@ -75,7 +76,7 @@ Item {
         e = f(u, u + c * 1.15); g = cual === "luz suave" || cual === "fotos en 3d" ? mix(1, 1.16, j === 7 ? 0 : e) : mix(1.24, 1, sale(e)); x = cual === "glitch" ? (j % 2 ? 1 : -1) * 46 * Math.exp(-(t - u) / 46) : 0
         return [x, 0, W * g, H * g, 0, cual === "luz suave" || cual === "fotos en 3d" ? (j ? pasa(f(u, u + c * 0.8)) : 1) : 1, j, 0, 0]
     }
-    opacity: va ? 1 - f(dura - 260, dura) : 0; visible: _lee || opacity > 0.002
+    opacity: va ? f(0, 180) * (1 - f(dura - 260, dura)) : 0; visible: _lee || opacity > 0.002
     // dibujada aparte y puesta con las mismas esquinas que la foto
     Item {
         anchors.fill: parent; layer { enabled: n.va; samplerName: "a"; effect: ShaderEffect {
@@ -100,7 +101,7 @@ Item {
                 onListaChanged: Qt.callLater(n._sale)
                 width: q[2] * n.k; height: q[3] * n.k; x: parent.width / 2 + q[0] * n.k - width / 2; y: parent.height / 2 + q[1] * n.k - height / 2; rotation: q[4]; opacity: q[5]; z: q[6]; visible: opacity > 0.004 && (n.cual in n.suDura || index === n.turno || index === n.turno - 1)
                 Rectangle { visible: u.q[8] > 0.01; anchors { fill: parent; margins: -11 * n.k * u.q[8]; bottomMargin: -30 * n.k * u.q[8] } color: "#F4F4F2"; radius: 5 * n.k; antialiasing: true }
-                IslaFoto { id: foto; anchors.fill: parent; fuente: n._f.length ? String(n._f[u.index % n._f.length]) : ""; radio: u.q[7] * n.k; lado: u.index === 7 ? 1100 : 560; viva: false; funde: 0 }
+                IslaFoto { id: foto; anchors.fill: parent; fuente: n._f.length ? String(n._f[u.index % n._f.length]) : ""; radio: u.q[7] * n.k; lado: u.index === 7 ? 1100 : 560; viva: false; funde: 0; donde: n.donde }
             } }
     }
 }

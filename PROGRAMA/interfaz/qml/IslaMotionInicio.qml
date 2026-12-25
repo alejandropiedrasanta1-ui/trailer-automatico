@@ -53,7 +53,7 @@ Item {
         readonly property real cy: m.mix(m.mix(m.mix(26, 228 - Math.cos((j - 2) * 15 * sube * Math.PI / 180) * 236, sube), 0, fila) - 9 * late, 0, junta)
         width: an * m.k; height: al * m.k; x: cx * m.k - width / 2; y: (cy - (nace ? 8 : 0)) * m.k - height / 2; rotation: giro; scale: m.mix(0.66, 1, sube)
         z: j === 2 ? 5 : junta > 0 ? 0 : j
-        radio: m.mix(13, 26, junta) * m.k; lado: 420; viva: false; funde: 0; fuente: m.fotos[j]
+        radio: m.mix(13, 26, junta) * m.k; lado: 420; viva: false; funde: 0; donde: libres.caja; fuente: m.fotos[j]
         oscuro: 0.62 * m.f(1800, 2060) * (1 - (toca ? Math.min(1, 1 - late * 0.4) : 0)) * (1 - junta)
         opacity: (nace === (sube < 0.42) ? 1 : 0) * m.f(690 + j * 55, 760 + j * 55) * (j === 2 ? 1 : 1 - m.f(3200, 3380)); visible: opacity > 0.004
     }

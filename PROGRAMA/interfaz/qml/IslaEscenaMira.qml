@@ -1,4 +1,4 @@
-// (25-dic, estilo «Isla») LA IA MIRA la toma: el visor se cierra sobre cada cuadro que mira; abajo, la toma entera en una línea con la nota de cada
+// (25-dic, estilo «Isla») LA IA MIRA la toma: el visor va a los novios y se cierra sobre ellos en cada cuadro que mira; abajo, la toma entera en una línea con la nota de cada
 // cuadro (un punto, más grande cuanto mejor) y la cabeza que va de uno a otro; el mejor se lleva su aro con la nota. Lo que ve deja su dibujo.
 import QtQuick
 import QtQuick.Shapes
@@ -12,37 +12,44 @@ IslaEscena {
     property var iconos: []                      // lo que ha ido viendo
     property int nuevos: 0
     onMiraChanged: if (!quieta && vivo) cierra.restart()
-    Component.onCompleted: { if (!quieta) cierra.restart(); _icono() }
+    Component.onCompleted: { if (!quieta) { f = 0; cierra.restart() } _icono() }
     onDChanged: _icono()
     property string _de: ""
     function _icono() { if (!d.icono || _de === String(d.id)) return; _de = String(d.id); if (iconos.length && iconos[iconos.length - 1].n === d.icono) return; iconos = iconos.filter(function (q) { return q.n !== d.icono }).slice(-4).concat([{ n: d.icono, id: ++nuevos }]) }
-    NumberAnimation { id: cierra; target: m; property: "f"; from: 0; to: 1; duration: 1050; easing.type: Easing.OutQuint; paused: running && !m.vivo }
+    SequentialAnimation { id: cierra; paused: running && !m.vivo; NumberAnimation { target: m; property: "f"; to: 0; duration: 190; easing.type: Easing.InOutQuad } NumberAnimation { target: m; property: "f"; to: 1; duration: 960; easing.type: Easing.OutQuint } }
     readonly property bool linea: (d.notas || []).length > 2
     clip: true
+    // ---- a quién mira: a los novios, si el análisis sabe dónde están en ese cuadro (Isla.qml, enFoto); si no, el centro. A la medida de sus caras
+    readonly property var quien: p && p.i && p.i.enFoto ? p.i.enFoto() : null
+    readonly property real pie: linea ? 110 : 30                                         // (la línea de la toma, libre)
+    readonly property real ancho: quien ? Math.max(210, Math.min((quien[2] + 1.2 * quien[3]) / k, (h - 30 - pie) / 0.72)) : 400
+    readonly property real cx: quien ? Math.max(30 + ancho / 2, Math.min(w - 30 - ancho / 2, (quien[0] + quien[2] / 2) / k)) : w / 2
+    readonly property real cy: quien ? Math.max(30 + 0.36 * ancho, Math.min(h - pie - 0.36 * ancho, (quien[1] + 0.56 * quien[3]) / k)) : h / 2 - (linea ? 22 : 0)
+    // (de un cuadro a otro se abre, va hacia ellos y se cierra)
+    property real va: ancho; Behavior on va { enabled: !m.quieta; NumberAnimation { duration: 640; easing.type: Easing.OutQuint } }
+    property real vx: cx; Behavior on vx { enabled: !m.quieta; NumberAnimation { duration: 640; easing.type: Easing.OutQuint } }
+    property real vy: cy; Behavior on vy { enabled: !m.quieta; NumberAnimation { duration: 640; easing.type: Easing.OutQuint } }
+    Item { id: v; width: m.mez(568, m.va, m.f) * m.k; height: 0.72 * width; x: m.mez(m.w / 2, m.vx, m.f) * m.k - width / 2; y: m.mez(m.h / 2 - 22, m.vy, m.f) * m.k - height / 2 }
     // ---- lo de fuera del visor, en penumbra: se ve lo que mira
     Shape {
-        width: v.width; height: v.height; x: v.x; y: v.y; scale: v.scale; opacity: m.f; preferredRendererType: Shape.CurveRenderer
+        id: som
+        readonly property real an: m.ancho * m.k
+        width: an; height: 0.72 * an; x: v.x + (v.width - width) / 2; y: v.y + (v.height - height) / 2; scale: v.width / Math.max(1, an); opacity: m.f; preferredRendererType: Shape.CurveRenderer
         ShapePath {
             strokeColor: "transparent"; strokeWidth: 0; fillColor: "#7A000000"; fillRule: ShapePath.OddEvenFill
-            PathSvg { path: { var w = v.width, h = v.height, r = v.r, z = 460 * m.k, a = " a" + r + " " + r + " 0 0 1 "; return "M" + -z + " " + -z + " H" + (w + z) + " V" + (h + z) + " H" + -z + " Z M" + r + " 0 H" + (w - r) + a + r + " " + r + " V" + (h - r) + a + "-" + r + " " + r + " H" + r + a + "-" + r + " -" + r + " V" + r + a + r + " -" + r + " Z" } }
+            PathSvg { path: { var w = som.an, h = 0.72 * som.an, r = 22 * m.k, z = 1.5 * m.w * m.k, a = " a" + r + " " + r + " 0 0 1 "; return "M" + -z + " " + -z + " H" + (w + z) + " V" + (h + z) + " H" + -z + " Z M" + r + " 0 H" + (w - r) + a + r + " " + r + " V" + (h - r) + a + "-" + r + " " + r + " H" + r + a + "-" + r + " -" + r + " V" + r + a + r + " -" + r + " Z" } }
         }
     }
-    // ---- el visor
-    Shape {
-        id: v
-        readonly property real b: 36 * m.k
-        readonly property real r: 22 * m.k
-        width: 400 * m.k; height: 288 * m.k; x: (m.width - width) / 2; y: (m.height - height) / 2 - (m.linea ? 22 : 0) * m.k; scale: 1.42 - 0.42 * m.f; opacity: 0.2 + 0.75 * m.f
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: "white"; strokeWidth: Math.max(1.5, 3.4 * m.k); fillColor: "transparent"; capStyle: ShapePath.RoundCap
-            PathSvg { path: { var w = v.width, h = v.height, b = v.b + v.r, r = v.r, a = " a" + r + " " + r + " 0 0 1 "
-                return "M0 " + b + " V" + r + a + r + " -" + r + " H" + b + " M" + (w - b) + " 0 H" + (w - r) + a + r + " " + r + " V" + b
-                    + " M" + w + " " + (h - b) + " V" + (h - r) + a + "-" + r + " " + r + " H" + (w - b) + " M" + b + " " + h + " H" + r + a + "-" + r + " -" + r + " V" + (h - b) } }
-        }
-    }
-    // ---- la nota del que se queda
-    IslaEscenaNota { visible: m.d.nota > 0 && opacity > 0.01; k: m.k; lado: 96; familia: m.letra; nota: m.d.nota || 0; cuenta: m.d.nota > 0 ? m.d.id + "_" + m.d.nota : ""; quieta: m.quieta; vivo: m.vivo; x: v.x + v.width - width * 0.62; y: v.y + v.height - height * 0.62 }
+    // ---- el visor: sus cuatro esquinas
+    Repeater { model: 4
+        Shape {
+            required property int index
+            readonly property real b: 58 * m.k
+            width: b; height: b; rotation: [0, 90, 270, 180][index]; x: v.x + (index % 2 ? v.width - b : 0); y: v.y + (index > 1 ? v.height - b : 0); opacity: 0.2 + 0.75 * m.f; preferredRendererType: Shape.CurveRenderer
+            ShapePath { strokeColor: "white"; strokeWidth: Math.max(1.5, 3.4 * m.k); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                PathSvg { path: { var r = 22 * m.k; return "M0 " + 58 * m.k + " V" + r + " a" + r + " " + r + " 0 0 1 " + r + " -" + r + " H" + 58 * m.k } } } } }
+    // ---- la nota del que se queda, en la esquina (con el visor chico, casi fuera: que no les tape la cara)
+    IslaEscenaNota { visible: m.d.nota > 0 && opacity > 0.01; k: m.k; lado: 96; familia: m.letra; nota: m.d.nota || 0; cuenta: m.d.nota > 0 ? m.d.id + "_" + m.d.nota : ""; quieta: m.quieta; vivo: m.vivo; x: Math.min(m.width - width - 12 * m.k, v.x + v.width - Math.min(width * 0.62, v.width * 0.1)); y: v.y + v.height - Math.min(height * 0.62, v.height * 0.14) }
     // ---- la toma entera
     Item {
         visible: m.linea; x: 44 * m.k; width: m.width - 2 * x; y: m.height - 52 * m.k

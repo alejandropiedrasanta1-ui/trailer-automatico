@@ -51,7 +51,8 @@ IslaPagina {
     function _f(a, b) { return Math.max(0, Math.min(1, (rec - a) / (b - a))) }
     function _pasa(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(2 - 2 * x, 3) / 2 }
     readonly property real cierra: recorta ? _pasa(_f(560, 1240)) : 1
-    readonly property real donde: libres.novios(conFotos ? foto(Math.max(0, idx), 0) : pl.portada || "")
+    readonly property var suCaja: i && i.novios ? i.novios(conFotos ? foto(Math.max(0, idx), 0) : String(pl.portada || "")) : null
+    property real donde: suCaja ? suCaja[0] + suCaja[2] / 2 : 0.5; Behavior on donde { enabled: v.recorta; NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
     readonly property real marcoA: Math.max(0, Math.min(558, donde * 898 - 170))          // dónde cae el marco en la acostada (898 de ancho)
     readonly property real marcoX: marcoA + (marcoA > 279 ? -1 : 1) * 210 * (1 - (1 - Math.pow(1 - _f(150, 640), 4)))
     // ---- dónde va cada una según su turno: 0 = la elegida; 1 y 2 = las que esperan; las demás, escondidas al lado que les toca
@@ -96,7 +97,7 @@ IslaPagina {
             property real asoma: s[5]; Behavior on asoma { enabled: v.vive; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
             opacity: asoma * (turno === 0 ? Math.max(v.g(0), v.recorta ? Math.min(1, v.rec / 90) : 0) * v.cabe : v.g(Math.min(3, turno)) * (v.recorta ? v._f(900 + 80 * Math.min(2, turno), 1240) : 1)); visible: opacity > 0.01
             IslaFoto { anchors.fill: parent; lado: 1280; fuente: carta.toma; funde: carta.funde; radio: carta.vr * k
-                foco: Qt.point(libres.novios(carta.toma), 0.42); viva: v.vive && carta.turno === 0 && !carta.cartel && !v.recorta; oscuro: carta.turno === 0 ? 0 : v.hay ? 0.46 : 0.68; pie: v.hay ? 1 : 0.7; base: "#19191C"; Behavior on oscuro { NumberAnimation { duration: 460 } } }
+                donde: i.novios; viva: v.vive && carta.turno === 0 && !carta.cartel && !v.recorta; oscuro: carta.turno === 0 ? 0 : v.hay ? 0.46 : 0.68; pie: v.hay ? 1 : 0.7; base: "#19191C"; Behavior on oscuro { NumberAnimation { duration: 460 } } }
             // el marco 9:16 que busca a los novios, y lo que se queda fuera
             Item { visible: carta.abierta && v.rec > 90; anchors.fill: parent; z: 1
                 readonly property real corre: Math.max(0, Math.min(898 - carta.width / k, v.donde * 898 - carta.width / k / 2))
@@ -110,7 +111,7 @@ IslaPagina {
                 font { family: i.familia; pixelSize: Math.max(1, 22 * k); weight: Font.Medium } }
             Rectangle { opacity: v.hay && carta.usa && !carta.abierta ? 1 : 0; visible: opacity > 0.01; scale: 0.7 + 0.3 * opacity; Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } x: parent.width - width - 20 * k; y: 20 * k; width: 42 * k; height: width; radius: width / 2; color: "white"; antialiasing: true; IslaIcono { anchors.centerIn: parent; nombre: "ok"; tam: 24 * k; color: "black"; grosor: 2.2 } }
             MouseArea { anchors.fill: parent; enabled: v.hay; cursorShape: Qt.PointingHandCursor; onClicked: if (carta.turno === 0) v.usa(); else v.elegida = carta.o.nombre }
-            Accessible.role: v.hay ? Accessible.Button : Accessible.Graphic; Accessible.name: v.hay ? v.titulo(o) : ""; Accessible.onPressAction: if (v.hay) v.elegida = o.nombre
+            Accessible.ignored: true             // (para el teclado y el lector, cada una es su teléfono de abajo: hacen lo mismo, y salía dos veces)
         }
     }
     // ---- cómo corta, sobre la elegida

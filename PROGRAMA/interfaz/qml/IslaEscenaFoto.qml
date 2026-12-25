@@ -46,6 +46,8 @@ Item {
         var w = Math.min(1, W / Math.max(1, iw * s)), h = Math.min(1, H / Math.max(1, ih * s))
         return Qt.vector4d(Math.max(0, Math.min(1 - w, foco.x - w / 2)) + corte.x * w, Math.max(0, Math.min(1 - h, foco.y - h / 2)) + corte.y * h, w * corte.width, h * corte.height)
     }
+    // [x, y] de 0 a 1, en lo que se ve de ella, de un punto de la foto (también de 0 a 1)
+    function cae(x, y) { var t = _trozo(act === 1 ? ib : ia); return Qt.point((x - t.x) / t.z, (y - t.y) / t.w) }
     NumberAnimation { id: cambia; target: f; property: "va"; from: 0; to: 1; duration: f.funde; easing.type: Easing.InOutQuad }
     Image { id: ia; visible: false; mipmap: true; autoTransform: true; sourceSize.width: f.lado; onStatusChanged: if (status === Image.Ready && f.act !== 0) f._entra(ia) }
     Image { id: ib; visible: false; mipmap: true; autoTransform: true; sourceSize.width: f.lado; onStatusChanged: if (status === Image.Ready && f.act !== 1) f._entra(ib) }

@@ -34,7 +34,7 @@ Item {
             id: u; required property int index
             readonly property bool pide: fuente !== ""
             readonly property var q: v.va ? v.pose(index) : [0, 0, 0, 0, 0]
-            fuente: v.fotos.length > 1 ? String(v.fotos[(4 - index) % v.fotos.length]) : ""; lado: 620; viva: false; funde: 0
+            fuente: v.fotos.length > 1 ? String(v.fotos[(4 - index) % v.fotos.length]) : ""; lado: 620; viva: false; funde: 0; donde: v.i.novios
             onListaChanged: Qt.callLater(v._sale)
             width: q[2] * v.k; height: width; radio: width * 70 / 492; x: v.i.ex(q[0]) - width / 2; y: v.i.ey(q[1]) - height / 2; rotation: q[3]; opacity: q[4]; visible: opacity > 0.004
         } }

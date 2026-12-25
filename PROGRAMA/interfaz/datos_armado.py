@@ -245,7 +245,7 @@ class Datos:
         self.hechos = []
         self.revisar = {}
         self.vistos = {}
-        self.render = {}
+        self.render, self._propio = {}, None  # (_propio: lo último que dijo el motor propio, armando sin DaVinci)
         self.master, self.pruebas, self.final = [], {}, []
         self._id = 0
         self._ult_cambio = set()
@@ -264,6 +264,7 @@ class Datos:
         self.al_ritmo = {}            # etiqueta -> los cortes que caen al ritmo, los que cuenta el armado
         self.haciendo, self.guion, self._que = {}, {}, ""
         self._pedidas = set()         # {(etiqueta, plano)} las imágenes que se adelantaron en la fila
+        self._con_novios = {}         # etiqueta -> las imágenes de esa línea de las que ya se preguntó dónde están los novios
 
     # ---------------------------------------------------------------- el contrato
     def empezar(self, op):
@@ -522,6 +523,19 @@ class Datos:
         if hace != self.haciendo:
             self.haciendo = hace
             self._manda(haciendo=hace)
+            if re.search("encuadr", hace.get("x") or "", re.I):
+                self._novios()
+
+    def _novios(self):
+        """(25-dic) Isla cierra el cuadro sobre los novios («encuadrando a quien habla…»): dónde están, en unas tomas repartidas por la línea que se
+        arma (datos_analisis: se le pregunta al proceso del armado, que es quien tiene el detector de caras)."""
+        fs = [u for u in self.fotos.get(self.actual) or [] if u]
+        van = fs[len(fs) // 16::max(1, len(fs) // 8)][:8]
+        if len(van) > 3 and van != self._con_novios.get(self.actual):
+            self._con_novios[self.actual] = van
+            for nombre, datos in getattr(self.v, "_esc_datos", None) or []:
+                if nombre == "datos_analisis" and hasattr(datos, "novios"):
+                    datos.novios(van)
 
     def _sigue(self, s):
         m = _SIGUE.match(s)
@@ -1014,6 +1028,8 @@ class Datos:
             self._entregado = time.monotonic()
             listas, self._sin_mandar = self._sin_mandar, set()
             self._manda(**{"fotos/" + e: self.fotos[e] for e in listas if e in self.fotos})
+            if self.actual in listas and all(self.fotos.get(self.actual) or [""]):      # ya están todas: antes de que toque encuadrar
+                self._novios()
 
     def _saca_foto(self, serie, etq, i, ruta, tipo, t, tarde):
         # (23-dic, mejora 2828; VISTO en la boda 62: al renderizar el minuto 11:42 salía la iglesia desde el dron y ahí va la
@@ -1335,9 +1351,37 @@ class Datos:
         va = rutas.etiqueta_de(va)
         x = self.lineas.get(va) or {}
         self.render = {"e": va, "p": pct / 100.0, "hechos": hechos}
+        if os.environ.get("TRAILER_EDITOR") == "propio":
+            if self._propio is None:                     # (25-dic) sin DaVinci: el cuadro que se está haciendo, de verdad
+                self._propio = {}
+                threading.Thread(target=self._mira_propio, args=(self._serie,), name="avance del motor propio", daemon=True).start()
+            elif self._propio.get("e") == va:
+                self.render.update(self._propio, p=max(self.render["p"], self._propio["p"]))
         t = pct / 100.0 * (x.get("dur") or 0)
         self._ya(va, [v[2] for v in x.get("vista") or [] if v[1] > t][:4])        # el cuadro que sale y los tres que siguen
         self._manda(render=dict(self.render))
+
+    def _mira_propio(self, serie):
+        """(25-dic) Armado sin DaVinci: el motor propio deja cada 0,7 s por dónde va y el cuadro que está haciendo (docs/LINEA.md,
+        «El avance»: DATOS/editor_propio/ahora.json y ahora.jpg). En su hilo, a la página cada 2 s: ese cuadro y su % de verdad."""
+        donde = os.path.join(rutas.DATOS, "editor_propio")
+        visto = 0.0
+        while serie == self._serie and getattr(self.v, "trabajo", None) is not None:
+            time.sleep(2.0)
+            try:
+                with open(os.path.join(donde, "ahora.json"), encoding="utf-8") as f:
+                    d = json.load(f)
+                hora, etq = float(d.get("hora") or 0), rutas.etiqueta_de(str(d.get("linea") or ""))
+                if hora == visto or time.time() - hora > 10 or d.get("paso") in ("cortado", "fallo") or not etq:
+                    continue
+                visto = hora
+                self._propio = {"e": etq, "p": max(0.0, min(1.0, float(d.get("pct") or 0) / 100.0)),
+                                "u": self._url_nueva(os.path.join(donde, "ahora.jpg"))}
+                if serie == self._serie and etq not in (self.render.get("hechos") or []):
+                    self.render = dict(self.render, **self._propio)
+                    self._manda(render=dict(self.render))
+            except (OSError, ValueError, TypeError):
+                continue                                 # (lo estaba cambiando en ese instante)
 
     def _en_partes(self, s):
         """(23-dic, mejora 2853) «Render en dos partes: primero 6 corto(s) (…) y al final 1 largo(s) (30min)»: el orden en que

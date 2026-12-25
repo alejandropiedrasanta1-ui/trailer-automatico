@@ -10,6 +10,7 @@ Dos mitades, en los dos lados del tubo:
         @toma ARCHIVO | {lo medido cada medio segundo, compacto, y sus tramos malos con su motivo}
         @dia | [[archivo, hora, dur, cámara, tipo, momento], …]
         @oye ARCHIVO | {…}   @mira ARCHIVO | {…}   @cara ARCHIVO | {…}   @personas | {…}
+        @novios | {imagen: [x, y, ancho, alto]}      (25-dic) lo único que se contesta a pedido de la ventana: _Novios
   - En la ventana: Datos (contrato de trailer_xv._escenas: empezar, linea, terminar). linea() solo mira el principio del
     texto; todo lo demás va en SU hilo (leer, juntar, dibujar la película y las trazas en una imagen) y llega a la página
     por el buzón, en trozos: «dia», «tomas», «mira», «oido», «caras», «nombres», «cifras» y «escena» (la que toca).
@@ -325,6 +326,8 @@ def anotar(d, log):
     """Un archivo recién medido (analizar_material): su línea «@toma» (de una foto, solo su hora y su cámara). Nunca
     falla ni frena (1,2 ms por video, medido)."""
     try:
+        if escuchan():
+            _Novios.en_marcha(log)
         if escuchan() and d and not d.get("error"):
             _DICHAS.add(_nom(d))
             log(_linea("toma", _nom(d), toma_de(d) if d.get("tipo") != "foto" else
@@ -341,6 +344,7 @@ def anotar_dia(items, log):
     """Todo el evento de una vez («@dia»): cada archivo con su hora, lo que dura, su cámara y, ya clasificado, su momento."""
     try:
         if escuchan():
+            _Novios.en_marcha(log)
             cambios = cambios_de_nombre()
             log(_linea("dia", "", [[d.get("nombre") or "", str(d.get("hora") or "")[:19], round(_num(d.get("dur")), 1),
                                     str(d.get("camara") or "")[:24], str(d.get("tipo") or ""), str(d.get("momento") or ""),
@@ -512,6 +516,165 @@ def anotar_personas(por_archivo, todas, de, nombres, log):
         pass
 
 
+# ---- dónde están los novios en una imagen (25-dic, estilo «Isla»: el visor de «La IA mira», el encuadre y el marco de los verticales van a
+# ellos y no al centro). La ventana deja dicho DE QUÉ imágenes lo quiere saber (_Obra._novios_en) y contesta este proceso, que ya tiene abierto su
+# detector de caras. (MEDIDO con el equipo ocupado: abrir onnxruntime y el modelo en la propia ventana la paraba de 0,1 a 0,5 s)
+NOVIOS_S = 0.4             # cada cuánto mira si la ventana preguntó algo
+NOVIOS_GUARDA = 4000       # las que se recuerdan de un día para otro: lo ya mirado no se vuelve a mirar
+# sin una cara segura (0,8: caras.PUNTAJE_MIN), vale una menos segura: a contraluz, de perfil. (25-dic, MEDIDO en 3.504 cuadros de bodas, contra la cara
+# segura del cuadro de al lado: de 0,6 a 0,8 acierta el 58 % y el centro el 36 %; por debajo de 0,6 da igual. «Lo que destaca» sin caras —residuo
+# espectral— no ganaba al centro: no se usa)
+NOVIOS_DUDA = 0.6
+
+
+def _novios_pide():
+    import rutas
+    return os.path.join(SALIDA or os.path.join(rutas.DATOS, "escenas"), "novios.json")
+
+
+def _novios_sabe():
+    """Con los cuadros guardados del análisis: «Borrar caché» también se lo lleva."""
+    import rutas
+    return os.path.join(BASE or rutas.ANALISIS, "cuadros", "_novios.json")
+
+
+def _de_novios(ruta):
+    """El nombre con que se recuerda una imagen: su carpeta y su archivo («<toma>_<tamaño>/00012.0.jpg», «miniaturas/<huella>.jpg»)."""
+    return "/".join(str(ruta).replace("\\", "/").rsplit("/", 2)[-2:])
+
+
+def _lee(archivo):
+    try:
+        with open(archivo, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _deja(archivo, d):
+    tmp = "%s.%d.tmp" % (archivo, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(archivo), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, archivo)
+    except OSError:
+        pass
+
+
+def la_pareja(caras, w, h):
+    """[x, y, ancho, alto], de 0 a 1, de quien importa en una imagen de w x h, de sus caras (caras.detectar): la más grande —y cuanto más al medio,
+    más cuenta— y, si tiene al lado otra de su tamaño, las dos. [] sin ninguna (una cortada por el borde es de alguien que pasa)."""
+    ve = [tuple(float(q) for q in c[:4]) for c in caras or []]
+    ve = [c for c in ve if c[0] > 0.01 * w and c[0] + c[2] < 0.99 * w]
+    if not ve:
+        return []
+    medio = lambda c: c[0] + c[2] / 2.0
+    cuenta = lambda c: c[3] * (1.15 - abs(medio(c) / w - 0.5))
+    a = max(ve, key=cuenta)
+    otras = [c for c in ve if c is not a and 0.6 * a[3] <= c[3] <= a[3] / 0.6 and math.hypot(medio(c) - medio(a), c[1] - a[1]) <= 3.2 * a[3]]
+    van = [a] + ([max(otras, key=cuenta)] if otras else [])
+    lim = lambda v: min(1.0, max(0.0, v))
+    x0, y0 = lim(min(c[0] for c in van) / w), lim(min(c[1] for c in van) / h)
+    x1, y1 = lim(max(c[0] + c[2] for c in van) / w), lim(max(c[1] + c[3] for c in van) / h)
+    return [round(x0, 3), round(y0, 3), round(x1 - x0, 3), round(y1 - y0, 3)]
+
+
+class _Novios(threading.Thread):
+    """Contesta a la ventana («@novios») mientras dura el análisis o el armado: 30-40 ms por imagen, de UN hilo del procesador (ni la tarjeta ni la
+    sesión con la que el análisis reconoce a la gente). Nunca frena ni hace caer nada: sin modelo, la página se queda con el centro."""
+    va, candado, roto = None, threading.Lock(), False
+
+    @classmethod
+    def en_marcha(cls, log):
+        with cls.candado:
+            if cls.roto:
+                return
+            if cls.va is None or not cls.va.is_alive():
+                cls.va = cls()
+                cls.va.log = log
+                cls.va.start()
+            cls.va.log = log
+
+    def __init__(self):
+        super().__init__(name="novios", daemon=True)
+        self.fin, self.busca, self.sabe = threading.Event(), None, None
+        import atexit
+        atexit.register(self.para)                   # (que no lo pille a medio mirar el cierre del proceso)
+
+    def para(self):
+        self.fin.set()
+        if self.is_alive() and threading.current_thread() is not self:
+            self.join(1.0)
+
+    @staticmethod
+    def _sello(archivo):
+        try:
+            st = os.stat(archivo)
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
+    def run(self):
+        archivo, visto = _novios_pide(), None
+        while not self.fin.wait(NOVIOS_S):
+            sello = self._sello(archivo)
+            if sello is None or sello == visto:
+                continue
+            visto = sello
+            try:
+                self._contesta(_lee(archivo).get("v") or [], lambda: self._sello(archivo) != visto)
+            except Exception:                        # (sin el modelo o sin sus librerías: no se intenta más)
+                type(self).roto = True
+                return
+
+    def _contesta(self, piden, otra):
+        if self.sabe is None:
+            self.sabe = _lee(_novios_sabe())
+        ya = {k: self.sabe[k] for k in map(_de_novios, piden) if k in self.sabe}
+        if ya:
+            self.log(_linea("novios", "", ya))
+        nuevas = {}
+        for ruta in piden:
+            k = _de_novios(ruta)
+            if self.fin.is_set() or otra():          # ya pregunta por otras: las que falten vuelven a venir, detrás de esas
+                break
+            c = None if k in self.sabe else self._mira(ruta)
+            if c is not None:
+                self.sabe[k] = nuevas[k] = c
+                self.log(_linea("novios", "", {k: c}))
+        nuevas = {k: c for k, c in nuevas.items() if not k.startswith("escenas/")}      # (las copias de la ventana cambian de foto en cada trabajo)
+        if nuevas:
+            f = _novios_sabe()
+            _deja(f, dict(list({**_lee(f), **nuevas}.items())[-NOVIOS_GUARDA:]))
+
+    def _mira(self, ruta):
+        """[x, y, ancho, alto], [] si no sale nadie de frente, o None si la imagen ya no está."""
+        import numpy as np
+        from PIL import Image, ImageOps
+        if self.busca is None:
+            import types
+            import caras
+            import onnxruntime as ort
+            op = ort.SessionOptions()
+            op.log_severity_level, op.intra_op_num_threads, op.inter_op_num_threads = 3, 1, 1
+            ses = ort.InferenceSession(caras._ruta("face_detection_yunet_2023mar.onnx"), op, providers=["CPUExecutionProvider"])
+            # el MISMO caras.detectar, con su propia sesión: la del análisis puede ir en la tarjeta y con cola
+            self.busca = types.FunctionType(caras.detectar.__code__, dict(vars(caras), _sesion=lambda _n: ses, PUNTAJE_MIN=NOVIOS_DUDA), "detectar",
+                                            caras.detectar.__defaults__)
+            self.segura = caras.PUNTAJE_MIN
+        try:
+            with Image.open(ruta) as im0:
+                im0.draft("RGB", (640, 640))
+                im = ImageOps.exif_transpose(im0).convert("RGB")
+        except Exception:                            # (ya no está, o está a medias)
+            return None
+        im.thumbnail((640, 640))
+        hay = self.busca(np.asarray(im))
+        return la_pareja([c for c in hay if c[5] >= self.segura] or hay, im.width, im.height)
+
+
 # ================================================================== en la ventana
 _ARROBA = re.compile(r"^@(\w+)(?: (.+?))? \| (.*)$", re.S)
 # las demás líneas que mira (las del registro): lo que cuenta cada paso
@@ -569,6 +732,11 @@ class Datos:
 
     def terminar(self):
         self._cola.put(("terminar", "", RELOJ()))
+
+    def novios(self, urls):
+        """(datos_armado) La página va a enseñar esas imágenes («file:///…»): dónde están los novios en ellas."""
+        if urls and self._obra is not None and self._obra.is_alive():
+            self._cola.put(("novios", "\n".join(urls), RELOJ()))
 
     def ocupado(self):                               # ver_escena.py espera a que el hilo acabe lo suyo (y los cuadros a lo grande)
         o = self._obra
@@ -865,6 +1033,9 @@ class _Obra(threading.Thread):
         elif que == "terminar":
             self.vivo = self.espera = False
             self.entregar({"escena": ""}, parte=True)
+        elif que == "novios":
+            if self.vivo:
+                self._novios_en({u: self._archivo_de(u) for u in s.split("\n")})
         elif self.vivo:
             m = _ARROBA.match(s)
             if m:
@@ -939,10 +1110,59 @@ class _Obra(threading.Thread):
         self.moms, self._cifras_v = {}, None         # (de un trabajo a otro: con las mismas cuentas, el mural salía sin las suyas)
         self.llego = {}                              # escena -> cuándo llegó lo último suyo
         self.hay = set()                             # las escenas que ya tienen qué enseñar
+        self.nov, self.nov_url, self.nov_falta = _lee(_novios_sabe()), {}, {}      # dónde están los novios en cada imagen; las que enseña la página; las preguntadas
+        self.nov_isla, self.nov_va = None, {}
         self.k += 1
         self.entregar({"escena": "", "tomas": [], "dia": None, "caras": None, "personas": None, "mural": None, "muralv": None, "retrato": None,
                        "muralc": None, "lupa": None, "mira": None, "miraya": None, "mirag": None, "mejor": None, "oido": None, "oidoc": None,
-                       "nombres": None, "resumen": None, "carta": None, "vozya": None, "vozg": None, "vozc": None, "gusto": None})
+                       "nombres": None, "resumen": None, "carta": None, "vozya": None, "vozg": None, "vozc": None, "gusto": None, "novios": {}})
+
+    # ---------------------------------------------------------------- dónde están los novios en lo que enseña Isla (25-dic)
+    NOVIOS_VAN = 48            # las últimas imágenes que se le dieron a la página
+
+    @staticmethod
+    def _archivo_de(url):
+        from PySide6.QtCore import QUrl
+        return QUrl(str(url)).toLocalFile()
+
+    def _novios_en(self, de):
+        """de = {dirección: archivo} de las imágenes que la página va a enseñar. En `novios` va lo que se sabe de ellas, {dirección: [x, y, ancho,
+        alto]}; lo que no, se pregunta y llega con «@novios». La página de siempre no encuadra: solo para Isla."""
+        if getattr(self.v, "isla", None) is None:
+            return
+        falta = {}
+        for url, ruta in de.items():
+            if url and ruta:
+                k = _de_novios(ruta)
+                self.nov_url.pop(url, None)          # (la última, al final)
+                self.nov_url[url] = k
+                if k not in self.nov and k not in self.nov_falta:
+                    falta[k] = ruta
+        for u in list(self.nov_url)[:-self.NOVIOS_VAN]:
+            del self.nov_url[u]
+        if falta:                                    # lo último que se pide, primero (_Novios, en el proceso del análisis, mira este archivo)
+            self.nov_falta = dict(list({**falta, **self.nov_falta}.items())[:24])
+            _deja(os.path.join(self.salida, "novios.json"), {"v": list(self.nov_falta.values())})
+        self._manda_novios()
+
+    def _a_novios(self, _n, j, t):
+        self.nov.update(j)
+        for k in j:
+            self.nov_falta.pop(k, None)
+        self._manda_novios()
+
+    def _manda_novios(self):
+        va = {u: self.nov[k] for u, k in self.nov_url.items() if self.nov.get(k)}
+        if va != self.nov_va:
+            self.nov_va = va
+            self.entregar({"novios": va}, parte=True)
+
+    def _fotos_isla(self):
+        """Las fotos del evento que Isla va turnando en la sala y en sus páginas (isla.py las escoge)."""
+        fs = getattr(getattr(self.v, "isla", None), "_fotos", None)
+        if fs and fs != self.nov_isla:
+            self.nov_isla = list(fs)
+            self._novios_en({u: self._archivo_de(u) for u in self.nov_isla})
 
     @staticmethod
     def _caras_viejas(dias=45):
@@ -1131,6 +1351,7 @@ class _Obra(threading.Thread):
             return False
 
     def _tic(self, t):
+        self._fotos_isla()
         if not self.armando and self._ya_arma():     # (también si «Armar» empieza antes de «Conectando con DaVinci»: el juez y las voces)
             self.armando = t
         if self.armando and t - self.armando > 4.0:  # la página ya enseña otras escenas: aquí se suelta todo y se descansa
@@ -2203,8 +2424,10 @@ class _Obra(threading.Thread):
             es = [e for e in moms if not nota or self._creible(e, _frase(v))][:2] or (["sonrisa"] if "sonrisa" in (v[1] or "") else [])
             self.lupas_ya.add(i)
             self.lupas_n += 1
+            de = {self._ya(c[1], "lupa"): c[1], self.v._url_de_ruta(c[1]): c[1]}
+            self._novios_en(de)
             self.entregar({"lupa": {
-                "nota": nota, "frase": _subtitulo(_frase(v)), "id": self.lupas_n, "url": self._ya(c[1], "lupa"), "luz": self.v._url_de_ruta(c[1]), "x": round(self.mur.x[i], 1),
+                "nota": nota, "frase": _subtitulo(_frase(v)), "id": self.lupas_n, "url": list(de)[0], "luz": self.v._url_de_ruta(c[1]), "x": round(self.mur.x[i], 1),
                 "y": round(self.mur.y[i], 1), "w": round(self.mur.s[i] * 40.0, 2), "i": x.get("i", -1), "bien": v[2] == 1,
                 "icono": self._icono_no(v) if v[2] == 0 else self.ICONO[es[0]] if es else "",
                 "pista": " · ".join(q for q in [self._cuando(x, s, "") if x else "", _frase(v)] + ([self._porque(v)] if v[2] == 0 else [self.MOMENTO[e] for e in es]) if q)}}, parte=True)
@@ -2394,7 +2617,9 @@ class _Obra(threading.Thread):
             q[4] = self._pide_grande(*q[1:4])
         if q[4] == "" or q[4] in self.grandes:
             if self.grandes.get(q[4]):
-                self.entregar({self.escena + "g": {"id": q[0], "url": self._ya(self.grandes[q[4]], "grande")}}, parte=True)
+                u = self._ya(self.grandes[q[4]], "grande")
+                self._novios_en({u: q[3]})           # (es el mismo instante que el chico)
+                self.entregar({self.escena + "g": {"id": q[0], "url": u}}, parte=True)
             self.nitidos[self.escena] = None
 
     def _saca_grandes(self, pide):
@@ -2421,11 +2646,13 @@ class _Obra(threading.Thread):
                 self.mej_n += 1
                 paso = self.MEJOR_YA_S if self.ya else self.MEJOR_S
                 self.mej_s = paso * len(va) + 0.9
+                urls = [self._ya(self.grandes.get(c) or q[6], "mejor") for q, c in zip(va, claves)]
+                self._novios_en({u: q[6] for q, g in zip(va, urls) for u in (g, self.v._url_de_ruta(q[6]))})
                 self.entregar({"mejor": {"id": self.k * 1000 + self.mej_n, "paso": int(paso * 1000),
-                                         "f": [{"url": self._ya(self.grandes.get(c) or chico, "mejor"), "chico": self.v._url_de_ruta(chico),
+                                         "f": [{"url": g, "chico": self.v._url_de_ruta(chico),
                                                 "mom": self.PALABRA[m], "icono": self.ICONO[m], "nota": _nota(v), "i": self._x(n).get("i", -1),
                                                 "pista": " · ".join(q for q in (self._cuando(self._x(n), v[0], ""), _frase(v)) if q)}
-                                               for (_i, _s, m, _nm, n, v, chico), c in zip(va, claves)]}}, parte=True)
+                                               for (_i, _s, m, _nm, n, v, chico), g in zip(va, urls)]}}, parte=True)
                 if self.mej_n == 1:                  # recién terminada la pasada: es lo que toca
                     self._llega("mejor", t)
                 else:                                # las otras vueltas, cuando le toque en los ratos largos
@@ -2545,6 +2772,9 @@ class _Obra(threading.Thread):
             self._llega("mira", t)
         ya = lambda m: m[:2] + [self._ya(m[2])] + m[3:]          # (en `vistas` se queda su archivo: de memoria ya se habría ido al volver a verla)
         ms = d["marcas"]
+        con = [m for m in ms if m[2]]                # (los que enseña Isla: IslaTrabajo.qml, _pasa)
+        con = ([con[int(len(con) * 0.2)], con[int(len(con) * 0.6)]] if len(con) > 3 else con[:2]) + ([d["mejor"]] if d.get("mejor") else [])
+        self._novios_en({self._ya(m[2]): m[2] for m in con})
         self.entregar({"mira": dict(d, marcas=[ya(m) for m in ms], mejor=ya(d["mejor"]) if d.get("mejor") else None,
                                     luz=self.v._url_de_ruta(ms[len(ms) // 2][2]) if ms else "")}, parte=True)
 

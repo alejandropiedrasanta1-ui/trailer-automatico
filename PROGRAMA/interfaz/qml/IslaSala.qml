@@ -11,18 +11,20 @@ IslaPagina {
     readonly property bool contando: !!e.contando
     readonly property real x0: 836
     readonly property real ancho: 452
-    // --- el nombre (el lápiz dice que se puede cambiar)
+    // --- el nombre (el lápiz dice que se puede cambiar). Cuanto más largo, más chico y con las letras menos juntas; y el renglón nunca acaba en «&», «de» o «y»
+    readonly property real tamN: { var n = String(e.nombre || "").length; return n > 34 ? 42 : n > 12 ? 50 : 64 }
+    function une(t) { return String(t).split(/\s+/).map(function (w, j, l) { return w + (j === l.length - 1 ? "" : /^(&|y|e|de|del|la|las|los|xv)$/i.test(w) ? "\u00A0" : " ") }).join("") }
     IslaLlega {
         pg: s; n: 0; x: i.ex(s.x0 - 3); y: i.ey(160); width: (s.ancho + 3) * k; height: 128 * k
         Text {
-            id: nom; width: parent.width - 48 * k; height: parent.height; text: s.e.nombre || qsTr("Pon el nombre"); color: s.e.nombre ? "white" : "#9A9AA1"
-            font { family: i.familia; pixelSize: Math.max(1, 64 * k); weight: Font.DemiBold; letterSpacing: -2.1 * k }
-            wrapMode: Text.WordWrap; maximumLineCount: 2; fontSizeMode: Text.Fit; minimumPixelSize: Math.max(1, 26 * k); verticalAlignment: Text.AlignVCenter; lineHeight: 0.94
+            id: nom; width: parent.width - 48 * k; height: parent.height; text: s.e.nombre ? s.une(s.e.nombre) : qsTr("Pon el nombre"); color: s.e.nombre ? "white" : "#9A9AA1"
+            font { family: i.familia; pixelSize: Math.max(1, s.tamN * k); weight: Font.DemiBold; letterSpacing: -0.033 * s.tamN * k }
+            textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; fontSizeMode: Text.Fit; minimumPixelSize: Math.max(1, 26 * k); verticalAlignment: Text.AlignVCenter; lineHeight: 0.94
             scale: mn.pressed ? 0.985 : 1; transformOrigin: Item.Left; Behavior on scale { NumberAnimation { duration: 140 } }
         }
         IslaIcono { anchors { right: parent.right; verticalCenter: parent.verticalCenter } nombre: "lapiz"; tam: 26 * k; color: mn.containsMouse ? "white" : "#7A7A82"; Behavior on color { ColorAnimation { duration: 140 } } }
         MouseArea { id: mn; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: i.pide("nombre", 0) }
-        Accessible.role: Accessible.Button; Accessible.name: nom.text; Accessible.onPressAction: i.pide("nombre", 0)
+        Accessible.role: Accessible.Button; Accessible.name: s.e.nombre || nom.text; Accessible.onPressAction: i.pide("nombre", 0)
     }
     // --- lo que lleva el análisis, que corre mientras se elige: un aro al final del renglón de lo que trae; completo, su palomita
     IslaLlega {

@@ -52,7 +52,7 @@ IslaPagina {
     readonly property string cierre: String(d.final_nombre || "")
     property bool _vista: false                  // la intro se enseña sola la primera vez que se llega
     property string _que: ""
-    IslaMotionIntro { id: hace; x: i.ex(180); y: i.ey(100); width: 832 * k; height: 468 * k; k: h.k; fotos: { var r = [], j; if (!h.vive || !h.hay) return r; for (j = 7; j >= 0; j--) r.push(j === 0 && h.suya ? String(h.pl.portada) : h.foto(j)); return r } }
+    IslaMotionIntro { id: hace; donde: i.novios; x: i.ex(180); y: i.ey(100); width: 832 * k; height: 468 * k; k: h.k; fotos: { var r = [], j; if (!h.vive || !h.hay) return r; for (j = 7; j >= 0; j--) r.push(j === 0 && h.suya ? String(h.pl.portada) : h.foto(j)); return r } }
     readonly property bool tapa: hace.tapa       // (Isla.qml: mientras, la foto grande no se pinta debajo)
     Timer { id: turnoIntro; interval: 950; onTriggered: if (h.vive && h.hay) hace.haz(h._que === "Como la intro" ? h.intro : h._que) }
     function _haz(q, ms) { if (!vive || !q) return; _que = q; turnoIntro.interval = ms; turnoIntro.restart() }

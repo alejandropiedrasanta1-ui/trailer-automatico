@@ -91,7 +91,7 @@ Item {
     property int _contadas: 0
     Timer { interval: raiz._contadas ? 10000 : 2600; running: raiz.vivo && raiz.modo === "vacio" && !raiz.cuenta && !viaje.running && raiz._contadas < 8 && !pulsa.containsMouse && !aviso.ver
         onTriggered: { cuento.active = true; raiz._contadas++; raiz.cuenta = true; cuento.item.cuenta() } }
-    onModoChanged: { cuenta = false; _contadas = 0; if (cuento && cuento.item) cuento.item.calla(); if (modo !== "vacio" && modo !== "cerca") suelta_.restart() }
+    onModoChanged: { cuenta = false; _contadas = 0; if (modo === "sala") _turno = 0; if (cuento && cuento.item) cuento.item.calla(); if (modo !== "vacio" && modo !== "cerca") suelta_.restart() }
     onVivoChanged: if (!vivo) { cuenta = false; if (cuento && cuento.item) cuento.item.calla() }
     Timer { id: suelta_; interval: 700; onTriggered: if (raiz.modo !== "vacio") cuento.active = false }       // (sus fotos no se quedan en memoria)
     // ---- con la carpeta encima: se abre la boca de la carpeta de trazo
@@ -112,6 +112,13 @@ Item {
     Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#F6F6F8" } GradientStop { position: 1; color: "#E4E4E9" } } }
     function sueltaFondo() { fondo.visible = false; fondo.visible = true }      // (Mac: el sistema mueve la ventana y se queda con el «soltar»)
     MouseArea { id: fondo; anchors.fill: parent; onPressed: function (m) { if (m.y < Math.max(56, raiz.isla.y)) raiz.pide("mover", 0) } onDoubleClicked: function (m) { if (m.y < 64) raiz.pide("max", 0) } }
+
+    // ---- dónde están los novios en una foto: novios("file:///…") = [x, y, ancho, alto] de 0 a 1, o null (sin dato, al centro). De las del evento lo dice el proceso
+    // que las analiza (datos_analisis: «@novios»); de las libres, IslaPlantillaLibres. (Una función nueva con cada dato: quien la usa se entera)
+    IslaPlantillaLibres { id: libres }
+    readonly property var _nov: t && t.datosAnalisis && t.datosAnalisis.novios ? t.datosAnalisis.novios : null
+    readonly property var novios: { var n = _nov || ({}); return function (u) { return n[u] || libres.caja(u) } }
+    function enFoto() { return heroe.caja() }    // en la foto grande, en sus puntos (o null)
 
     // ---- la pieza y su sombra
     IslaForma { readonly property real mete: Math.min(16 * raiz.k, raiz.isla.height * 0.12); caja: Qt.rect(raiz.isla.x + mete, raiz.isla.y + mete * 0.6, raiz.isla.width - 2 * mete, raiz.isla.height - mete * 2.1); radio: raiz.islaR; sombra: 104 * raiz.k; fuerza: 0.25; color: "transparent" }
@@ -145,6 +152,7 @@ Item {
                 rotation: vu ? vu[3] : 0
                 fuente: raiz.modo === "horizontal" ? ho.portada : raiz.modo === "final" ? fi.principal : raiz.trabaja ? tr.toma || raiz.fotoE : raiz.fotoE
                 opacity: raiz.conFoto && fuente !== "" && !vuelan.espera && !(raiz.modo === "horizontal" && ho.tapa) ? (vu ? vu[4] : 1) : 0; visible: opacity > 0.004; Behavior on opacity { id: bh; enabled: !vuelan.va && !vuelan.espera; NumberAnimation { duration: bh.targetValue > 0.5 ? 260 : 130 } }
+                donde: raiz.novios; cerca: Math.max(0, Math.min(1, (300 * raiz.k - width) / (170 * raiz.k)))
                 viva: raiz.vivo; funde: raiz.modo === "horizontal" ? ho.funde : raiz.modo === "fino" || raiz.modo === "amplio" ? 260 : 460; pie: raiz.modo === "final" ? 1 : raiz.modo === "amplio" ? 0.55 : 0; Behavior on pie { NumberAnimation { duration: 300 } }
             }
             // sin fotos todavía: su hueco
@@ -173,7 +181,7 @@ Item {
     readonly property var fotosE: e.fotos || []
     readonly property string fotoE: fotosE.length ? String(fotosE[_turno % fotosE.length]) : ""
     onFotosEChanged: _turno = 0
-    Timer { interval: 5200; repeat: true; running: raiz.vivo && raiz.modo === "sala" && raiz.fotosE.length > 1; onTriggered: raiz._turno++ }
+    Timer { interval: 5200; repeat: true; running: raiz.vivo && raiz.modo === "sala" && raiz.fotosE.length > 1 && raiz._turno < 2 * raiz.fotosE.length; onTriggered: raiz._turno++ }      // (vistas dos veces, se quedan quietas: no toda la noche)
 
     // ---- lo ya hecho: ver, retocar o sacar de nuevo
     Row {
@@ -219,8 +227,10 @@ Item {
 
     // ---- la ventana: el menú del programa y sus tres botones
     component Cristal: Item { id: cr; property string icono: ""; property real m: 20; property bool rojo: false; property bool punto: false; signal clic(); width: 44; height: 44
+        // (en una ventana baja la pieza llega hasta aquí arriba: el icono, gris oscuro sobre negro, no se veía)
+        readonly property bool negro: { var q = raiz.isla, r = raiz.islaR, c = mapToItem(raiz, width / 2, height / 2), dx = Math.max(q.x + r - c.x, c.x - q.x - q.width + r), dy = Math.max(q.y + r - c.y, c.y - q.y - q.height + r); return raiz.width > 0 && Math.max(dx, dy) < r && !(dx > 0 && dy > 0 && dx * dx + dy * dy > r * r) }
         Rectangle { anchors { fill: parent; margins: 3 } radius: width / 2; antialiasing: true; color: cr.rojo && mc.containsMouse ? "#E5484D" : "black"; opacity: cr.rojo && mc.containsMouse ? 1 : mc.containsMouse ? 0.08 : 0; Behavior on opacity { NumberAnimation { duration: 130 } } }
-        IslaIcono { anchors.centerIn: parent; nombre: cr.icono; tam: cr.m; color: cr.rojo && mc.containsMouse ? "white" : "#3A3A3F"; grosor: 1.6 }
+        IslaIcono { anchors.centerIn: parent; nombre: cr.icono; tam: cr.m; color: cr.rojo && mc.containsMouse ? "white" : cr.negro ? "#D6D6DB" : "#3A3A3F"; grosor: 1.6 }
         Rectangle { visible: cr.punto; x: parent.width - 14; y: 9; width: 8; height: 8; radius: 4; color: "#E5484D"; antialiasing: true }
         MouseArea { id: mc; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cr.clic() }
         Accessible.role: Accessible.Button; Accessible.name: ({ "registro": qsTr("Registro"), "min": qsTr("Minimizar"), "max": qsTr("Maximizar"), "x": qsTr("Cerrar") })[cr.icono]; Accessible.onPressAction: cr.clic() }
