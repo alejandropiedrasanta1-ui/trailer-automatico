@@ -231,11 +231,17 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/disco" -force >/dev/null || true
           codesign --verify --deep /Applications/TrailerAutomatico.app && echo "firma bien"
           find /Applications/TrailerAutomatico.app -name version.txt | head -1 | xargs cat
-      - name: A donde se conecta
+      # (25-dic, VISTO con la 1.9.148: parada al abrir) con la prueba gratis ya empezada y sin ningun editor, que es como lo tiene un cliente nuevo
+      - name: Que abra y conteste
+        run: python3 PROGRAMA/herramientas/vigilar_red.py --abre --programa /Applications/TrailerAutomatico.app --salida prueba/abre
+      - name: A donde se conecta mientras analiza
         run: |
-          EXTRA="--armar"
+          EXTRA=""
           [ -z "$COMPILACION" ] && case "$DESDE" in 1.9.14[0-7]|1.9.1[0-3][0-9]) EXTRA="--rojo";; esac
-          python3 PROGRAMA/herramientas/vigilar_red.py --programa /Applications/TrailerAutomatico.app --salida prueba $EXTRA
+          python3 PROGRAMA/herramientas/vigilar_red.py --programa /Applications/TrailerAutomatico.app --salida prueba/analiza $EXTRA
+      - name: A donde se conecta mientras hace un video
+        if: ${{ !cancelled() && inputs.compilacion != '' }}
+        run: python3 PROGRAMA/herramientas/vigilar_red.py --programa /Applications/TrailerAutomatico.app --salida prueba/arma --armar --fotos 60 --minutos 2
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -10,6 +10,8 @@ privacidad promete que no manda estadísticas a nadie: esto es lo que lo comprue
       --armar            además arma y hace el video de 1 min, sin DaVinci. Solo en GitHub: empieza ahí los 3 días de prueba
       --con-ias          el paquete de IA ya está puesto: no se le quita bajar lo que falte, y si baja algo es que falta
       --administrador    en Windows, enciende el registro de DNS (solo en GitHub: cambia el equipo mientras dura)
+      --abre             nada más abrirlo de cuatro maneras (como siempre, sin editor, con la prueba gratis, y las dos) y ver que contesta; si se
+                         queda parado, saca en qué. Solo en GitHub (VISTO con la 1.9.148 en Mac: parada al abrir)
       --rojo             se espera rojo: sale con 0 si ve a Google. Es la prueba de la prueba, con la 1.9.147
 
 Sale con 0 si todo está en la LISTA, con 1 si hay algo de fuera y con 2 si la prueba NO VALE (no analizó, o la captura no vio las dos
@@ -658,6 +660,30 @@ class Programa:
         except (OSError, ValueError, KeyError) as e:
             return {"ok": False, "motivo": "no contesta: %s" % e}
 
+    def que_le_pasa(self, salida):
+        """Si no contesta: ¿sigue vivo?, qué está haciendo por dentro (Mac: sample), la pantalla y todo lo que dejó escrito."""
+        vivo = self.p.poll() is None
+        os.makedirs(salida, exist_ok=True)
+        if MAC:
+            ps, suyos = procesos_mac(), [self.p.pid]                 # (¿espera a un hijo, un «security» u «osascript» con un cuadro de macOS?)
+            for p in suyos:
+                suyos += [h for h, (padre, _o) in ps.items() if padre == p]
+            with open(os.path.join(salida, "procesos.txt"), "w", encoding="utf-8") as f:
+                f.write("\n".join("%d (de %d)  %s" % (p, ps[p][0], ps[p][1][:300]) for p in suyos if p in ps))
+                f.write("\n\nTodo lo demás:\n" + "\n".join("%d (de %d)  %s" % (p, d, o[:160]) for p, (d, o) in sorted(ps.items()) if p not in suyos))
+            for p in suyos[:6] if vivo else ():
+                subprocess.run(["sudo", "-n", "sample", str(p), "4", "-mayDie", "-file", os.path.join(salida, "por_dentro_%d.txt" % p)],
+                               capture_output=True, timeout=90)
+            subprocess.run(["screencapture", "-x", os.path.join(salida, "pantalla.png")], capture_output=True, timeout=60)
+            for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/%s*" % CASA)):
+                shutil.copy2(f, salida)
+        for a in (os.path.join(self.datos, "registro"), os.path.join(self.zona, "programa.txt")):
+            if os.path.isdir(a):
+                shutil.copytree(a, os.path.join(salida, "registro"), dirs_exist_ok=True)
+            elif os.path.exists(a):
+                shutil.copy2(a, salida)
+        return "sigue abierto, sin contestar" if vivo else "se cerró solo, con el código %s" % self.p.returncode
+
     def registro(self):
         try:
             with open(os.path.join(self.datos, "registro", "registro.log"), encoding="utf-8", errors="replace") as f:
@@ -675,6 +701,35 @@ def empezar_prueba():
     import rutas  # noqa: F401
     import prueba_gratis
     prueba_gratis._guardar(0.0, time.time(), 0.0, 0)
+
+
+def abre(args, salida, di):
+    """¿Abre y contesta, también con la prueba gratis en marcha y sin ningún editor? 20 s con cada una, y que siga contestando al final."""
+    mal = 0
+    for nombre, propio, prueba in (("como siempre", 0, 0), ("sin editor", 1, 0), ("con la prueba gratis", 0, 1), ("con la prueba gratis y sin editor", 1, 1)):
+        if prueba:
+            empezar_prueba()
+        pg = Programa(args[args.index("--programa") + 1], tempfile.mkdtemp(prefix="trailer_abre_"), [])
+        if propio:
+            pg.env["TRAILER_EDITOR"] = "propio"
+        t0, primera = time.time(), None
+        pg.abre()
+        while time.time() - t0 < (90 if primera is None else primera + 20) and pg.p.poll() is None:
+            if pg.pide("estado").get("version") and primera is None:
+                primera = time.time() - t0
+            time.sleep(0.5)
+        e = pg.pide("estado")
+        if e.get("version") and primera is not None:
+            di("OK", "%s: abre y contesta a los %.0f s (%s · %s)" % (nombre, primera, e["version"], e.get("titulo")))
+        else:
+            mal += 1
+            di("FALLA", "%s: %s" % (nombre, pg.que_le_pasa(os.path.join(salida, nombre.replace(" ", "_")))))
+        if pg.p.poll() is None:
+            pg.p.terminate()
+            time.sleep(4)
+            if pg.p.poll() is None:
+                pg.p.kill()
+    return 1 if mal else 0
 
 
 def main(args):
@@ -695,6 +750,8 @@ def main(args):
     def bien(si, texto, si_no="NO VALE"):
         di("OK" if si else si_no, texto)
         return si
+    if "--abre" in args:
+        return abre(args, salida, di)
     zona = tempfile.mkdtemp(prefix="trailer_red_")
     pg = Programa(opcion("--programa"), zona, args)
     captura = CapturaWindows(salida, "--administrador" in args) if WIN else CapturaMac(salida)
@@ -712,11 +769,11 @@ def main(args):
         raiz = pg.abre()
         nuestros = Nuestros(raiz, pg.exe)
         t0 = time.time()
-        while time.time() - t0 < 180 and not pg.pide("estado").get("version"):
+        while time.time() - t0 < 180 and not pg.pide("estado").get("version") and pg.p.poll() is None:
             nuestros.mira()
             time.sleep(1)
         e = pg.pide("estado")
-        if not bien(e.get("version"), "el programa abre y contesta (%s)" % (e.get("version") or e.get("motivo"))):
+        if not bien(e.get("version"), "el programa abre y contesta (%s)" % (e.get("version") or "%s: %s" % (e.get("motivo"), pg.que_le_pasa(salida)))):
             return 2
         r = {}
         for _ in range(20):                                          # (recién abierto puede pedir unos segundos)
