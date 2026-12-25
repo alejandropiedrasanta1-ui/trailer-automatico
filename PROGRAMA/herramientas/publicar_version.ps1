@@ -75,7 +75,7 @@ if (-not $SinMac) {
         $tmp = Join-Path $pub "dmg_$ver"
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
         gh run download $id --repo $REPO_CODIGO -D $tmp
-        Get-ChildItem $tmp -Recurse -File | Where-Object { $_.Name -like "Actualizar_*_$ver.dmg" -or $_.Name -like "Actualizar_*_$ver.dmg.sha256" } |
+        Get-ChildItem $tmp -Recurse -File | Where-Object { $_.Name -match "^Actualizar_.*_$([regex]::Escape($ver))\.dmg(\.sha256|\.macos)?$" } |
             Move-Item -Destination $pub -Force
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
@@ -116,7 +116,11 @@ function Archivo($ruta) {
        tam = (Get-Item $ruta).Length }
 }
 $archivos = [ordered]@{ windows = (Archivo $exe) }
-foreach ($k in $dmgs.Keys) { $archivos[$k] = (Archivo $dmgs[$k]) }
+foreach ($k in $dmgs.Keys) {
+    $archivos[$k] = (Archivo $dmgs[$k])
+    # (25-dic) el macOS que pide de verdad (sale de los binarios, minimo_macos.py): el actualizador no le baja a una Mac lo que no abriría
+    if (Test-Path "$($dmgs[$k]).macos") { $archivos[$k].macos = (Get-Content "$($dmgs[$k]).macos" -Raw).Trim() }
+}
 $manifiesto = [ordered]@{ estable = [ordered]@{ version = $ver; notas = $Notas; fecha = (Get-Date -Format "yyyy-MM-dd"); archivos = $archivos } }
 $json = Join-Path $pub "version.json"
 $manifiesto | ConvertTo-Json -Depth 6 | Set-Content $json -Encoding utf8NoBOM

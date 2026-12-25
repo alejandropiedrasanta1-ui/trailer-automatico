@@ -50,6 +50,11 @@ EN = {
     "Boda": "Wedding", "XV años": "Quinceañera", "Sí": "Yes", "No": "No", "Cerrar": "Close", "Listo": "Done", "Copiar": "Copy", "Borrar": "Delete", "Liberar": "Free up", "Quitarlo": "Remove it", "Traerlo": "Bring it back",
     "Abrir videos terminados": "Open finished videos", "cosa para revisar": "thing to review", "cosas para revisar": "things to review",
     # (25-dic) el estilo «Isla»
+    "Sin ese permiso no puedo apagar la Mac.": "Without that permission I can’t shut down the Mac.",
+    "Pulsa «Permitir» y la apago al terminar.": "Click “Allow” and I’ll shut it down when I’m done.",
+    "macOS te va a preguntar": "macOS is about to ask you",
+    "Sin permiso en el Escritorio: elige otra carpeta en Ajustes.": "No access to the Desktop: choose another folder in Settings.",
+    "Para apagar la Mac al terminar, dale el permiso: menú del logo > «Apagar la PC al terminar».": "To shut down the Mac when done, grant the permission: logo menu > “Shut down when done”.",
     "¿Retocar un video? Pulsa «Plantillas».": "Want to tweak a video? Click “Templates”.",
     "Estrellas": "Stars", "Igualar luz": "Match light", "Lista para tu proyecto": "Ready for your project", "Recoger": "Collapse", "Videos verticales": "Vertical videos",
     "Registro": "Log", "Minimizar": "Minimize", "Maximizar": "Maximize", "Editar": "Edit", "Agregar otra carpeta": "Add another folder", "Cancelar la copia": "Cancel the copy", "Cola de eventos": "Event queue",

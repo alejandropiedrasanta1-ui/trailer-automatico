@@ -113,6 +113,17 @@ def leer_manifiesto(timeout=12):
         return json.loads(r.read(2_000_000).decode("utf-8"))
 
 
+def macos_sirve(minimo):
+    """(25-dic) ¿Esta Mac puede abrir una versión que pide ese macOS («14.4»)? Lo dice el manifiesto (archivos.mac_arm64.macos, del
+    Info.plist recién compilado). Sin el dato, o fuera de una Mac, sí."""
+    if not rutas.ES_MAC or not minimo:
+        return True
+    mio, pide = ([int(x) for x in re.findall(r"\d+", str(v))[:2]] for v in (platform.mac_ver()[0], minimo))
+    if mio[:1] == [16]:                      # macOS 26 le dice «16» a los programas hechos con herramientas de antes: no existe un macOS 16
+        mio = [26, 0]
+    return not mio or not pide or mio >= pide
+
+
 def comprobar(version_local=None, timeout=12):
     """{'estado': 'al_dia'|'nueva'|'error', 'version', 'notas', 'archivo': {url, sha256, tam}|None, 'mensaje'}"""
     local = version_local or rutas.version()
@@ -130,6 +141,10 @@ def comprobar(version_local=None, timeout=12):
         res["estado"] = "al_dia"
     elif not archivo or not archivo.get("url") or not re.fullmatch(r"[0-9a-f]{64}", str(archivo.get("sha256", ""))):
         res.update(estado="error", mensaje="la versión %s no trae instalador para este equipo" % remota)
+    elif not macos_sirve(archivo.get("macos")):
+        # no se baja una versión que después no abre: la de ahora sigue funcionando
+        res.update(estado="error", mensaje="la versión %s pide macOS %s: actualiza tu Mac (gratis) en Ajustes del Sistema > General" % (
+            remota, archivo["macos"]))
     else:
         res["estado"] = "nueva"
     return res

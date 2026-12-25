@@ -4234,7 +4234,8 @@ def eventos_con_plantillas():
     actual = leer_estado().get("evento")
     carpetas = []
     try:
-        for f in os.listdir(rutas.SALIDA):
+        import permisos                               # (25-dic) el Escritorio de una Mac no se lee hasta que haga falta
+        for f in (os.listdir(rutas.SALIDA) if permisos.salida_vista() else ()):
             p = os.path.join(rutas.SALIDA, f)
             if f.startswith(rutas.PREFIJO_TERMINADO) and os.path.isdir(os.path.join(p, rutas.PLANTILLAS_EVENTO)):
                 carpetas.append((os.path.getmtime(p), f[len(rutas.PREFIJO_TERMINADO):]))

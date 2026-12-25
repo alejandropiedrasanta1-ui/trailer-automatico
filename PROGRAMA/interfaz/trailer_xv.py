@@ -2937,7 +2937,7 @@ def app():
                                                    "*.mov"))     # (mejora 2506) en sus carpetas
                           if re.search(r"VIDEO FINAL (HORIZONTAL )?(1|15|30) MIN\.mov$", v, re.I)
                           or (re.search(r"[\\/](TRAILER FINAL|VIDEO LARGO) [^\\/]*\.mov$", v, re.I)  # (1.9.41)
-                              and "VERTICAL" not in os.path.basename(v).upper())]
+                              and "VERTICAL" not in os.path.basename(v).upper())] if __import__("permisos").salida_vista() else []
                 if videos:
                     vid = max(videos, key=os.path.getmtime)
                     jpg = os.path.join(rutas.DATOS, "vistas", "plantilla1.jpg")
@@ -5961,7 +5961,8 @@ def app():
             TERMINADO más nuevos, cuántos eventos hay en la cola). Se llama en un hilo (_leer_menu_fondo)."""
             try:
                 hechos = []
-                for e in os.scandir(rutas.SALIDA):
+                import permisos                       # (25-dic) el Escritorio de una Mac no se lee hasta que haga falta: macOS pregunta
+                for e in (os.scandir(rutas.SALIDA) if permisos.salida_vista() else ()):
                     if e.is_dir() and e.name.startswith(rutas.PREFIJO_TERMINADO):
                         hechos.append((e.name, e.path, e.stat().st_mtime))
                 hechos = sorted(hechos, key=lambda h: -h[2])[:8]
@@ -8825,6 +8826,23 @@ def app():
                     if que == "editado":
                         self._renderizar_editado()
                         return
+            if rutas.ES_MAC and not getattr(self, "_salida_ok", False):
+                # (25-dic) los terminados van al Escritorio y macOS pregunta la primera vez: AHORA, con la persona delante, y no al
+                # guardar el primer video, quizá horas después y sin nadie (el armado se quedaba esperando)
+                import permisos
+
+                def dejo(deja, _error):
+                    self._salida_ok = bool(deja)
+                    if deja:
+                        self._play(auto)
+                    else:
+                        registro.info("▶ no arranca: macOS no deja guardar en el Escritorio")
+                        self._avisar("Sin permiso en el Escritorio: elige otra carpeta en Ajustes.", "warn")
+                if not permisos.salida_vista():
+                    no_arranca("macOS pide permiso para guardar en el Escritorio: contéstalo en la Mac y arranca solo")
+                    qt_kit.correr_en_hilo(self, permisos.pedir_salida, dejo)
+                    return
+                self._salida_ok = True
             op = self._guardar()
             # (9-dic) la API puede pedir «armar sin render» para ESTE armado (`api_local.armar(render=False)`): el
             # interruptor ya no existe en Ajustes (2-dic) y `render: false` se ignoraba (renderizó 5 videos de más)
@@ -10844,10 +10862,34 @@ def app():
             logo > «Apagar la PC al terminar»: vale para ESTE armado (no se guarda: al abrir otra vez está apagado).
             Solo apaga si el armado termina bien y la cola de eventos queda vacía; avisa APAGAR_AVISO_S antes con
             «No apagar» y Windows aún da su minuto (shutdown /t 60; «No apagar» lo cancela con shutdown /a)."""
+            if si and rutas.ES_MAC and not getattr(self, "_mac_apaga", False):
+                self._pedir_apagar_mac()             # (25-dic) macOS pregunta al ELEGIRLO, con la persona delante
+                return
             self._apagar_al_final = bool(si)
             registro.info("Apagar la PC al terminar: %s." % ("pedido" if si else "quitado"))
             self._avisar("La PC se apagará al terminar (si sale bien y no hay más eventos en la cola)." if si else
                          "La PC ya no se apaga al terminar.")
+
+        def _pedir_apagar_mac(self):
+            """(25-dic) macOS solo deja apagar la Mac si la persona lo permite: se pregunta ahora, con nuestro aviso antes, y no al abrir
+            el programa (salía encima de la ventana, sin saber para qué)."""
+            import permisos
+
+            def queda(puede):
+                if puede:
+                    self._mac_apaga = True
+                    self._poner_apagar(True)
+                else:
+                    registro.info("Apagar la Mac al terminar: macOS no dio el permiso.")
+                    self._avisar("Sin ese permiso no puedo apagar la Mac.", "warn")
+
+            def visto(puede, _error):
+                if puede:
+                    queda(True)
+                elif self._popup("Pulsa «Permitir» y la apago al terminar.", ("Continuar", "Ahora no"), "info",
+                                 "macOS te va a preguntar", icono="candado", mas="") == 0:
+                    qt_kit.correr_en_hilo(self, permisos.pedir_para_apagar, lambda r, e: queda(bool(r) and e is None))
+            qt_kit.correr_en_hilo(self, permisos.para_apagar, visto)
 
         def _apagar_si_toca(self):
             if not getattr(self, "_apagar_al_final", False):

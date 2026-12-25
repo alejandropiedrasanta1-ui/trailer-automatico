@@ -644,7 +644,10 @@ def armar(versiones=None, vertical=None, render=None, apagar=None):
             return {"ok": False, "motivo": motivo}
         # (21-dic, mejora 2509) como el menú del logo > «Apagar la PC al terminar»: solo este armado, solo si sale bien
         if apagar is not None and hasattr(v, "_poner_apagar"):
-            v._poner_apagar(bool(apagar))
+            if apagar and rutas.ES_MAC and __import__("permisos").para_apagar() is not True:
+                v._avisar("Para apagar la Mac al terminar, dale el permiso: menú del logo > «Apagar la PC al terminar».", "warn")
+            else:                                    # (25-dic) sin ese permiso saldría el cuadro de macOS con nadie delante
+                v._poner_apagar(bool(apagar))
         return {"ok": True, "mensaje": "armado empezado: %s%s" % (
             v._texto_versiones(), "; la PC se apaga al terminar bien" if getattr(v, "_apagar_al_final", False) else "")}
     return _y_foto(hacer)
