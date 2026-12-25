@@ -375,7 +375,10 @@ jobs:
               && unzip -o -q "$RUNNER_TEMP/$B.zip" -d "$RUNNER_TEMP/ff" && chmod +x "$RUNNER_TEMP/ff/$B" || echo "AVISO: no pude bajar $B"
           done
           echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
+      - name: En ingles no se queda parado al abrir, con el codigo
+        run: python3 PROGRAMA/herramientas/probar_traductor.py --antes
       - name: Los dos estilos, con el codigo
+        if: ${{ !cancelled() }}
         run: python3 PROGRAMA/compilar/mac/probar_estilos.py --salida prueba/codigo
       - name: Los 3 dias de prueba gratis, con el codigo
         if: ${{ !cancelled() }}
