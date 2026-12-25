@@ -1,7 +1,7 @@
 # construir.ps1 - Compila el "Trailer automatico" y crea su instalador .exe para Windows.
 #   1. icono   2. PyInstaller (carpeta, sin consola, con ffmpeg y recursos)   3. autoprueba del .exe
 #   4. zip del programa   5. instalador C# (csc de Windows)   6. instalador (.exe de 1 MB) + programa (.dat)
-# Resultado: <carpeta principal>\3 INSTALADORES\Windows\Instalar Trailer automatico <version>.exe y su .dat
+# Resultado: <carpeta principal>\INSTALADORES\Windows\Instalar Trailer automatico <version>.exe y su .dat
 #   El programa va en el .dat de al lado para que el .exe abra AL INSTANTE: con los 560 MB dentro, el antivirus de
 #   Windows lo revisaba entero antes de dejarlo arrancar (8 s o mas sin ver nada). Los dos archivos van juntos.
 #   La actualizacion publica (datos\publicar) sigue siendo un solo .exe con el zip pegado: se instala sola.
@@ -20,7 +20,7 @@ $dist = Join-Path $trabajo "dist"
 # iba con él al quitarlo
 $comun = git -C $base rev-parse --path-format=absolute --git-common-dir 2>$null
 $principal = if ($comun -and (Split-Path $comun -Leaf) -eq ".git") { Split-Path $comun -Parent } else { $base }
-$salida = Join-Path $principal "3 INSTALADORES\Windows"
+$salida = Join-Path $principal "INSTALADORES\Windows"
 $t0 = Get-Date
 function Paso($m) { Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $t0), $m) }
 

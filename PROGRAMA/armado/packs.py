@@ -897,7 +897,7 @@ def carpetas_packs():
     """Donde viven los packs de video de la persona (PLUGINS: fuera del repo). TRAILER_PACKS_DIR, DATOS/packs (en el
     programa instalado, un enlace a PLUGINS) y, desde el codigo, la carpeta PLUGINS al lado de PROGRAMA."""
     import rutas
-    # (1.9.40) la carpeta vive en PROGRAMA/plugins (la raiz solo lleva PROGRAMA y 3 INSTALADORES); PLUGINS en la raiz,
+    # (1.9.40) la carpeta vive en PROGRAMA/plugins (la raiz solo lleva PROGRAMA y INSTALADORES); PLUGINS en la raiz,
     # por si queda de antes
     out = [os.environ.get("TRAILER_PACKS_DIR") or "", os.path.join(rutas.DATOS, "packs"),
            os.path.join(rutas.PROGRAMA, "plugins"), os.path.join(os.path.dirname(rutas.PROGRAMA), "PLUGINS")]

@@ -7,7 +7,7 @@ otra del instalador»):
   TRAILER XV AUTOMATICO/
     PROGRAMA/                                      <- codigo, recursos y datos; el trabajo POR DENTRO, como instalado:
       datos/trabajo/1 MATERIAL/  FOTOS · VIDEOS · DRON · ANTERIORES
-    3 INSTALADORES/                                <- Windows (.exe + .dat) y Mac (.dmg)
+    INSTALADORES/                                <- Windows (.exe + .dat) y Mac (.dmg)
   Lo terminado sale en el Escritorio, igual que instalado: «EVENTO TERMINADO - <evento>».
 
 Instalado (.exe / .app), desde la 1.5.7 (la persona, 2026-11-16: «el usuario no debe tener nada a la vista, solo la carpeta
@@ -413,7 +413,7 @@ def guardar_config(d):
 
 def _base():
     """La carpeta de trabajo (1 MATERIAL): POR DENTRO (datos/trabajo), nada a la vista. Desde el codigo tambien (16-nov:
-    la carpeta del proyecto solo tiene PROGRAMA y 3 INSTALADORES): PROGRAMA/datos/trabajo."""
+    la carpeta del proyecto solo tiene PROGRAMA y INSTALADORES): PROGRAMA/datos/trabajo."""
     if os.environ.get("TRAILER_BASE"):
         return os.path.abspath(os.environ["TRAILER_BASE"])
     return os.path.join(DATOS, "trabajo")

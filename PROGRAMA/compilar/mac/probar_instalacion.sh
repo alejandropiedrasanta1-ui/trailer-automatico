@@ -18,8 +18,8 @@ foto() { screencapture -x "$SAL/$1.png" 2>/dev/null || true; }
 APP_BIN="TrailerAutomatico.app/Contents/MacOS/TrailerAutomatico"
 : > "$SAL/resultado.txt"
 
-DMG="$(ls "$BASE/3 INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
-[ -f "$DMG" ] || { falla "no hay .dmg en 3 INSTALADORES/Mac"; exit 1; }
+DMG="$(ls "$BASE/INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
+[ -f "$DMG" ] || { falla "no hay .dmg en INSTALADORES/Mac"; exit 1; }
 echo "dmg: $DMG"
 echo "usuario frente a la Mac: $(stat -f%Su /dev/console)"
 MONTAJE="$(hdiutil attach "$DMG" -nobrowse -noverify | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"

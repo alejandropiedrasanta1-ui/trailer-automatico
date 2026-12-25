@@ -1,7 +1,7 @@
 # Tráiler automático · CINEMA PRODUCTIONS
 # compilar/mac/construir_desde_windows.ps1 — arma los instaladores de Mac DESDE WINDOWS (como CineSlide): Windows no puede
 # compilar para Mac, así que lanza «Instaladores Mac» (.github/workflows/mac.yml) en las Mac de GitHub (SOLO Apple Silicon: regla),
-# espera y deja los .dmg en «3 INSTALADORES\Mac» (quita los de versiones anteriores) y las capturas de la ventana del
+# espera y deja los .dmg en «INSTALADORES\Mac» (quita los de versiones anteriores) y las capturas de la ventana del
 # instalador en PROGRAMA\datos\capturas_mac.
 #   pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1            el de la persona («Doble clic para instalar»)
 #   pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1 -Publico   el de las actualizaciones (sin música)
@@ -45,7 +45,7 @@ if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 gh run download $id -D $tmp
 if ($LASTEXITCODE) { throw 'No se pudieron bajar los instaladores de GitHub' }
 
-$salida = Join-Path $base '3 INSTALADORES\Mac'
+$salida = Join-Path $base 'INSTALADORES\Mac'
 New-Item -ItemType Directory -Force $salida | Out-Null
 $dmgs = @(Get-ChildItem $tmp -Recurse -Filter *.dmg)
 if (-not $dmgs) { throw 'La compilación no dejó ningún .dmg' }

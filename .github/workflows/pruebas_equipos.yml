@@ -89,16 +89,16 @@ jobs:
               echo "todavia no ha salido la compilacion $COMPILACION"; sleep 30
             done
             gh run download "$COMPILACION" --repo "$GITHUB_REPOSITORY" --pattern 'Trailer-automatico-Mac-*' --dir "$RUNNER_TEMP/bajado"
-            mkdir -p "3 INSTALADORES/Mac"
-            find "$RUNNER_TEMP/bajado" -type f -exec mv {} "3 INSTALADORES/Mac/" \;
-            cd "3 INSTALADORES/Mac"; ls -la; shasum -a 256 -c *.sha256
+            mkdir -p "INSTALADORES/Mac"
+            find "$RUNNER_TEMP/bajado" -type f -exec mv {} "INSTALADORES/Mac/" \;
+            cd "INSTALADORES/Mac"; ls -la; shasum -a 256 -c *.sha256
             exit 0
           fi
           URL=$(curl -sL https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json \
             | python3 -c 'import json,sys; a=json.load(sys.stdin)["estable"]["archivos"]; print(a["mac_arm64"]["url"])')
-          mkdir -p "3 INSTALADORES/Mac"
-          curl -sL "$URL" -o "3 INSTALADORES/Mac/$(basename "$URL")"
-          ls -la "3 INSTALADORES/Mac"
+          mkdir -p "INSTALADORES/Mac"
+          curl -sL "$URL" -o "INSTALADORES/Mac/$(basename "$URL")"
+          ls -la "INSTALADORES/Mac"
       - name: Instalar y probar
         env:
           PROBAR_EXTRA: '1'
@@ -145,10 +145,10 @@ jobs:
           DESDE: ${{ inputs.desde }}
         run: |
           echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · desde la $DESDE"
-          mkdir -p "3 INSTALADORES/Mac"
+          mkdir -p "INSTALADORES/Mac"
           N="Actualizar_Trailer_automatico_Mac_AppleSilicon_$DESDE.dmg"
-          curl -fsSL "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$DESDE/$N" -o "3 INSTALADORES/Mac/$N"
-          ls -la "3 INSTALADORES/Mac"
+          curl -fsSL "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$DESDE/$N" -o "INSTALADORES/Mac/$N"
+          ls -la "INSTALADORES/Mac"
       - name: Servir la nueva desde aqui, sin publicarla
         if: ${{ inputs.manifiesto != '' }}
         env:

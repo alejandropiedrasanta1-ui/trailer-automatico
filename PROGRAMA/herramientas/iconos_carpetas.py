@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 iconos_carpetas.py - Pone a las carpetas del proyecto el icono negro de CINEMA PRODUCTIONS con su nombre (igual que
-en CINESLIDE): la raiz, PROGRAMA, 3 INSTALADORES y las carpetas de dentro de esas dos. Solo Windows.
+en CINESLIDE): la raiz, PROGRAMA, INSTALADORES y las carpetas de dentro de esas dos. Solo Windows.
 
   python PROGRAMA/herramientas/iconos_carpetas.py            pone (o rehace) los iconos
   python PROGRAMA/herramientas/iconos_carpetas.py --quitar   los quita
@@ -35,7 +35,7 @@ def carpetas():
 
 
 def rotulo(carpeta):
-    """`3 INSTALADORES` -> INSTALADORES, `recursos_protegidos` -> RECURSOS PROTEGIDOS."""
+    """`INSTALADORES` -> INSTALADORES, `recursos_protegidos` -> RECURSOS PROTEGIDOS."""
     palabras = os.path.basename(carpeta).replace("_", " ").upper().split()
     if len(palabras) > 1 and palabras[0].isdigit():
         palabras = palabras[1:]

@@ -95,8 +95,8 @@ con_el_boton() {
 DE_SIEMPRE="https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json"
 PUBLICADA_JSON="${PUBLICADA_JSON:-$DE_SIEMPRE}"
 
-DMG="$(ls "$BASE/3 INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
-[ -f "$DMG" ] || { falla "no hay .dmg en 3 INSTALADORES/Mac"; exit 1; }
+DMG="$(ls "$BASE/INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
+[ -f "$DMG" ] || { falla "no hay .dmg en INSTALADORES/Mac"; exit 1; }
 echo "dmg: $DMG"
 COMPLETO=1; case "$(basename "$DMG")" in Actualizar_*) COMPLETO=0 ;; esac     # el publico no trae musica
 

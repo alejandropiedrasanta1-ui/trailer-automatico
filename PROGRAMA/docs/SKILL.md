@@ -15,7 +15,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
   - Si cambia la música: `python PROGRAMA/compilar/protegidos.py cifrar`, después commit y push.
 - Para compilar en Mac: Actions → «Instaladores Mac» (`gh workflow run "Instaladores Mac"`).
   - Corre en `macos-15` (Apple Silicon) y `macos-15-intel`, con `construir_mac.sh`.
-  - Los .dmg quedan en Artifacts: `gh run download <id> -D "3 INSTALADORES/Mac"`.
+  - Los .dmg quedan en Artifacts: `gh run download <id> -D "INSTALADORES/Mac"`.
 - Para subir workflows, `gh` necesita el permiso `workflow`: `gh auth refresh -h github.com -s workflow`. Lo autoriza la persona.
 
 ## Pantalla de Inicio = la de CineCaptions
@@ -44,7 +44,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - **QSS:** un `QPushButton` sin borde (`border: none`) o con radio mayor que la mitad de su alto sale con esquinas rectas. Usa `border: 1px solid transparent` y radio ≤ alto/2.
 
 ## Instalador .exe (Windows) — mismo método que CineCaptions
-- `pwsh -File PROGRAMA\compilar\windows\construir.ps1` hace todo en %TEMP%\trailer_automatico_build y deja `3 INSTALADORES\Windows\Instalar Trailer automatico <version>.exe`. La versión está en `PROGRAMA\version.txt`.
+- `pwsh -File PROGRAMA\compilar\windows\construir.ps1` hace todo en %TEMP%\trailer_automatico_build y deja `INSTALADORES\Windows\Instalar Trailer automatico <version>.exe`. La versión está en `PROGRAMA\version.txt`.
   1. Ícono (`compilar\icono\icono.py`, que dibuja `interfaz\icono_app.py`: la imagen EXACTA que dio la persona: `recursos\icono_fuente.png`, limpiada con `python compilar\icono\icono.py limpiar <imagen>`, que recorta el cuadro y quita el fondo claro y la sombra; sin ese archivo dibuja una versión vectorial).
   2. PyInstaller en modo carpeta, sin consola (`compilar\windows\trailer.spec`). Los `.py` propios van también como datos porque `build_trailers.py` se ejecuta desde su archivo. Incluye `recursos` y `dctl`, más ffmpeg y ffprobe en `ffmpeg\`. Deja fuera librosa, scipy, Qt OpenGL y las traducciones de Qt.
   3. Autoprueba `TrailerAutomatico.exe --tarea verificar <txt>`: si no termina en `OK|`, no se crea el instalador.
@@ -70,7 +70,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - **El disco de la persona** trae solo `Instalar Trailer automatico.app` (centrada en (300, 160), 128 px, fondo `dmg/fondo_instalar.png`; `ajustes_dmg.py -D modo=instalador`) y el paquete oculto. Dentro: `Contents/MacOS/instalar` (Swift, `compilar/mac/instalador/instalador_mac.swift`, lo compila `construir_mac.sh` con `swiftc`), `Resources/TrailerAutomatico.app` y las imágenes del banner de Windows.
 - **La ventana** es nativa (sale al instante) y es la de Windows (`Instalador.cs`): banner con el astrolabio que gira, PASOS, % y barra. Empieza sola: cierra la versión abierta, copia con `ditto` a `/Applications` (o `~/Applications` si no se puede escribir) por «.nuevo» y cambio de nombre, quita la cuarentena, `lsregister`, la fija en el Dock (`defaults export/import com.apple.dock`; si no hay ajustes del Dock no se toca) y corre `TrailerAutomatico --tarea instalar` (avance con `PROGRESO|n|texto`; si falla es aviso: el primer arranque lo repite). Al terminar abre el programa, se cierra y expulsa el disco. Con esa versión ya instalada (y `datos/instalado.txt` igual) solo abre el programa. Solo pide contraseña si la app instalada es de root (.pkg, hasta la 1.5.1). Registro: `datos/registro/instalador_mac.log`. `instalar --demo | --demo-error` simula.
 - **El disco público** (actualizaciones, sin música) sigue de arrastrar: las 1.5.2–1.5.6 buscan `TrailerAutomatico.app` en la raíz. `_instalar_mac` y el `postinstall` del paquete oculto la buscan en la raíz o dentro del instalador.
-- **Compilar desde Windows:** `pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1` (lanza `mac.yml`, espera, baja los .dmg a `3 INSTALADORES/Mac` y las capturas de la ventana a `datos/capturas_mac`). Compila lo subido a GitHub.
+- **Compilar desde Windows:** `pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1` (lanza `mac.yml`, espera, baja los .dmg a `INSTALADORES/Mac` y las capturas de la ventana a `datos/capturas_mac`). Compila lo subido a GitHub.
 
 ## Mac: disco de «Arrástralo a Aplicaciones» (desde la 1.5.2 hasta la 1.5.6; hoy solo el disco público; la persona, 2026-11-14: «así hazlo en Mac», con la captura del disco de CineCaptions 5.91)
 - **Por qué:** instalar en /Applications con un .pkg SIEMPRE pide la contraseña de la Mac; arrastrar no.
@@ -87,12 +87,12 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - Se publican en el repositorio PÚBLICO `alejandropiedrasanta1-ui/trailer-automatico-releases` (GitHub Releases): `version.json` firmado (Ed25519) + los instaladores **públicos sin música ni SFX** (`Actualizar_Trailer_automatico_<v>.exe`, `Actualizar_Trailer_automatico_Mac_<arq>_<v>.dmg`). El programa lee `releases/latest/download/version.json`.
 - Publicar: subir `config/version.txt`, commit y push, y `pwsh -File PROGRAMA\herramientas\publicar_version.ps1 -Notas "..."` (compila Windows, compila los .dmg públicos en GitHub con `publico=true`, arma y firma el manifiesto, crea el release).
 - Claves privadas FUERA del repo: `~/TrailerAutomatico_claves/firma_principal.txt` y `firma_reserva.txt` (guardar la de reserva aparte). Las públicas están en `actualizaciones.CLAVES_FIRMA`. Sin clave, nadie puede repartir un instalador a los programas.
-- El instalador COMPLETO (`3 INSTALADORES`) trae la música; al instalarse la guarda aparte en `rutas.PROTEGIDOS` (Windows `%LOCALAPPDATA%\TrailerAutomatico`, Mac `/Users/Shared/TrailerAutomatico`), así las actualizaciones públicas no la borran. El `preinstall` de la Mac rescata la de versiones viejas.
+- El instalador COMPLETO (`INSTALADORES`) trae la música; al instalarse la guarda aparte en `rutas.PROTEGIDOS` (Windows `%LOCALAPPDATA%\TrailerAutomatico`, Mac `/Users/Shared/TrailerAutomatico`), así las actualizaciones públicas no la borran. El `preinstall` de la Mac rescata la de versiones viejas.
 - Programa abierto: busca al abrir y cada 4 h, baja sola la versión nueva y la instala al cerrar (o «Instalar ahora», que la reabre). Ajustes muestra la versión y «Buscar actualizaciones».
 - Programa cerrado: Windows, tarea programada del usuario «Trailer automatico Actualizaciones» (cada 4 h y al iniciar sesión; la quita el desinstalador). Mac, LaunchDaemon `com.cinemaproductions.trailerautomatico.actualizar` de root (lo pone el `postinstall`, lo quita `Desinstalar.command`): instala el .pkg sin contraseña; el archivo `/Users/Shared/TrailerAutomatico/.sin_abrir` le dice al `postinstall` que no abra la app.
 - **1.5.1 publicada el 2026-11-13** (color suave para Rec.709, ruido por toma, reloj sin poner y ceremonia tras una pausa). Probada antes con el programa instalado armando en DaVinci (46 de 46 clips) y con un XV real de 309 fotos, 75 videos y 4 de dron: análisis 10 min, armado de las 4 versiones 11 min (estabiliza hasta 150 tomas por versión), render 9 min, audio a −14.0 LUFS. Después: «Pruebas en varios equipos» 7 de 7 y la Mac subió sola de 1.5.0 a 1.5.1 en 15 s.
   - Un comando de la herramienta Bash de más de unos 8000 caracteres llega cortado («unexpected EOF»): partirlo o escribir el archivo con Write.
-- **1.5.0 publicada el 2026-11-13** («suelta la carpeta y listo», fotos de cámara en la intro). Antes de publicar: instalar la completa aquí y `probar_arrastre.py --programa <exe instalado>`. Después: «Pruebas en varios equipos» (7 de 7) y «Probar instalador Mac» con `vieja=1.4.1` (el servicio la subió sola a 1.5.0 en 14 s, con la música intacta). Si se lanzan a mano las dos compilaciones de Mac (`publico=true` y `false`), bajar los .dmg a `datos/publicar` y a `3 INSTALADORES/Mac` y publicar con `-SinCompilar`.
+- **1.5.0 publicada el 2026-11-13** («suelta la carpeta y listo», fotos de cámara en la intro). Antes de publicar: instalar la completa aquí y `probar_arrastre.py --programa <exe instalado>`. Después: «Pruebas en varios equipos» (7 de 7) y «Probar instalador Mac» con `vieja=1.4.1` (el servicio la subió sola a 1.5.0 en 14 s, con la música intacta). Si se lanzan a mano las dos compilaciones de Mac (`publico=true` y `false`), bajar los .dmg a `datos/publicar` y a `INSTALADORES/Mac` y publicar con `-SinCompilar`.
 - Probado en Windows (2026-11-13): instalación completa → música guardada aparte; actualización en segundo plano con el instalador público (manifiesto local firmado con `TRAILER_URL_ACTUALIZACIONES=file:///...`) → instalado en 31 s, música intacta, autoprueba OK.
 
 ## Pruebas en varios equipos (GitHub Actions)
@@ -204,7 +204,7 @@ Todo corre en local con el programa: `ARMAR TRAILERS.bat` (Windows) o `ARMAR TRA
 - **`icono_app._chico`**: a 16–24 px el cuadro de terciopelo y el play de oro con puntas redondeadas (`TRIANGULO_ORO`); también si faltara la imagen. `_vectorial` (el icono de neón de antes) queda sin usar.
 - Para que lo tengan el `.exe`, el `.dmg` y el programa instalado hay que volver a compilar.
 
-## Carpeta del proyecto: solo PROGRAMA y 3 INSTALADORES (1.5.8; 2026-11-16, noche)
+## Carpeta del proyecto: solo PROGRAMA y INSTALADORES (1.5.8; 2026-11-16, noche)
 - **Pedido:** «en la carpeta solo déjame 2 carpetas: 1 del programa y el otro del instalador».
 - **Movido (nada se borró):** `1 MATERIAL` (42 GB) → `PROGRAMA/datos/trabajo/1 MATERIAL`; `2 VIDEOS TERMINADOS/<evento>` y `3 PLANTILLAS EDITABLES/<evento>` → Escritorio `EVENTO TERMINADO - <evento>/VIDEO TERMINADO` y `/PLANTILLAS DE LOS VIDEOS` (BODA 2026-11-07 y XV 2026-11-08, como hace `pasar_adentro` en el instalado); `ARMAR TRAILERS.bat/.command` → `PROGRAMA/herramientas` (`git mv`); el `LEEME.txt` de la raíz era una copia vieja del de `PROGRAMA/config` (`git rm`). `CLAUDE.md` y `.gitignore` con atributo oculto (el Edit le quita el atributo a `CLAUDE.md`: volver a ponerlo).
 - **Código:** `rutas._base` desde el código = `PROGRAMA/datos/trabajo` (antes la raíz) y `_salida` = el Escritorio como instalado (antes la raíz). Los lanzadores entran a `PROGRAMA` estén en `herramientas` o junto a `PROGRAMA` (paquete público de Mac); `empaquetar.py` toma la raíz del proyecto de `dirname(rutas.PROGRAMA)` (antes de `rutas.BASE`) y los lanzadores y el LEEME de su nuevo sitio. Los scripts de compilar ya calculaban la raíz por su cuenta.
@@ -289,7 +289,7 @@ TRAILER XV AUTOMATICO/
   ARMAR TRAILERS.bat / .command    el botón
   1 MATERIAL/ FOTOS · VIDEOS · DRON
   2 VIDEOS TERMINADOS/<EVENTO>/    renders masterizados
-  3 INSTALADORES/                  Windows/ (.exe) · Mac/ (.dmg)
+  INSTALADORES/                  Windows/ (.exe) · Mac/ (.dmg)
   PROGRAMA/                        SOLO carpetas (2026-11-13, pedido de la persona):
     interfaz/ nucleo/ analisis/ armado/ entrega/ herramientas/    el código por tema
     config/                        version.txt, perfiles_evento.json, requisitos.txt, LEEME.txt

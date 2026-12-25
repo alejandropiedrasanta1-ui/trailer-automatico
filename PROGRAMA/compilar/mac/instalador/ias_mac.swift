@@ -132,7 +132,7 @@ func resumenIA(_ junto: String?) -> ResumenIA? {
     // (solo discos de esta Mac: uno de red que no contesta dejaría la ventana esperando)
     for v in FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeIsLocalKey], options: [.skipHiddenVolumes]) ?? []
     where (try? v.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == true && v.path != "/" {
-        donde += [v.path + "/IA", v.path, v.path + "/3 INSTALADORES/IA"]
+        donde += [v.path + "/IA", v.path, v.path + "/INSTALADORES/IA"]
     }
     for d in donde {
         var claves: [String: String] = [:]

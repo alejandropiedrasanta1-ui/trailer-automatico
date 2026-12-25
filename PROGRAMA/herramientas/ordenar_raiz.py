@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 ordenar_raiz.py - (7-dic, REGLA de la persona: «ordena tu carpeta: uno de instaladores y otro del programa; es regla
-que nunca vuelva a pasar») En la carpeta del proyecto, A LA VISTA solo quedan PROGRAMA y 3 INSTALADORES.
+que nunca vuelva a pasar») En la carpeta del proyecto, A LA VISTA solo quedan PROGRAMA y INSTALADORES.
 
   - lo que va oculto (.git*, .github, .claude, CLAUDE.md, .cf, desktop.ini y cualquier nombre que empiece con punto)
     se oculta si quedó a la vista
@@ -19,7 +19,7 @@ import shutil
 import sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-A_LA_VISTA = {"PROGRAMA", "3 INSTALADORES", "INSTALADORES"}      # (25-dic) apareció con el nombre corto: que no se vaya a SUELTOS
+A_LA_VISTA = {"PROGRAMA", "INSTALADORES", "INSTALADORES"}      # (25-dic) apareció con el nombre corto: que no se vaya a SUELTOS
 OCULTOS = {"CLAUDE.md", "desktop.ini", "Icon\r"}          # además, todo lo que empieza con «.»
 DESTINO_REL = "PROGRAMA/datos/SUELTOS DE LA RAIZ"
 DESTINO = os.path.join(RAIZ, *DESTINO_REL.split("/"))
@@ -89,12 +89,12 @@ def main(args):
             print("%s: %s" % (n, "a la vista: se ocultaría" if que == "ocultar"
                               else "suelto en la raíz: iría a " + DESTINO_REL))
         if not fuera:
-            print("Raíz en orden: a la vista solo PROGRAMA y 3 INSTALADORES.")
+            print("Raíz en orden: a la vista solo PROGRAMA y INSTALADORES.")
         return 0
     movidos, problemas = ordenar()
     if "--gancho" in args:
         if movidos or problemas:
-            print(json.dumps({"systemMessage": "Raíz del proyecto: a la vista solo PROGRAMA y 3 INSTALADORES. "
+            print(json.dumps({"systemMessage": "Raíz del proyecto: a la vista solo PROGRAMA y INSTALADORES. "
                               + " · ".join(["movido (no borrado) " + m for m in movidos] + problemas)},
                              ensure_ascii=True))         # ASCII: la consola de Windows no lo estropea
         return 0
@@ -103,7 +103,7 @@ def main(args):
     for p in problemas:
         print(p)
     if not movidos and not problemas:
-        print("Raíz en orden: a la vista solo PROGRAMA y 3 INSTALADORES.")
+        print("Raíz en orden: a la vista solo PROGRAMA y INSTALADORES.")
     return 0
 
 

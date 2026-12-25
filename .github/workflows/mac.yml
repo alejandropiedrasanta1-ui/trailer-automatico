@@ -52,7 +52,7 @@ jobs:
       # salio de aqui, junto al .dmg y en la hoja de la ejecucion: lo bajado se compara con esto antes de publicarlo. Y que se monta
       - name: La huella del .dmg
         run: |
-          cd "3 INSTALADORES/Mac"
+          cd "INSTALADORES/Mac"
           for f in *.dmg; do
             hdiutil attach "$f" -nobrowse -noverify -readonly -mountpoint "$RUNNER_TEMP/mira" >/dev/null
             hdiutil detach "$RUNNER_TEMP/mira" -force -quiet
@@ -99,8 +99,8 @@ jobs:
         with:
           name: Trailer-automatico-Mac-${{ matrix.nombre }}${{ inputs.publico && '-publico' || '' }}
           path: |
-            3 INSTALADORES/Mac/*.dmg
-            3 INSTALADORES/Mac/*.sha256
-            3 INSTALADORES/Mac/*.macos
+            INSTALADORES/Mac/*.dmg
+            INSTALADORES/Mac/*.sha256
+            INSTALADORES/Mac/*.macos
           if-no-files-found: error
           retention-days: 3

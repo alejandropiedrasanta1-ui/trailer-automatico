@@ -143,7 +143,7 @@ def main():
     print("  union packs -> plugins: %s" % ("hecha" if union_packs(hacer) else "ya estaba o no hace falta"))
     print("Total: %.2f GB%s" % (total / 1e9, "" if hacer else " (prueba)"))
     if hacer:
-        print("Falta a mano: instalar DaVinci Resolve Studio 21 y abrirlo una vez; el programa (3 INSTALADORES); "
+        print("Falta a mano: instalar DaVinci Resolve Studio 21 y abrirlo una vez; el programa (INSTALADORES); "
               "y «uv tool install earshot» si el oido no arranca.")
 
 

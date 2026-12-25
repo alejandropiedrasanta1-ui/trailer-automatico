@@ -1,6 +1,6 @@
 # publicar_version.ps1 - Publica una version de Tráiler automático para que los programas instalados se actualicen solos
 # (como Publicar_Version.ps1 de CineCaptions). Todo va al repositorio PUBLICO de versiones trailer-automatico-releases:
-#   1. compila Windows (construir.ps1): instalador completo (3 INSTALADORES\Windows) + el publico sin musica (datos\publicar)
+#   1. compila Windows (construir.ps1): instalador completo (INSTALADORES\Windows) + el publico sin musica (datos\publicar)
 #   2. compila los .dmg publicos de Mac en GitHub Actions ("Instaladores Mac" con publico=true) y los baja
 #   3. arma version.json (url, sha256 y tamano de cada instalador) y lo FIRMA (firmar_manifiesto.py, clave fuera del repo)
 #   4. crea el release vX.Y.Z con los 3 instaladores + version.json (queda como "latest": de ahi leen los programas)

@@ -22,7 +22,7 @@ así lo encuentran las versiones 1.5.2 a 1.5.6 al actualizarse solas.
 Compilar (PyInstaller no compila para Mac desde Windows):
 1) Desde Windows, en las Mac de GitHub (sube antes los cambios con git push):
      pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1
-   Deja "3 INSTALADORES/Mac/Instalar_Trailer_automatico_Mac_<AppleSilicon|Intel>_<version>.dmg" y las capturas de la
+   Deja "INSTALADORES/Mac/Instalar_Trailer_automatico_Mac_<AppleSilicon|Intel>_<version>.dmg" y las capturas de la
    ventana del instalador en PROGRAMA/datos/capturas_mac.
 2) En una Mac (Python 3 de python.org y las herramientas de Xcode: xcode-select --install):
      bash PROGRAMA/compilar/mac/construir_mac.sh
@@ -30,7 +30,7 @@ Compilar (PyInstaller no compila para Mac desde Windows):
 
 Archivos:
   construir_mac.sh ............ venv -> ffmpeg estático -> PyInstaller (.app) -> autoprueba -> instalador -> .dmg
-  construir_desde_windows.ps1 . lanza mac.yml en GitHub, espera y baja los .dmg a 3 INSTALADORES/Mac
+  construir_desde_windows.ps1 . lanza mac.yml en GitHub, espera y baja los .dmg a INSTALADORES/Mac
   instalador/instalador_mac.swift  la ventana del instalador (Contents/MacOS/instalar); --demo / --demo-error la simulan;
                                 sin Metal o con la gráfica virtual de una Mac Intel usa una ventana sencilla (--sencilla)
   instalador/ias_mac.swift .... las IA en esa ventana: de dónde salen, la que va y lo que falta; --demo-ia, --demo-ia-internet,

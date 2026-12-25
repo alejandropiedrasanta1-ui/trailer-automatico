@@ -2,7 +2,7 @@ TRAILER AUTOMATICO - CINEMA PRODUCTIONS
 =======================================
 
 INSTALAR (Windows)
-Doble clic en  3 INSTALADORES\Windows\Instalar Trailer automatico <version>.exe : abre al instante y te
+Doble clic en  INSTALADORES\Windows\Instalar Trailer automatico <version>.exe : abre al instante y te
 pregunta DÓNDE instalarlo. El archivo .dat que está a su lado es el programa: van siempre juntos
 (si pasas el instalador a otra PC, copia los dos).
 Elige la carpeta o el disco que quieras: TODO queda en esa carpeta (TrailerAutomatico), sin repartir nada:
@@ -63,7 +63,7 @@ LO QUE SALE (en EVENTOS TERMINADOS, dentro de la carpeta que elegiste; en Mac, e
 CARPETAS (version sin instalar)
   PROGRAMA .............. lo tecnico: no hace falta abrirla. El boton para abrirlo sin instalar es
                           PROGRAMA\herramientas\ARMAR TRAILERS (.bat en Windows, .command en Mac)
-  3 INSTALADORES ........ los instaladores de Windows y Mac
+  INSTALADORES ........ los instaladores de Windows y Mac
 
 
 EN MAC (la primera vez)
@@ -73,7 +73,7 @@ Sin instalar (desde esta carpeta):
 1. Instala DaVinci Resolve Studio y Python 3.14 (python.org). Para ffmpeg instala Homebrew (brew.sh):
    el programa instala ffmpeg solo.
 2. En DaVinci: Preferencias > Sistema > General > Scripting externo = Local.
-3. Copia esta carpeta completa a la Mac (o usa el .dmg de "3 INSTALADORES\Mac").
+3. Copia esta carpeta completa a la Mac (o usa el .dmg de "INSTALADORES\Mac").
 4. Doble clic en "ARMAR TRAILERS.command" (en PROGRAMA/herramientas, o junto a PROGRAMA en el paquete
    de Mac). Si la Mac dice que no puede abrirlo: clic derecho >
    Abrir > Abrir. La primera vez tarda unos minutos (instala lo necesario) y pide tu clave una

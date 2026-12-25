@@ -8,7 +8,7 @@
 #   de «Doble clic para instalar» (desde la 1.5.7, como CineSlide: la app «Instalar Trailer automatico» con la ventana nativa
 #   del instalador, sin contrasena). El publico de las actualizaciones (TRAILER_SIN_MUSICA=1) sigue siendo de «Arrastralo a
 #   Aplicaciones» (la app y el enlace a Aplicaciones). Necesita swiftc (herramientas de Xcode; las Mac de GitHub lo traen).
-# Compila para la arquitectura de ESA Mac (Apple Silicon o Intel). Deja el .dmg en "3 INSTALADORES/Mac".
+# Compila para la arquitectura de ESA Mac (Apple Silicon o Intel). Deja el .dmg en "INSTALADORES/Mac".
 # Variables opcionales: TRAILER_PYTHON (interprete), TRAILER_SIN_PANTALLA=1 (autoprueba sin pantalla, para GitHub Actions),
 #   FIRMA_APP / FIRMA_PKG (Developer ID de Apple; sin ellas: firma ad-hoc y la primera vez se abre con clic derecho > Abrir).
 # ============================================================================
@@ -226,7 +226,7 @@ cp "$PKG" "$STAGE/.Actualizar Trailer automatico.pkg"
 FONDO="$OBRA/fondo_dmg.tiff"
 tiffutil -cathidpicheck "$AQUI/dmg/$FONDO_PNG.png" "$AQUI/dmg/$FONDO_PNG@2x.png" -out "$FONDO" >/dev/null \
     || falla "No pude preparar el fondo del .dmg"
-SALIDA="${TRAILER_SALIDA:-$BASE/3 INSTALADORES/Mac}"; mkdir -p "$SALIDA"
+SALIDA="${TRAILER_SALIDA:-$BASE/INSTALADORES/Mac}"; mkdir -p "$SALIDA"
 PREFIJO="Instalar"; [ "${TRAILER_SIN_MUSICA:-0}" = 1 ] && PREFIJO="Actualizar"     # el publico (sin musica) se llama Actualizar_
 rm -f "$SALIDA"/${PREFIJO}_Trailer_automatico_Mac_${NOMBRE_ARQ}_*.dmg
 DMG="$SALIDA/${PREFIJO}_Trailer_automatico_Mac_${NOMBRE_ARQ}_$VERSION.dmg"

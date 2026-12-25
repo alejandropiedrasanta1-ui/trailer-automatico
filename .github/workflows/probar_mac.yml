@@ -68,6 +68,6 @@ jobs:
         if: ${{ inputs.vieja == '' }}
         with:
           name: Trailer-automatico-Mac-${{ matrix.nombre }}
-          path: "3 INSTALADORES/Mac/*.dmg"
+          path: "INSTALADORES/Mac/*.dmg"
           if-no-files-found: ignore
           retention-days: 3

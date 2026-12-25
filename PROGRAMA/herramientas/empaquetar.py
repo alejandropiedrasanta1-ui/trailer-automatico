@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-empaquetar.py - Crea "3 INSTALADORES/Mac/Trailer automatico (Mac).zip": el programa listo para copiar a una Mac
+empaquetar.py - Crea "INSTALADORES/Mac/Trailer automatico (Mac).zip": el programa listo para copiar a una Mac
 (o a otra PC), sin el material ni los videos del evento.
 
   - ARMAR TRAILERS.command con permiso de ejecucion (el doble clic funciona al descomprimir en la Mac) y el LEEME.
@@ -23,13 +23,13 @@ RAIZ_ZIP = "TRAILER AUTOMATICO"
 SALTAR = {"datos", "__pycache__", "compilar", ".cf"}
 
 
-RAIZ = os.path.dirname(rutas.PROGRAMA)        # la carpeta del proyecto (solo PROGRAMA y 3 INSTALADORES, 16-nov)
+RAIZ = os.path.dirname(rutas.PROGRAMA)        # la carpeta del proyecto (solo PROGRAMA y INSTALADORES, 16-nov)
 HERRAMIENTAS = os.path.join(rutas.PROGRAMA, "herramientas")
 
 
 def empaquetar(log=print):
-    os.makedirs(os.path.join(RAIZ, "3 INSTALADORES", "Mac"), exist_ok=True)
-    destino = os.path.join(RAIZ, "3 INSTALADORES", "Mac", NOMBRE)
+    os.makedirs(os.path.join(RAIZ, "INSTALADORES", "Mac"), exist_ok=True)
+    destino = os.path.join(RAIZ, "INSTALADORES", "Mac", NOMBRE)
     tmp = destino + ".tmp"
     n = 0
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
