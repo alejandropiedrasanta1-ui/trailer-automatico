@@ -380,6 +380,31 @@ def _correr_windows():
     return 0
 
 
+def _es_el_mismo(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.abspath(a) == os.path.abspath(b)
+
+
+def _instalar_pedido_mac(p):
+    """Instala la version que el programa ya bajo y pidio al cerrarse. True si quedo puesta.
+    (25-dic, prueba del boton en macOS 15) Sin el servicio de root, el .dmg ya esta EN esta carpeta: copiarlo sobre si mismo
+    era un error («are the same file»): el programa se cerraba, no se instalaba nada y no volvia a abrirse."""
+    r = act.comprobar()
+    if r["estado"] != "nueva":
+        _log("pedido sin version nueva: %s" % r.get("mensaje", r["estado"]))
+        return False
+    destino = os.path.join(carpeta_estado(), act.nombre_de(r["archivo"]))
+    dmg = str(p.get("dmg") or "")
+    if os.path.isfile(dmg) and not os.path.islink(dmg) and not _es_el_mismo(dmg, destino):
+        shutil.copy2(dmg, destino)                       # se copia a la carpeta de root y se comprueba ahi
+    if not (os.path.exists(destino) and act.sha256_de(destino) == r["archivo"]["sha256"]):
+        destino = act.descargar(r["archivo"], carpeta=carpeta_estado())
+    _log("instalando %s (pedido del programa)" % r["version"])
+    return bool(_instalar_mac(destino, reabrir=bool(p.get("reabrir"))))
+
+
 def _correr_mac():
     if not _es_root():
         if servicio_root_mac():
@@ -393,18 +418,12 @@ def _correr_mac():
     if pedidos:                                          # el programa pidio instalar una version ya bajada
         p = pedidos[-1]
         _esperar_cierre(p.get("pid"))
-        r = act.comprobar()
-        if r["estado"] != "nueva":
-            _log("pedido sin version nueva: %s" % r.get("mensaje", r["estado"]))
-            return 0
-        destino = os.path.join(carpeta_estado(), act.nombre_de(r["archivo"]))
-        dmg = str(p.get("dmg") or "")
-        if os.path.isfile(dmg) and not os.path.islink(dmg):
-            shutil.copy2(dmg, destino)                   # se copia a la carpeta de root y se comprueba ahi
-        if not (os.path.exists(destino) and act.sha256_de(destino) == r["archivo"]["sha256"]):
-            destino = act.descargar(r["archivo"], carpeta=carpeta_estado())
-        _log("instalando %s (pedido del programa)" % r["version"])
-        _instalar_mac(destino, reabrir=bool(p.get("reabrir")))
+        puesta = False
+        try:
+            puesta = _instalar_pedido_mac(p)
+        finally:
+            if not puesta and p.get("reabrir"):          # sin internet, disco lleno...: el de antes sigue ahi, que se vuelva a abrir
+                _como_usuario(["/usr/bin/open", APP_MAC if _es_root() else app_instalada()])
         return 0
     if not _puede_reintentar(e):
         return 0
