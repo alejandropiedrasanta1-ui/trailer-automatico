@@ -518,7 +518,6 @@
   },
   {
    "id": "voz_reuse",
-   "espera": "25-dic: en prueba (mejora 3057, apagada); 40 MB que irán en el instalador cuando se encienda",
    "que": "RE-USE (los votos y la prédica, con menos eco)",
    "requiere": "motor",
    "licencia": "OpenMDW-1.1 (NVIDIA; con su licencia)",

@@ -1284,12 +1284,14 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
           "(25-dic) los votos, la misa y los discursos los escribe Cohere Transcribe 2.0 en vez de Whisper. En una iglesia con "
           "eco Whisper ponía «la voluntad que traen contra el matrimonio» y ella «de contraer matrimonio». Pide una tarjeta con "
           "6,5 GB libres; sin ella, sin el modelo o si no arranca, escribe Whisper. Lo ya escuchado no se vuelve a escuchar")
-registrar(3057, "Menos eco en la iglesia (en prueba)", False,
+registrar(3072, "Una sombra suave tras el título, si lo de detrás es claro", True,
+          "(25-dic, la persona: «sombra sutil, leve») solo alrededor de las letras y solo donde lo que hay detrás es blanco o muy claro (el vestido, el "
+          "velo): ahí un título blanco casi no se leía. La imagen no se apaga")
+registrar(3057, "Menos eco en la iglesia", True,
           "(25-dic) a los votos, la prédica y la bendición dichos en una nave que retumba se les quita la mayor parte del eco con RE-USE "
           "(NVIDIA, 40 MB), detrás de la IA que separa la voz. Medido en cinco trozos de una ceremonia: detrás de cada frase quedan 10 dB "
           "menos de eco, y la voz suena más clara y algo menos grave. Lo dicho muy bajito queda un poco más bajo: la IA que escribe se "
-          "equivoca en 31 palabras de 236 (con el eco, 23). Tarda 0,65 segundos por cada uno de voz, una sola vez. Nace apagada: falta "
-          "que la persona oiga el ejemplo y diga si le gusta")
+          "equivoca en 31 palabras de 236 (con el eco, 23). Tarda 0,65 segundos por cada uno de voz, una sola vez. Encendida el 25-dic: la persona oyó los votos con y sin eco y los quiso sin eco")
 registrar(3061, "Las personas enteras, también de espaldas", True,
           "(25-dic) sin la IA grande, el vertical busca a la festejada o a la novia con D-FINE y ViTPose++ (Apache-2.0) en vez de "
           "YOLO26, que por su licencia no puede ir en el instalador. Medido en 62 planos de una boda, a ciegas: en 42 sale el "

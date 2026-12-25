@@ -174,7 +174,7 @@ def eco_(V, nueva, dicho):
     """Menos eco (mejora 3057): a quién se le quita, y que encenderla no reutilice lo limpiado con eco."""
     import mejoras
     import voz_archivo as A
-    vale("nace apagada: falta que la persona la oiga", not mejoras.TABLA[3057][1] and V.sin_eco() is None)
+    vale("encendida: la persona oyó los votos y los quiso sin eco", mejoras.TABLA[3057][1])
     sr, n = 48000, 26 * 48000
     t, rng = np.arange(n) / sr, np.random.default_rng(3)      # (con esta, la nave mide como las de verdad: cae 2 dB y late un 11 %)
     ritmo = np.cumsum(np.interp(t, np.arange(0, 27, 0.35), rng.uniform(2.6, 6.5, 78))) / sr

@@ -20712,6 +20712,11 @@ def main():
         try:
             info["textos_con_halo"] = legibilidad_plantilla(tl)
             info["velos_plantilla"] = velos_plantilla(tl, mp, png, fps, intro_f)
+            if _mejora(3072):
+                try:
+                    info["sombras_titulos"] = _modulo("sombra_titulo").poner(globals(), tl, mp, png, fps, intro_f)
+                except Exception as ex:                      # sin la sombra, el título sale como siempre
+                    aviso("%s: la sombra de los títulos no se pudo poner (%s)" % (nombre, ex))
         except Exception as ex:
             aviso("%s: no se pudo dar contraste a los textos de la plantilla (%s)" % (nombre, ex))
         cortes = sorted(x.GetStart() - st for p_, x in puestos if not p_.get("trozo_k"))   # (2015) un trozo no es un corte

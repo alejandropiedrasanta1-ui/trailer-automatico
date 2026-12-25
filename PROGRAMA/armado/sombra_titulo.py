@@ -3,9 +3,7 @@
 sombra_titulo.py - (25-dic, la hoja «SOMBRA DONDE HACE FALTA» de la boda 62) Una sombra suave ALREDEDOR de un título del molde, y solo si lo que
 hay detrás de sus letras es claro: «NUESTRA BODA», blanco sobre el vestido blanco, casi no se leía, y un velo sobre la imagen entera la apagaba.
 
-APAGADA (FUERZA = 0) hasta que la persona conteste; la de la hoja es 0,45. Para encenderla: FUERZA y, en build_trailers, justo después de
-info["velos_plantilla"]:
-            info["sombras_titulos"] = _modulo("sombra_titulo").poner(globals(), tl, mp, png, fps, intro_f)
+ENCENDIDA (mejora 3072): la llama build_trailers justo después de velos_plantilla.
 
 FALTA VERLA en DaVinci. (25-dic) La primera no se veía, ni el velo de siempre: tenían su composición, pero lo armado por guion no llega al render
 hasta exportarlo y volverlo a importar (estabilizar._hacer_suyo, MEDIDO en 1.9.0 y 1.9.28); ya lo hace.
@@ -18,7 +16,7 @@ import io
 import math
 import time
 
-FUERZA = 0.0                   # lo oscuro en el centro (0 = apagada; la de la hoja: 0,45)
+FUERZA = 0.30                  # lo oscuro en el centro (0 = apagada). La persona la quiso «sutil, leve»: la de la hoja era 0,45
 DESDE = 0.60                   # la luz (0-1) detrás de las letras desde la que hace falta: 0,90 sobre el vestido; 0,35 y 0,38 donde ya se leía
 CADA_S = 0.5
 FUNDIDO_S = 0.5
