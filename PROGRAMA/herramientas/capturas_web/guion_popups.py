@@ -23,8 +23,8 @@ class Guion:
         largo = ("Se armaron 5 videos del evento BODA 2026-12-19.\n\nHORIZONTAL 1 MIN, 3 MIN y 15 MIN, el VERTICAL de "
                  "1 min y el VIDEO DRON quedaron en VIDEO TERMINADO. Cada uno tiene su plantilla .drp por si quieres "
                  "retocarlo en DaVinci.\n\nTardó 1 h 12 min (análisis 38 min, armado 21 min, render 13 min).")
-        faltan = [{"nombre": "Rutas largas", "para": "carpetas de eventos con nombres largos o muy adentro"},
-                  {"nombre": "Leer todos los discos", "para": "usar el material donde esté"}]
+        faltan = [{"id": "rutas_largas", "nombre": "Rutas largas", "para": "carpetas de eventos con nombres largos o muy adentro"},
+                  {"id": "discos", "nombre": "Leer todos los discos", "para": "usar el material donde esté"}]
         formas = [                                            # (24-dic) los de verdad, con una frase y su dibujo
             ("aviso", lambda: w._popup("Ya puedes armar cuando quieras.", titulo="Listo: material analizado")),
             ("pregunta", lambda: w._preguntar_ya_armado("Ana y José")),
@@ -37,12 +37,14 @@ class Guion:
             ("liberar", self.liberar),
             ("permisos", lambda: w._pedir_permisos(faltan)),
             ("actualizar", lambda: w._popup("", ("Actualizar", "Más tarde"), "info", "Versión 1.9.150",
-                                            icono="descarga", mas="Se instala sola y se vuelve a abrir.\n\nElige dónde se instala todo · Prueba gratis de 3 días")),
+                                            icono="descarga", escena={"es": "version"}, mas="Se instala sola y se vuelve a abrir.\n\nElige dónde se instala todo · Prueba gratis de 3 días")),
             ("cancelar", lambda: w._si("", "Sí, cancelar", "Seguir", "aviso", "¿Cancelar?", escena={"es": "cancela", "parte": 0.6}, mas="Lo ya armado se queda en DaVinci.")),
             # (25-dic, «agrega más motion graphics») los que faltaban para ver el gesto de cada emblema (IslaGestoEmblema.qml)
             ("cache", lambda: w._si("", "Borrar", "Cancelar", titulo="¿Liberar 7.5 GB?", escena={"es": "borra"}, mas="Tus videos y tu material no se tocan.")),
-            ("celular", lambda: w._popup("Abre ntfy y suscríbete a tu código.", ("Enviar una prueba", "Listo"), "info", "Aviso al celular", icono="celular")),
-            ("antivirus", lambda: w._popup("Déjame pasar y vuelve a intentarlo.", ("Entendido",), "aviso", "Tu antivirus me está bloqueando", icono="candado")),
+            ("celular", self.celular),
+            ("antivirus", lambda: w._popup("Agrégame a sus excepciones.", ("Copiar y abrir", "Ya lo hice", "Después"), "aviso", "Kaspersky puede bloquearme",
+                                           escena={"es": "antivirus", "deja": True}, mas="C:\\Program Files\\TrailerAutomatico")),
+            ("traer", lambda: w._si("3 archivos · 2.1 GB", "Quitarlo", "Traerlo", titulo="¿Traigo lo que quedó en D:?", primario=1, escena={"es": "trae", "de": "D:", "a": "E:"})),
             ("largo", lambda: w._popup(largo, ("Abrir la carpeta", "Ver en DaVinci", "Cerrar"), titulo="Videos listos")),
             ("plantillas", w._plantillas_barra),
             ("canciones", lambda: w._ver_canciones(4)),
@@ -111,12 +113,19 @@ class Guion:
         self.k = 0
         QTimer.singleShot(100, self.siguiente)
 
+    def celular(self):
+        """El de verdad, con un código de mentira; «Enviar una prueba» no manda nada."""
+        import aviso_celular
+        aviso_celular.enviar = lambda *a, **k: True
+        self.w._tema_celular = "trailer-k7m2p9xq4r8t"
+        self.w._popup_celular()
+
     def liberar(self):
         """Lo de antes, en otro disco, cuando todo está ya en la carpeta elegida al instalar."""
         import rutas
         casa, rutas.CASA = rutas.CASA, "E:\\TrailerAutomatico"
         try:
-            self.w._ofrecer_liberar(112.4e9, ["C:\\Users\\Ana\\Videos\\PROXIES TRAILER AUTOMATICO", "C:\\Users\\Ana\\Desktop\\EVENTO TERMINADO - BODA ANA"], "C:", 0.93)
+            self.w._ofrecer_liberar(112.4e9, ["C:\\Users\\Ana\\Videos\\PROXIES TRAILER AUTOMATICO", "C:\\Users\\Ana\\Desktop\\EVENTO TERMINADO - BODA ANA"], "C:", 0.93, bool(os.environ.get("CAP_FALTA")), 476e9)
         finally:
             rutas.CASA = casa
 

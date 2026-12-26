@@ -133,7 +133,7 @@ IslaPagina {
                 Rectangle { id: telefono; required property int index; readonly property var o: v.lista[index] || ({}); width: 27 * k; height: 48 * k; radius: 7.5 * k; antialiasing: true; color: "#37373D"
                     Rectangle { anchors.fill: parent; radius: parent.radius; antialiasing: true; color: "white"; opacity: v.usada(telefono.o) ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 240 } } }
                     MouseArea { anchors { fill: parent; margins: -6 * k } cursorShape: Qt.PointingHandCursor; onClicked: v.elegida = telefono.o.nombre }
-                    Accessible.role: Accessible.Button; Accessible.name: v.titulo(o); Accessible.onPressAction: v.elegida = o.nombre } } }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr(v.titulo(o)); Accessible.onPressAction: v.elegida = o.nombre } } }
         IslaBoton { x: fila.width + 8 * k; anchors.verticalCenter: parent.verticalCenter; k: v.k; familia: i.familia; icono: "mas"; tam: 25; height: 56 * k; aire: 0; gris: "white"; onClic: v.sube() }
         IslaBoton { id: juntas; visible: v.lista.length > 1; anchors { right: parent.right; verticalCenter: parent.verticalCenter } k: v.k; familia: i.familia; tam: 22; aire: 22; height: 56 * k; texto: v.todas ? qsTr("Ninguna") : qsTr("Todas"); onClic: { if (v.hay) v.elegida = v.pl.nombre; i.pide("v:todas", !v.todas) } } }
 

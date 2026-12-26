@@ -716,6 +716,25 @@ Item {
     // cada cambio de paso es un MOMENTO: la escena da una patada, una ola de luz cruza el muro y el paso pasa en grande, con su
     // icono haciendo su gesto (algo más de un segundo)
     property real patada: 0
+    // (25-dic, la persona: «menos texto y más motions») al terminar, las tomas se juntan en el video (EscenaAviso «une») y de ahí crece el
+    // grande. Con el mosaico del día (ArmadoFinal.conDia) ya nace de sus cuadros: ese se queda como está
+    property real estrena: 1                 // 0 = juntándose · 1 = el video ya está
+    property bool juntando: false
+    readonly property int juntaMs: 1500
+    function juntaria() {
+        var n = 0
+        for (var i = 0; i < versiones.length; i++) if (versiones[i].estado !== "error") n++
+        return vivo && n > 0 && !(escFinal.item && escFinal.item.conDia)
+    }
+    function _junta() {
+        if (!juntaria()) { juntando = false; estrena = 1; return false }
+        titular.calla(); juntando = true; estrena = 0; juntaA.restart(); return true
+    }
+    SequentialAnimation { id: juntaA
+        PauseAnimation { duration: raiz.juntaMs }
+        NumberAnimation { target: raiz; property: "estrena"; from: 0; to: 1; duration: 620; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
+        ScriptAction { script: raiz.juntando = false } }
+    onRepetirFinal: _junta()
     // ¿la escena de Armar va por ESE video? Mientras se hace el plan de uno, en ella sigue el de antes, ya armado (VISTO: la
     // tarjeta del vertical con las tomas del de 30 min)
     function esDe(etq) { var a = datosArmado && datosArmado.fase === "linea" ? String(datosArmado.actual || "") : ""; return a === "" || escena !== "armar" || a === etq }
@@ -732,7 +751,7 @@ Item {
     function golpe() {
         if (!vivo) return
         patadaA.restart()
-        if (final === "ok" || final === "aviso") titular.decir("", qsTr("Listo"))
+        if (final === "ok" || final === "aviso") { if (!_junta()) titular.decir("", qsTr("Listo")) }
         else if (final === "" && pasoActivo) titular.decir(pasoActivo.clave, pasoActivo.nombre || "")
     }
     onEscenaChanged: {
@@ -2373,8 +2392,8 @@ Item {
                         Item {
                             id: marco
                             x: 175; y: 30 + 14 * capaCuadro.crece; width: 800; height: 450
-                            scale: (0.7 + 0.3 * capaCuadro.nace) * (1 + 0.1 * capaCuadro.crece)
-                            opacity: Math.min(1, capaCuadro.nace)
+                            scale: (0.7 + 0.3 * capaCuadro.nace) * (1 + 0.1 * capaCuadro.crece) * raiz.mix(0.27, 1, raiz.estrena)
+                            opacity: Math.min(1, capaCuadro.nace) * Math.min(1, 4 * raiz.estrena)
                             property string srcA: ""
                             property string srcB: ""
                             property real mezcla: 1
@@ -2598,11 +2617,13 @@ Item {
                         // el final: destello, la luz barre el cuadro y saltan chispas
                         Connections {
                             target: raiz
-                            function onFinalChanged() { if ((raiz.final === "ok" || raiz.final === "aviso") && raiz.vivo) fiestaFinal.restart() }
-                            function onRepetirFinal() { if (raiz.vivo) fiestaFinal.restart() }      // (mejora 1139)
+                            function onFinalChanged() { if ((raiz.final === "ok" || raiz.final === "aviso") && raiz.vivo) fiestaFinal.empieza() }
+                            function onRepetirFinal() { if (raiz.vivo) fiestaFinal.empieza() }      // (mejora 1139)
                         }
                         SequentialAnimation {
                             id: fiestaFinal
+                            function empieza() { antesFiesta.duration = raiz.juntaria() ? raiz.juntaMs : 0; restart() }
+                            PauseAnimation { id: antesFiesta; duration: 0 }
                             NumberAnimation { target: destelloFinal; property: "opacity"; from: 0; to: 0.34; duration: 70; easing.type: Easing.OutQuad }
                             NumberAnimation { target: destelloFinal; property: "opacity"; to: 0; duration: 480; easing.type: Easing.OutCubic }
                             ScriptAction { script: chFinal.saltar() }
@@ -2621,6 +2642,7 @@ Item {
                     property string grande: ""
                     readonly property real env: raiz.seg(f, 0, 0.1) * (1 - raiz.seg(f, 0.76, 1))
                     visible: f < 1
+                    function calla() { pasaT.stop(); f = 1 }       // (el nombre del último video no se encima con las tomas que se juntan)
                     function decir(p, g) {
                         if (!raiz.vivo || !g) return
                         pasaT.stop(); f = 1
@@ -2653,6 +2675,13 @@ Item {
                             scale: raiz.mix(1.16, 1.0, raiz.oc(titular.f)) }
                     }
                 }
+                // las tomas, juntándose en el video (solo mientras dura)
+                Loader {
+                    active: raiz.juntando; visible: active; width: parent.width; y: (escFinal.cubre ? 282 : 269) - height / 2
+                    opacity: 1 - raiz.seg(escFinal.cubre && escFinal.item ? escFinal.item.nace : raiz.estrena, 0.02, 0.3)
+                    sourceComponent: EscenaAviso { cual: "une"; e: 1.3; vivo: raiz.juntando; tono: raiz.oro; letra: raiz.familia
+                        d: { var l = raiz.tomasCuadro.slice(0, 6), u = raiz.luzNueva !== "" ? raiz.luzNueva : marco.srcB; if (l.length > 3 && u !== "") l[2] = u; return { "fotos": l } } }
+                }
                 // el destello del final: un resplandor sin bordes (24-dic; era un rectángulo crema de toda la escena, con sus esquinas a
                 // regla, que salía entero en un cuadro)
                 RectangularShadow { id: destelloFinal; anchors.fill: parent; anchors.margins: 130; radius: 130; blur: 130; spread: 0
@@ -2670,16 +2699,17 @@ Item {
                     NumberAnimation { id: errorA; target: errorV; property: "ef"; from: 0; to: 1; duration: 760 }
                     Connections { target: raiz; function onFinalChanged() { if (raiz.final === "error" && raiz.vivo) errorA.restart() } }
                     readonly property bool cancelado: /^Cancelado/.test(raiz.finalTexto)       // lo pidió la persona: no es un fallo
-                    Image { anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 84; height: 84; smooth: true; sourceSize: Qt.size(168, 168)
-                        source: errorV.cancelado ? "image://icono/claqueta/8E9A9E/84" : "image://icono/aviso/E5534B/84"
-                        scale: raiz.ob(raiz.seg(errorV.ef, 0, 0.42)); opacity: Math.min(1, 4 * errorV.ef) }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 288; width: 760; horizontalAlignment: Text.AlignHCenter
+                    // (25-dic) la línea de tomas, partida donde se paró; cancelado, lo hecho y ya (lo mismo que en su aviso)
+                    Loader { active: raiz.final === "error" || errorV.visible; width: parent.width; y: 108
+                        sourceComponent: EscenaAviso { cual: errorV.cancelado ? "queda" : "corte"; e: 1.1; vivo: raiz.final === "error"; tono: raiz.oro; mal: raiz.rojo; letra: raiz.familia
+                            d: ({ "mal": true, "parte": raiz.progreso, "fotos": raiz.fotos.slice(0, 6) }) } }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 344; width: 760; visible: !errorV.cancelado; horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
                         readonly property string dice: raiz.finalTexto.replace(/^(Cancelado|Se detuvo):\s*/, "")
                         text: dice.charAt(0).toUpperCase() + dice.slice(1)
                         opacity: raiz.seg(errorV.ef, 0.25, 0.62); transform: Translate { y: 14 * (1 - raiz.oc(raiz.seg(errorV.ef, 0.25, 0.72))) }
                         color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 26; font.weight: Font.DemiBold }
-                    BotonFinal { anchors.horizontalCenter: parent.horizontalCenter; y: 414; texto: "Volver al inicio"; lleno: true; onClic: salida.restart()
+                    BotonFinal { anchors.horizontalCenter: parent.horizontalCenter; y: errorV.cancelado ? 366 : 440; texto: "Volver al inicio"; lleno: true; onClic: salida.restart()
                         opacity: raiz.seg(errorV.ef, 0.55, 0.92) }
                 }
             }

@@ -29,6 +29,7 @@ Item {
     property real abre: 0                    // 1 = el principal llena la escena · 0 = en su sitio, con los demás detrás
     property real nace: 1
     property real sale: 1                    // los demás se abren
+    property bool unidas: false               // (25-dic) sus tomas se juntan en él (Trabajo._junta)
     property bool corre: false               // pasan los cuadros
     property real brilla: 1                  // el destello (0 -> 1)
 
@@ -98,6 +99,7 @@ Item {
         luz = c[0] || ""
         estreno.stop(); destello.stop(); forma.stop(); viaje = null
         if (!pagina || !pagina.vivo || !c.length) { abre = 0; nace = 1; sale = 1; brilla = 1; corre = false; return }      // («vivo» aún no se entera)
+        unidas = !conDia && !!pagina.juntaria && pagina.juntaria()
         abre = 1; nace = 0; sale = 0; brilla = 1; junta = 0; seVan = 0; corre = false
         arranca.van = 0; arranca.restart()
     }
@@ -108,10 +110,10 @@ Item {
     Image { id: primera; visible: false; asynchronous: true; mipmap: true; source: fi.videos.length ? fi.cuadrosDe(fi.videos[0])[0] || "" : "" }
     Repeater { model: fi.videos.length ? fi.videos.length + 1 : 0
         Image { required property int index; visible: false; asynchronous: true; mipmap: true; source: index < 2 ? fi.cuadrosDe(fi.videos[0])[index + 1] || "" : fi.cuadrosDe(fi.videos[index - 1])[0] || "" } }
-    Timer { id: espera; interval: 1180; onTriggered: if (fi.lista) destello.restart() }
+    Timer { id: espera; interval: fi.unidas ? fi.pagina.juntaMs + 280 : 1180; onTriggered: if (fi.lista) destello.restart() }
     SequentialAnimation {
         id: estreno
-        PauseAnimation { duration: fi.nace === 1 ? 0 : 900 }          // el «Listo» en grande se va mientras el video crece
+        PauseAnimation { duration: fi.nace === 1 ? 0 : fi.unidas ? fi.pagina.juntaMs : 900 }          // (25-dic) sus tomas se juntan (Trabajo._junta) y de ahí crece
         NumberAnimation { target: fi; property: "nace"; to: 1; duration: fi.nace === 1 ? 1 : 620; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
         PauseAnimation { duration: fi.videos.length > 1 ? 3400 : 8000 }
         ParallelAnimation {
@@ -150,8 +152,8 @@ Item {
             width: uno ? fi.mix(fi.h0, fi.h1, fi.abre) * fi.ra : lg.w; height: uno ? fi.mix(fi.h0, fi.h1, fi.abre) : lg.h
             x: uno ? 575 - width / 2 : fi.mix(575 - width / 2, lg.x, b); y: uno ? fi.mix(62, 4, fi.abre) : fi.mix(284 - height / 2, lg.y, b)
             rotation: uno ? 0 : lg.g * b; z: uno ? 2 : 1 - 0.1 * index
-            opacity: uno ? Math.min(1, fi.nace * 1.4) : fi.seg(fi.sale, 0.02, 0.12)
-            scale: uno && !fi.conDia ? 0.80 + 0.20 * fi.nace : 1
+            opacity: uno ? Math.min(1, fi.nace * (fi.unidas ? 4 : 1.4)) : fi.seg(fi.sale, 0.02, 0.12)
+            scale: uno && !fi.conDia ? fi.mix(fi.unidas ? 0.26 : 0.80, 1, fi.nace) : 1
             visible: opacity > 0.01
             property int paso: 0
             // cada cuántos golpes de su canción cambia: lo más cerca de un segundo

@@ -193,7 +193,7 @@ Item {
                     visible: opacity > 0.004
                     Text {
                         x: -px(6); width: parent.width; height: px(150)
-                        text: raiz.nombreTitulo(modelData.nombre); color: "#FFFFFF"
+                        text: qsTr(raiz.nombreTitulo(modelData.nombre)); color: "#FFFFFF"
                         verticalAlignment: Text.AlignVCenter
                         font.family: raiz.familia; font.pixelSize: px(128); font.weight: Font.Light; font.letterSpacing: -px(2.5)
                         fontSizeMode: Text.HorizontalFit; minimumPixelSize: px(54); elide: Text.ElideRight
@@ -267,7 +267,7 @@ Item {
                         Aro { width: px(46); height: width; estado: "va"; f: -1; vivo: raiz.activa }
                         // («Automático 1: música de la plantilla «BODA 14» · lleva 0:22»: aquí, solo cuál)
                         Text { anchors.verticalCenter: parent.verticalCenter; color: "#F4F5F5"; font.family: raiz.familia; font.pixelSize: px(42); font.weight: Font.Light
-                            text: { var m = /^([^:·]*\d+): /.exec(raiz.d.prepara || ""); return m ? m[1] : qsTr("Preparando") }
+                            text: { var m = /^([^:·]*\d+): /.exec(raiz.d.prepara || ""); return m ? qsTr(m[1]) : qsTr("Preparando") }
                             Pista { texto: raiz.d.prepara || "" } } } } }
             // ninguna: qué es una plantilla, y a soltar un video
             Loader { active: zonaVacia.visible && !zonaVacia.preparando && raiz.d.lista !== undefined; anchors.fill: parent
@@ -439,7 +439,7 @@ Item {
                         dato: modelData; opacity: fila.usada ? 1 : 0.42; Behavior on opacity { NumberAnimation { duration: 220 } } }
                     Text { x: chica.x + chica.width + px(20); width: llave.x - x - px(12); elide: Text.ElideRight
                         y: Math.round(parent.height / 2) - height - (tiraF.hay ? -px(2) : -height / 2)
-                        text: raiz.nombreTitulo(modelData.nombre); color: fila.usada ? "#F4F5F5" : "#9DAAAE"
+                        text: qsTr(raiz.nombreTitulo(modelData.nombre)); color: fila.usada ? "#F4F5F5" : "#9DAAAE"
                         Behavior on color { ColorAnimation { duration: 220 } }
                         font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.Medium }
                     TiraCortes { id: tiraF; x: chica.x + chica.width + px(20); y: Math.round(parent.height / 2) + px(12); width: llave.x - x - px(28); height: px(14); sola: false; vivo: false
@@ -449,7 +449,7 @@ Item {
                     Interruptor { id: llave
                         objectName: fila.usada ? "quitar" : "poner"
                         anchors.right: parent.right; anchors.rightMargin: px(16); anchors.verticalCenter: parent.verticalCenter
-                        escala: raiz.f * 0.78; si: fila.usada; Accessible.name: raiz.nombreTitulo(modelData.nombre)
+                        escala: raiz.f * 0.78; si: fila.usada; Accessible.name: qsTr(raiz.nombreTitulo(modelData.nombre))
                         onCambiado: raiz.accion("marcar", modelData.nombre) }
                 }
                 // cuando no caben todas: una barrita fina dice donde va la lista

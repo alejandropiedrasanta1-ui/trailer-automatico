@@ -215,7 +215,8 @@ EN = {
     "Ver el registro": "See the log", "Abrir en DaVinci": "Open in DaVinci",
     "Se crea sola la primera vez que armas un evento.": "It's created the first time you build an event.",
     "Todavía no hay clasificación": "No classification yet", "Se instala sola y se vuelve a abrir.": "It installs itself and reopens.",
-    "Actualizar": "Update", "Más tarde": "Later", "Tu antivirus me está bloqueando": "Your antivirus is blocking me",
+    "Actualizar": "Update", "Más tarde": "Later", "Tu antivirus me está bloqueando": "Your antivirus is blocking me", "Agrégame a sus excepciones.": "Add me to its exceptions.",
+    "Agrégame a sus excepciones y vuelve a abrirme.": "Add me to its exceptions and open me again.", "Rutas": "Paths", "Otro": "Other", "Discos": "Drives", "Escudo": "Shield", "Disco": "Drive",
     "Tus archivos y videos no se tocan.": "Your files and videos are not touched.", "¿Otro evento?": "Another event?",
     "Tus archivos no se borran.": "Your files are not deleted.", "Dejarla": "Keep it", "6 GB, una sola vez.": "6 GB, just once.", "Bajar": "Download",
     "¿Bajar la IA que ve tus tomas?": "Download the AI that watches your shots?", "No se borra ni se mueve nada.": "Nothing is deleted or moved.",
@@ -316,6 +317,12 @@ _PATRONES = [
     (r"^Ahí no encontré fotos ni videos que sirvan(.*)$", "I found no usable photos or videos there\\1"),
     (r"^DaVinci: (\d+) tomas$", "DaVinci: \\1 shots"), (r"^Versión ([\d.]+)$", "Version \\1"), (r"^Empiezo en (\d+)$", "Starting in \\1"), (r"^Falta un video$", "One video is missing"),
     (r"^Faltan (\d+) tomas: conecta su disco\.$", "\\1 shots are missing: connect their drive."), (r"^DaVinci gratis ([\d.]+)$", "Free DaVinci \\1"),
+    (r"^La versión ([\d.]+) ya está lista: (.+)$", "Version \\1 is ready: it installs when you close the program (or press «Install now»)."),
+    (r"^En la cola: «(.+)» · se arma cuando termine lo que está armando \((\d+) en la cola\)\.$", "Queued: «\\1» · after this one (\\2 in the queue)."),
+    (r"^En la cola: «(.+)» · se arma después del próximo armado \((\d+) en la cola\)\.$", "Queued: «\\1» · after the next build (\\2 in the queue)."),
+    (r"^Sigue «(.+)» en (\d+) s \((\d+) en la cola\)\.$", "Next: «\\1» in \\2 s (\\3 in the queue)."),
+    (r"^Empiezo «(.+)»\.$", "Starting «\\1»."), (r"^Empiezo «(.+)» \((\d+) más en la cola\)\.$", "Starting «\\1» (\\2 more in the queue)."),
+    (r"^(.+) puede bloquearme$", "\\1 may block me"),
     (r"^Falta 1 video$", "One video is missing"), (r"^(\d+) elegidas?$", "\\1 chosen"),
 ]
 _PATRONES = [(re.compile(a), b) for a, b in _PATRONES]

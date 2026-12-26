@@ -3670,9 +3670,9 @@ def app():
             import aviso_celular
             while True:
                 r = self._popup(
-                    "En la app gratis «ntfy», toca «+» y escribe:\n%s" % self._tema_celular,
-                    ("Enviar una prueba", "Copiar el código", "Listo"), "info", "Aviso al celular", icono="celular",
-                    mas="«ntfy» está en Play Store y App Store. Los avisos solo dicen el evento y cómo salió, y los ve solo quien "
+                    "", ("Enviar una prueba", "Copiar el código", "Listo"), "info", "Aviso al celular", icono="celular",
+                    escena={"es": "celular", "codigo": self._tema_celular},      # (25-dic) ntfy, el «+» y el código, escribiéndose
+                    mas="En la app gratis «ntfy», toca «+» y escribe el código. «ntfy» está en Play Store y App Store. Los avisos solo dicen el evento y cómo salió, y los ve solo quien "
                         "tenga el código.")
                 if r == 0:
                     def listo(ok, error):
@@ -6281,7 +6281,7 @@ def app():
                     except Exception:
                         pass
                     registro.info("Actualizacion %s: aviso a la vista" % r["version"])
-                    eleccion = self._popup("", ("Actualizar", "Más tarde"), "info", "Versión %s" % r["version"], icono="descarga",
+                    eleccion = self._popup("", ("Actualizar", "Más tarde"), "info", "Versión %s" % r["version"], icono="descarga", escena={"es": "version"},
                                            mas="Se instala sola y se vuelve a abrir.\n\n" + notas[:400])
                     registro.info("Actualizacion %s: la persona eligio %s" % (
                         r["version"], "actualizar ahora" if eleccion == 0 else "mas tarde"))
@@ -7440,9 +7440,14 @@ def app():
             lista = "\n".join("·  %s: %s" % (p["nombre"], p["para"]) for p in faltan)
             previo = ("\n\n" + "\n".join(mensajes)) if mensajes else ""
             tr = __import__("i18n").traducir
-            if self._popup("  ·  ".join(tr(p["nombre"]) for p in faltan) + previo + (
-                               "" if rutas.ES_WIN else "\n\nActiva «Tráiler automático» en cada lista."),
-                           ("Dar permisos", "Ahora no"), "aviso", icono="candado", mas=lista,
+            # (25-dic) cada uno con su dibujo, una palabra y su candado (EscenaAviso «permisos»); para qué es, tras la flecha
+            de = {"scripting": ("corte", "DaVinci"), "escribir": ("carpeta", "Guardar"), "carpetas": ("escudo", "Carpetas"), "discos": ("disco", "Discos"),
+                  "rutas_largas": ("etiqueta", "Rutas"), "disco_mac": ("disco", "Disco")}
+            cuales = [dict(zip(("i", "t"), de.get(p.get("id"), ("candado", p["nombre"])))) for p in faltan]
+            for c in cuales:
+                c["t"] = tr(c["t"])
+            if self._popup((previo + ("" if rutas.ES_WIN else "\n\nActiva «Tráiler automático» en cada lista.")).strip(),
+                           ("Dar permisos", "Ahora no"), "aviso", icono="candado", mas=lista, escena={"es": "permisos", "cuales": cuales, "fotos": []},
                            titulo="Falta un permiso" if len(faltan) == 1 else "Faltan %d permisos" % len(faltan),
                            # (20-nov) Enter/Esc = «Ahora no»: lo que pide administrador solo con un CLIC a proposito
                            # (en una prueba un Enter suelto lo acepto y Windows lo dio sin preguntar)
@@ -8226,8 +8231,8 @@ def app():
                 if not getattr(self, "_aviso_antivirus", False):
                     self._aviso_antivirus = True
                     QTimer.singleShot(1500, lambda: self._popup(
-                        "Agrega esta carpeta a sus excepciones y vuelve a abrirlo:\n%s" % os.path.dirname(sys.executable),
-                        ("Entendido",), "aviso", "Tu antivirus me está bloqueando", icono="candado", mas=""))
+                        "Agrégame a sus excepciones y vuelve a abrirme.", ("Entendido",), "aviso", "Tu antivirus me está bloqueando", icono="candado",
+                        mas=os.path.dirname(sys.executable), escena={"es": "antivirus"}))
                 return
 
             def listo(r, e):
@@ -8420,7 +8425,7 @@ def app():
             import limpieza
             import mudanza
             traer = not self._si("%d archivo%s · %s" % (n, "" if n == 1 else "s", limpieza.texto_tam(b)), "Quitarlo", "Traerlo", titulo="¿Traigo lo que quedó en %s?" % disco,
-                                 icono="disco", primario=1, mas="\n".join("\\".join(x.split("\\")[-2:]) for x in cuales[:12]) + ("\n…" if n > 12 else ""))
+                                 icono="disco", primario=1, escena={"es": "trae", "de": disco, "a": self._disco_casa()}, mas="\n".join("\\".join(x.split("\\")[-2:]) for x in cuales[:12]) + ("\n…" if n > 12 else ""))
             if getattr(self, "_cerrando", False):                 # cerró el programa sin contestar: se le pregunta la próxima vez
                 return
             registro.info("Lo que quedó a medias en %s (%d archivos): %s" % (disco, n, "se trae" if traer else "a la Papelera"))
@@ -8435,6 +8440,11 @@ def app():
                 self._mirar_pendiente()
             qt_kit.correr_en_hilo(self, lambda: mudanza.traer_atras(traer, registro.info), hecho, baja=True)
 
+        @staticmethod
+        def _disco_casa():
+            """«E:», el disco de la carpeta elegida al instalar (para dibujarlo)."""
+            return os.path.splitdrive(str(rutas.CASA or ""))[0]
+
         def _mirar_pendiente(self):
             """Lo que queda en el disco de antes (mudanza.pendiente), que solo se quita si la persona dice que sí."""
             import shutil
@@ -8445,11 +8455,11 @@ def app():
                 b, donde = mudanza.pendiente()
                 falta = bool(donde) and mudanza.sin_pasar()     # (25-dic) algo quedó a medias en otra carpeta: liberar lo pasa primero
                 discos = sorted({os.path.splitdrive(d)[0] for d in donde})
-                lleno = 0.0
+                lleno = total = 0.0
                 if discos:
                     u = shutil.disk_usage(discos[0] + "\\")
-                    lleno = 1 - u.free / max(1, u.total)
-                return b, donde, " y ".join(discos), lleno, falta
+                    lleno, total = 1 - u.free / max(1, u.total), u.total
+                return b, donde, " y ".join(discos), lleno, falta, total
 
             def listo(r, e):
                 if not e and r and r[1]:
@@ -8457,18 +8467,21 @@ def app():
                     QTimer.singleShot(self.ESPERA_LIBERAR, lambda: self._ofrecer_liberar(*r))
             qt_kit.correr_en_hilo(self, ver, listo, baja=True)
 
-        def _ofrecer_liberar(self, b, donde, disco, lleno, falta=False):
+        def _ofrecer_liberar(self, b, donde, disco, lleno, falta=False, total=0):
             """«¿Libero 112 GB de C:?» con el programa quieto. «Ahora no»: otra vez en una semana."""
             if any(getattr(self, x, None) is not None for x in ("popup_abierto", "trabajo", "copia", "analisis")):
-                QTimer.singleShot(60000, lambda: self._ofrecer_liberar(b, donde, disco, lleno, falta))
+                QTimer.singleShot(60000, lambda: self._ofrecer_liberar(b, donde, disco, lleno, falta, total))
                 return
             if time.time() - float(motor.leer_estado().get("liberar_despues") or 0) < 7 * 86400:
                 return
             import limpieza
             import mudanza
             tam = "%d GB" % round(b / 1e9) if b >= 1e10 else limpieza.texto_tam(b)
-            if not self._si(("Primero paso a %s lo que falta." if falta else "Todo está ya en %s.") % rutas.CASA, "Liberar", "Ahora no", titulo="¿Libero %s de %s?" % (tam, disco),
-                            icono="disco", aro=lleno, mas="\n".join(donde)):
+            # (25-dic) dónde está ya todo y lo que se vacía, dibujado (EscenaAviso «libera»)
+            tr = __import__("i18n").traducir
+            if not self._si("", "Liberar", "Ahora no", titulo="¿Libero %s de %s?" % (tam, disco), icono="disco",
+                            escena={"es": "libera", "de": disco.split(" ")[0], "a": self._disco_casa(), "lleno": lleno, "parte": b / total if total else 0.25, "falta": bool(falta)},
+                            mas=tr(("Primero paso a %s lo que falta." if falta else "Todo está ya en %s.") % rutas.CASA) + "\n\n" + "\n".join(donde)):
                 with motor._CANDADO_ESTADO:
                     est = motor.leer_estado()
                     est["liberar_despues"] = time.time()
@@ -8482,7 +8495,7 @@ def app():
                 if e is None and f and f[0]:
                     tam_b = limpieza.texto_tam(f[1])
                     traer = not self._si("%s que ya no están en la carpeta nueva." % tam_b, "Quitarlo", "Traerlo", titulo="¿Quito también lo que borraste?",
-                                         icono="papelera", primario=1, mas="\n".join(f[2][:12]) + ("\n…" if f[0] > 12 else ""))
+                                         icono="papelera", primario=1, escena={"es": "trae", "de": disco.split(" ")[0], "a": self._disco_casa()}, mas="\n".join(f[2][:12]) + ("\n…" if f[0] > 12 else ""))
                     registro.info("Lo que borró en la carpeta nueva (%d archivos, %s): %s" % (f[0], tam_b, "vuelve" if traer else "se quita también"))
                 self._avisar("Liberando %s…" % disco)
                 qt_kit.correr_en_hilo(self, lambda: mudanza.liberar(registro.info, traer=traer), hecho, baja=True)
@@ -8532,9 +8545,8 @@ def app():
                     QApplication.alert(self, 0)
                 except Exception:
                     pass
-                r = self._popup("Agrega esta carpeta a sus excepciones:\n%s" % carpeta,
-                                ("Copiar y abrir", "Ya lo hice", "Después"), "aviso", "%s puede bloquearme" % av, icono="candado",
-                                mas="%s\n\nAlgunos antivirus lo confunden con un virus porque lee tus videos y abre DaVinci." % pasos)
+                r = self._popup("Agrégame a sus excepciones.", ("Copiar y abrir", "Ya lo hice", "Después"), "aviso", "%s puede bloquearme" % av,
+                                icono="candado", escena={"es": "antivirus", "deja": True}, mas=carpeta + "\n\n%s\n\nAlgunos antivirus lo confunden con un virus porque lee tus videos y abre DaVinci." % pasos)
                 if r == 0:
                     QApplication.clipboard().setText(carpeta)
                     try:

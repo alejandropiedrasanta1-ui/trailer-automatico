@@ -6,6 +6,14 @@
 //   borra   {}                   los cuadritos de la caché, junto a tus fotos con candado · borrar: caen a la papelera, uno tras otro
 //   lleno   { libre, necesita }  lo que cabe y lo que falta, a escala
 //   reel    {}                   de un Reel a tu video: los mismos cortes con tus fotos
+//   permisos { cuales: [{i, t}] } cada permiso, con su candado · darlos: los candados se abren uno tras otro
+//   antivirus { deja }           la carpeta del programa choca con el escudo · copiar: entra en su lista · ya lo hice: pasa
+//   celular { codigo }           ntfy, el «+» que se toca y el código que se escribe · probar: el aviso cae en el teléfono
+//   libera  { de, a, lleno, parte, falta }  tu disco lleno y el nuevo, con todo · liberar: lo dorado se vacía (con falta: antes pasa lo que falta)
+//   trae    { de, a }            lo que se quedó en el de antes · traerlo: vuela al nuevo · quitarlo: cae
+//   version {}                   la ventana y lo que le llega · actualizar: se instala, se cierra y se vuelve a abrir
+//   une     {}                   (la página del trabajo, al terminar) las tomas se juntan en un video
+//   queda   { parte }            (la página del trabajo, al cancelar) lo hecho, junto y en el centro
 // Un solo reloj (`t`, en ms) que corre una vez, y otro (`r`, 0-1) para la respuesta: en reposo no hay nada corriendo.
 import QtQuick
 
@@ -22,15 +30,15 @@ Item {
     readonly property bool _calma: typeof quieto !== "undefined" && quieto
     readonly property color hueco: isla ? "#1E1E21" : Qt.rgba(1, 1, 1, 0.07)
     signal acabo()
-    height: (cual === "reel" ? 252 : cual === "lleno" ? 176 : 206) * e
+    height: (cual === "reel" ? 252 : cual === "lleno" ? 176 : cual === "celular" ? 230 : 206) * e
     Accessible.role: Accessible.Graphic
 
     property real t: 0
     property real r: 0
     property int eligio: -1
-    readonly property int dura: ({ cancela: 1500, corte: 1900, rearma: 1700, borra: 1300, lleno: 1500, reel: 3000 })[cual] || 1200
+    readonly property int dura: ({ cancela: 1500, corte: 1900, rearma: 1700, borra: 1300, lleno: 1500, reel: 3000, permisos: 1700, antivirus: 1500, celular: 2700, libera: 1500, trae: 1300, version: 1500, une: 1600, queda: 700 })[cual] || 1200
     NumberAnimation { id: reloj; target: es; property: "t"; from: 0; to: es.dura; duration: es.dura }
-    NumberAnimation { id: hace; target: es; property: "r"; from: 0; to: 1; duration: es.cual === "borra" ? 900 : 760; onFinished: es.acabo() }
+    NumberAnimation { id: hace; target: es; property: "r"; from: 0; to: 1; duration: ({ borra: 900, celular: 1000, version: 1250, libera: 1050 })[es.cual] || 760; onFinished: es.acabo() }
     Timer { id: espera; interval: 200; onTriggered: reloj.restart() }      // (cuando la tarjeta ya le hizo sitio)
     function _entra() { hace.stop(); r = 0; eligio = -1; if (_calma) { espera.stop(); reloj.stop(); t = dura } else { t = 0; espera.restart() } }
     onVivoChanged: if (vivo) _entra(); else { espera.stop(); reloj.stop() }
@@ -38,7 +46,8 @@ Item {
     Component.onCompleted: if (vivo) _entra()
     // true = lo enseña y avisa con acabo(); false = no hay nada que enseñar: el aviso se va ya
     function contesta(i) {
-        var si = cual === "cancela" || cual === "borra" && i === 0 || cual === "rearma" && i < 2 || cual === "corte" && i === 0 && d.sigue
+        var si = cual === "cancela" || i === 0 && ["borra", "permisos", "celular", "libera", "version"].indexOf(cual) >= 0 || i < 2 && (cual === "rearma" || cual === "trae" || cual === "antivirus" && d.deja)
+            || cual === "corte" && i === 0 && d.sigue
         if (!si) return false
         espera.stop(); if (reloj.running) { reloj.stop(); t = dura }
         eligio = i; hace.restart()
@@ -54,24 +63,41 @@ Item {
     IslaPlantillaLibres { id: libres }
     readonly property var fotos: d.fotos && d.fotos.length > 3 ? d.fotos : [libres.url("14"), libres.url("09"), libres.url("10"), libres.url("17"), libres.url("11"), libres.url("13")]
     function foto(j) { return fotos[j % fotos.length] }
+    readonly property color prende: isla ? "white" : tono
+    component Ficha: Item {                       // un cuadro con su dibujo, que se enciende
+        id: ficha
+        property string icono: ""
+        property real luz: 0
+        width: es.u(104); height: width
+        Rectangle { anchors.fill: parent; radius: width / 4; antialiasing: true; color: es.hueco }
+        Rectangle { anchors.fill: parent; radius: width / 4; antialiasing: true; color: es.prende; opacity: ficha.luz; visible: opacity > 0.01 }
+        IslaIcono { anchors.centerIn: parent; nombre: ficha.icono; tam: parent.width * 0.44; grosor: 1.6; color: ficha.luz > 0.5 ? "black" : "white" }
+    }
+    component Sello: Rectangle {                  // la chapa redonda de una esquina
+        property string icono: "ok"
+        width: es.u(50); height: width; radius: width / 2; antialiasing: true; color: "white"; border.width: es.u(5); border.color: es.isla ? "black" : "#151516"; visible: scale > 0.02 && opacity > 0.01
+        IslaIcono { anchors.centerIn: parent; nombre: parent.icono; tam: es.u(24); color: "black"; grosor: 2.3 }
+    }
 
     // ================================================== la línea: seis tomas, y la cabeza que las recorre
     Item {
         id: linea
-        visible: es.cual === "cancela" || es.cual === "corte" || es.cual === "rearma"
+        visible: ["cancela", "corte", "rearma", "une", "queda"].indexOf(es.cual) >= 0
         width: es.u(560); height: es.u(96); anchors.centerIn: parent
-        anchors.horizontalCenterOffset: suelta ? es.u((560 - para_) / 2) * es.pasa(es.g(0.25, 0.8)) : 0      // (lo hecho se queda en el centro)
+        anchors.horizontalCenterOffset: queda ? es.u((560 - para_) / 2) : suelta ? es.u((560 - para_) / 2) * es.pasa(es.g(0.25, 0.8)) : 0      // (lo hecho se queda en el centro)
         readonly property var largos: [96, 66, 118, 74, 104, 72]
         readonly property var sitios: { var x = 0, l = []; for (var j = 0; j < 6; j++) { l.push(x); x += largos[j] + 6 } return l }
         readonly property bool cancela: es.cual === "cancela"
         readonly property bool corte: es.cual === "corte"
-        readonly property int hechas: Math.max(1, Math.min(5, Math.round(6 * (es.d.parte === undefined ? 0.5 : es.d.parte))))
-        readonly property real para_: es.cual === "rearma" ? 560 : sitios[hechas] - 3
+        readonly property bool une: es.cual === "une"
+        readonly property bool queda: es.cual === "queda"
+        readonly property int hechas: une ? 6 : Math.max(1, Math.min(5, Math.round(6 * (es.d.parte === undefined ? 0.5 : es.d.parte))))
+        readonly property real para_: es.cual === "rearma" || une ? 560 : sitios[hechas] - 3
         readonly property bool sigue: es.eligio >= 0 && (corte || cancela && es.eligio > 0)
         readonly property bool suelta: cancela && es.eligio === 0
         readonly property bool junta: es.cual === "rearma" && es.eligio === 0
         readonly property bool otra: es.cual === "rearma" && es.eligio === 1
-        readonly property real cabeza: sigue ? es.mix(para_, 560, es.pasa(es.g(0.12, 0.92))) : para_ * es.pasa(es.f(120, 1100))
+        readonly property real cabeza: sigue ? es.mix(para_, 560, es.pasa(es.g(0.12, 0.92))) : para_ * es.pasa(une ? es.f(180, 860) : es.f(120, 1100))
         // la línea, partida: el trozo de la derecha se descuelga
         readonly property real roto: corte ? es.sale(es.f(1080, 1420)) * (sigue ? 1 - es.pasa(es.g(0, 0.3)) : 1) : 0
         Repeater {
@@ -82,18 +108,18 @@ Item {
                 readonly property bool pendiente: es.cual !== "rearma" && index >= linea.hechas
                 readonly property real entra: es.sale(es.f(40 + index * 45, 460 + index * 45))
                 readonly property real cae: linea.suelta && pendiente ? es.g(0.04 * (index - linea.hechas), 0.5 + 0.04 * (index - linea.hechas)) : 0
-                readonly property real junta: linea.junta ? es.pasa(es.g(0, 0.62)) : 0
+                readonly property real junta: linea.junta ? es.pasa(es.g(0, 0.62)) : linea.une ? es.pasa(es.f(880, 1360)) : 0
                 readonly property real vuelta: linea.otra ? es.g(0.09 * index, 0.42 + 0.09 * index) : 0
                 readonly property bool mano: es.cual === "rearma" && index === 2
                 readonly property real alza: mano ? es.sale(es.f(700, 1050)) * (1 - junta) * (1 - vuelta) : 0
-                readonly property real luz: es.cual === "rearma" ? 1 : Math.max(0, Math.min(1, (linea.cabeza - linea.sitios[index]) / linea.largos[index] * 3))
+                readonly property real luz: es.cual === "rearma" || linea.queda ? 1 : Math.max(0, Math.min(1, (linea.cabeza - linea.sitios[index]) / linea.largos[index] * 3))
                 width: es.u(es.mix(linea.largos[index], 152, junta)); height: es.u(96)
                 x: es.u(es.mix(linea.sitios[index], 204, junta)) + (pendiente ? es.u(26) * linea.roto : -es.u(10) * linea.roto)
                 y: es.u(26) * (1 - entra) + es.u(130) * cae * cae + (pendiente ? es.u(12) * linea.roto : 0) - es.u(16) * alza
                 rotation: (pendiente ? 5 * linea.roto * (linea.hechas === index ? 1 : 0.8) : 0) + cae * (index % 2 ? 16 : -14)
                 z: junta > 0 ? (index === 2 ? 3 : 0) : mano ? 2 : 1
                 opacity: entra * (1 - Math.max(0, cae * 1.6 - 0.6)) * (index === 2 ? 1 : 1 - Math.max(0, junta * 2 - 1))
-                visible: opacity > 0.01
+                visible: opacity > 0.01 && !(linea.queda && pendiente)
                 transform: Scale { origin.x: toma.width / 2; origin.y: toma.height / 2; xScale: Math.max(0.02, Math.abs(Math.cos(Math.PI * toma.vuelta))) }
                 IslaFoto {
                     anchors.fill: parent; radio: es.u(16); lado: 360; viva: false; funde: 0; donde: libres.caja; base: es.isla ? "#1E1E21" : "#1B1C1E"
@@ -104,11 +130,11 @@ Item {
         }
         // la cabeza
         Rectangle {
-            visible: es.cual !== "rearma" && opacity > 0.01
+            visible: es.cual !== "rearma" && !linea.queda && opacity > 0.01
             readonly property color parada: linea.corte && es.d.mal && !linea.sigue && linea.roto > 0.2 ? es.mal : linea.corte ? es.tono : "white"
             x: es.u(linea.cabeza) - width / 2; y: -es.u(20); width: es.u(6); height: es.u(136); radius: width / 2; antialiasing: true; color: parada
             Behavior on color { ColorAnimation { duration: 160 } }
-            opacity: es.f(60, 200) * (linea.suelta ? 1 - es.g(0, 0.25) : 1)
+            opacity: es.f(60, 200) * (linea.suelta ? 1 - es.g(0, 0.25) : linea.une ? 1 - es.f(820, 940) : 1)
             Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: -height / 2; width: es.u(22); height: width; radius: width / 2; antialiasing: true; color: parent.color
                 scale: 1 + 0.5 * Math.sin(Math.PI * es.f(1100, 1420)) }      // (se para: un latido)
         }
@@ -122,7 +148,7 @@ Item {
         }
         // en un video
         Rectangle { z: 9; visible: scale > 0.02; anchors.verticalCenter: parent.verticalCenter; x: es.u(280) - width / 2; width: es.u(54); height: width; radius: width / 2; antialiasing: true; color: "white"
-            scale: linea.junta ? es.sale(es.g(0.55, 0.9)) : 0
+            scale: linea.junta ? es.sale(es.g(0.55, 0.9)) : linea.une ? es.sale(es.f(1260, 1560)) : 0
             IslaIcono { anchors { centerIn: parent; horizontalCenterOffset: es.u(1.4) } nombre: "play"; tam: es.u(25); color: "black" } }
     }
 
@@ -203,5 +229,142 @@ Item {
         Tele { n: reel.va(420); desde: 2; x: es.u(314); opacity: es.f(0, 220)
             Rectangle { anchors.centerIn: parent; width: es.u(50); height: width; radius: width / 2; color: "white"; antialiasing: true; scale: es.sale(es.f(2560, 2900)); visible: scale > 0.02
                 IslaIcono { anchors { centerIn: parent; horizontalCenterOffset: es.u(1.4) } nombre: "play"; tam: es.u(23); color: "black" } } }
+    }
+
+    // ================================================== los permisos, con su candado
+    Item {
+        id: permisos
+        visible: es.cual === "permisos"
+        readonly property var cuales: visible && es.d.cuales ? es.d.cuales : []
+        width: es.u(Math.max(1, cuales.length) * 150 - 46); height: es.u(158); anchors.centerIn: parent
+        Repeater {
+            model: permisos.cuales
+            Item {
+                id: pide
+                required property int index
+                required property var modelData
+                readonly property real entra: es.sale(es.f(60 + index * 110, 560 + index * 110))
+                readonly property real mueve: es.f(760 + index * 130, 1400 + index * 60)
+                readonly property real abre: es.eligio === 0 ? es.pasa(es.g(0.1 * index, 0.5 + 0.1 * index)) : 0
+                x: es.u(index * 150); y: es.u(4) + es.u(26) * (1 - entra); width: es.u(104); height: es.u(150); opacity: entra
+                Ficha { icono: pide.modelData.i || "candado"; luz: pide.abre }
+                Sello { x: es.u(68); y: es.u(66); icono: pide.abre > 0.5 ? "ok" : "candado"; color: pide.abre > 0.5 ? "white" : es.tono
+                    rotation: 16 * Math.sin(4 * Math.PI * pide.mueve) * (1 - pide.mueve); scale: es.sale(es.f(420 + pide.index * 110, 760 + pide.index * 110)) + 0.22 * Math.sin(Math.PI * pide.abre) }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; y: es.u(122); text: pide.modelData.t || ""; color: es.isla ? "#A9A9B0" : "#C8D1D3"; font.family: es.letra; font.pixelSize: es.u(22); font.weight: Font.DemiBold }
+            }
+        }
+    }
+
+    // ================================================== el antivirus: la carpeta del programa choca con el escudo
+    Item {
+        id: guarda
+        visible: es.cual === "antivirus"
+        width: es.u(440); height: es.u(160); anchors.centerIn: parent; anchors.horizontalCenterOffset: es.u(62) * (1 - pasa)      // (los dos, en el centro)
+        readonly property real va: es.pasa(es.f(140, 640))
+        readonly property real rebota: es.sale(es.f(640, 1080))
+        readonly property real copia: es.eligio === 0 ? es.pasa(es.g(0, 0.55)) : 0          // una copia entra en su lista
+        readonly property real pasa: es.eligio === 1 ? es.pasa(es.g(0.05, 0.75)) : 0         // y ya la deja pasar
+        readonly property real si: Math.max(es.eligio === 0 ? es.g(0.5, 0.7) : 0, es.eligio === 1 ? es.g(0, 0.2) : 0)
+        Ficha { id: carpetaP; icono: "carpeta"; y: es.u(28); opacity: es.f(40, 260)
+            x: es.u(es.mix(es.mix(es.mix(-40, 78, guarda.va), 14, guarda.rebota), 336, guarda.pasa)); rotation: -9 * Math.sin(Math.PI * es.f(640, 1080)); luz: guarda.pasa }
+        Ficha { icono: "carpeta"; luz: 1; visible: guarda.copia > 0 && opacity > 0.01; x: es.u(es.mix(14, 168, guarda.copia)); y: es.u(28) - es.u(34) * Math.sin(Math.PI * guarda.copia); scale: es.mix(1, 0.3, guarda.copia); opacity: 1 - es.g(0.45, 0.58) }
+        IslaIcono { id: escudo; anchors.horizontalCenter: parent.horizontalCenter; y: 0; nombre: "escudo"; tam: es.u(160); grosor: 1.1; opacity: es.f(0, 260)
+            color: guarda.si > 0.5 ? "white" : es.f(620, 660) > 0 && es.f(1000, 1400) < 1 ? es.mal : es.tono; Behavior on color { ColorAnimation { duration: 180 } }
+            scale: 1 + 0.09 * Math.sin(Math.PI * es.f(620, 900)) + 0.06 * Math.sin(Math.PI * guarda.si) }
+        IslaIcono { anchors.centerIn: escudo; anchors.verticalCenterOffset: -es.u(4); nombre: guarda.si > 0.5 ? "ok" : "x"; tam: es.u(62); grosor: 2; color: escudo.color; opacity: guarda.pasa > 0.3 && guarda.pasa < 0.8 ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 120 } }
+            dibuja: guarda.si > 0.5 ? 1 : es.sale(es.f(640, 900)) }
+    }
+
+    // ================================================== el celular: ntfy, el «+» y el código
+    Item {
+        id: cel
+        visible: es.cual === "celular"
+        width: es.u(560); height: es.u(188); anchors.centerIn: parent
+        readonly property string codigo: String(es.d.codigo || "")
+        readonly property real cae: es.eligio === 0 ? es.sale(es.g(0.12, 0.5)) : 0
+        readonly property real toca: es.f(700, 1040)
+        Rectangle { id: tele; width: es.u(106); height: parent.height; radius: es.u(24); antialiasing: true; color: es.hueco; border.width: es.u(4); border.color: "white"
+            y: es.u(24) * (1 - es.sale(es.f(40, 520))); opacity: es.f(40, 300); rotation: 5 * Math.sin(8 * Math.PI * es.g(0.4, 0.9)) * (1 - es.g(0.4, 0.9))
+            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: es.u(13); width: es.u(26); height: es.u(6); radius: height / 2; color: "white"; opacity: 0.8 }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; y: es.u(76); text: "ntfy"; color: "white"; font.family: es.letra; font.pixelSize: es.u(32); font.weight: Font.Bold; opacity: 1 - 0.6 * cel.cae }
+            Rectangle { x: es.u(11); width: parent.width - 2 * x; height: es.u(40); radius: es.u(12); antialiasing: true; color: "white"; y: es.u(es.mix(4, 28, cel.cae)); opacity: Math.min(1, cel.cae * 2); visible: opacity > 0.01
+                IslaIcono { x: es.u(9); anchors.verticalCenter: parent.verticalCenter; nombre: "ok"; tam: es.u(22); color: "black"; grosor: 2.4 }
+                Rectangle { x: es.u(38); anchors.verticalCenter: parent.verticalCenter; width: es.u(34); height: es.u(6); radius: height / 2; color: "black"; opacity: 0.35 } }
+        }
+        Rectangle { id: mas; x: es.u(136); anchors.verticalCenter: parent.verticalCenter; width: es.u(56); height: width; radius: width / 2; antialiasing: true; color: es.prende; scale: es.sale(es.f(420, 720)) - 0.16 * Math.sin(Math.PI * cel.toca); visible: scale > 0.02
+            IslaIcono { anchors.centerIn: parent; nombre: "mas"; tam: es.u(28); color: "black"; grosor: 2.4 } }
+        Rectangle { anchors.centerIn: mas; width: mas.width * (1 + 0.8 * es.sale(cel.toca)); height: width; radius: width / 2; color: "transparent"; antialiasing: true; border.width: es.u(3); border.color: es.prende; opacity: cel.toca > 0 ? 1 - cel.toca : 0; visible: opacity > 0.01 }
+        Rectangle { x: es.u(208); anchors.verticalCenter: parent.verticalCenter; height: es.u(64); radius: height / 2; antialiasing: true; color: es.hueco; width: es.u(352); opacity: es.f(980, 1160); visible: opacity > 0.01
+            Text { id: cod; x: (parent.width - ancho.width) / 2; anchors.verticalCenter: parent.verticalCenter; color: "white"; font.family: es.letra; font.weight: Font.DemiBold; font.pixelSize: es.u(29)
+                text: cel.codigo.slice(0, Math.round(cel.codigo.length * es.f(1140, 2300))); Accessible.name: cel.codigo }
+            TextMetrics { id: ancho; font: cod.font; text: cel.codigo }
+            Rectangle { x: cod.x + cod.width + es.u(3); anchors.verticalCenter: parent.verticalCenter; width: es.u(3); height: es.u(32); color: es.prende; opacity: 1 - es.f(2400, 2600); visible: opacity > 0.01 } }
+    }
+
+    // ================================================== los discos: el de antes y el de ahora
+    Item {
+        id: discos
+        visible: es.cual === "libera" || es.cual === "trae"
+        width: es.u(420); height: es.u(172); anchors.centerIn: parent
+        readonly property bool vacia: es.cual === "libera"
+        readonly property bool vuela: es.eligio >= 0 && (vacia ? !!es.d.falta : es.eligio === 1)
+        readonly property real alto: 110
+        readonly property real parte: Math.max(0.1, Math.min(1, Number(es.d.parte || 0.25)))
+        readonly property real lleno: Math.max(parte, Math.min(1, Number(es.d.lleno || 0)))
+        readonly property real sube: es.pasa(es.f(260, 980))
+        readonly property real baja: vacia && es.eligio === 0 ? es.pasa(es.d.falta ? es.g(0.42, 1) : es.g(0, 0.85)) : 0
+        component Disco: Item {
+            property string letra: ""
+            property real llega: 0
+            width: es.u(130); height: es.u(172); opacity: llega; transform: Translate { y: es.u(22) * (1 - llega) }
+            Rectangle { width: parent.width; height: width; radius: es.u(30); antialiasing: true; color: es.hueco }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; y: es.u(138); text: parent.letra; color: "white"; font.family: es.letra; font.pixelSize: es.u(28); font.weight: Font.Bold }
+        }
+        Disco { letra: String(es.d.de || ""); llega: es.sale(es.f(40, 520))
+            Item { visible: discos.vacia; x: es.u(10); y: es.u(10); width: es.u(110); height: es.u(discos.alto)
+                Rectangle { id: fijo; anchors.bottom: parent.bottom; width: parent.width; height: es.u(discos.alto) * Math.max(0, discos.lleno - discos.parte) * discos.sube; radius: Math.min(es.u(20), height / 2); antialiasing: true; color: "white"; opacity: 0.22 }
+                Rectangle { anchors.bottom: fijo.top; anchors.bottomMargin: fijo.height > 0 ? es.u(4) : 0; width: parent.width; height: Math.max(0, es.u(discos.alto) * discos.parte * discos.sube * (1 - discos.baja) - es.u(4)); radius: Math.min(es.u(20), height / 2); antialiasing: true; color: es.tono; visible: height > 1 } }
+        }
+        Disco { x: es.u(290); letra: String(es.d.a || ""); llega: es.sale(es.f(160, 640))
+            Sello { x: es.u(40); y: es.u(40); border.width: 0; visible: discos.vacia && scale > 0.02; scale: (es.d.falta ? 0 : es.sale(es.f(760, 1080))) + (es.d.falta && es.eligio === 0 ? es.sale(es.g(0.4, 0.6)) : 0) } }
+        IslaIcono { x: es.u(192); y: es.u(47); nombre: "flecha"; tam: es.u(36); grosor: 1.8; color: "white"; opacity: 0.55 * es.f(600, 900) * (es.eligio >= 0 && !discos.vuela ? 1 - es.g(0, 0.2) : 1) }
+        Repeater {
+            model: es.cual === "trae" || discos.vacia && es.d.falta ? 6 : 0
+            Rectangle {
+                required property int index
+                readonly property real nace: es.sale(es.f(420 + 50 * index, 760 + 50 * index))
+                readonly property real va: discos.vuela ? es.pasa(es.g(0.03 * index, (discos.vacia ? 0.3 : 0.72) + 0.03 * index)) : 0
+                readonly property real cae: es.cual === "trae" && es.eligio === 0 ? es.g(0.04 * index, 0.7 + 0.04 * index) : 0
+                width: es.u(26); height: width; radius: es.u(7); antialiasing: true; color: es.tono; rotation: 180 * va + 40 * cae
+                x: es.u(22 + (index % 3) * 31 + 290 * va); y: es.u(discos.vacia ? 16 : 34) + es.u(Math.floor(index / 3) * 32 - 46 * Math.sin(Math.PI * va) + 120 * cae * cae)
+                scale: nace; opacity: nace * (1 - cae * cae); visible: opacity > 0.01
+            }
+        }
+    }
+
+    // ================================================== la versión nueva: llega, se instala y el programa se vuelve a abrir
+    Item {
+        id: nueva
+        visible: es.cual === "version"
+        width: es.u(300); height: es.u(166); anchors.centerIn: parent
+        readonly property real mete: es.eligio === 0 ? es.pasa(es.g(0, 0.26)) : 0
+        readonly property real cierra: es.eligio === 0 ? es.pasa(es.g(0.26, 0.46)) : 0
+        readonly property real abre: es.eligio === 0 ? es.sale(es.g(0.5, 0.86)) : 0
+        Item { id: marcoP; x: es.u(38); y: es.u(6); width: es.u(224); height: es.u(142); opacity: es.sale(es.f(40, 420)) * (abierta > 0.02 ? 1 : 0)
+            readonly property real abierta: Math.max(1 - nueva.cierra, nueva.abre)
+            transform: Scale { origin.x: marcoP.width / 2; origin.y: marcoP.height / 2; yScale: Math.max(0.02, marcoP.abierta); xScale: 0.7 + 0.3 * marcoP.abierta }
+            Rectangle { anchors.fill: parent; radius: es.u(22); antialiasing: true; color: es.hueco }
+            Repeater { model: 3
+                Rectangle { required property int index; x: es.u(16 + index * 15); y: es.u(14); width: es.u(8); height: width; radius: width / 2; color: "white"; opacity: 0.5 } }
+            Repeater { model: es.cual === "version" ? 3 : 0
+                IslaFoto { required property int index; x: es.u(14 + index * 67); y: es.u(36); width: es.u(61); height: es.u(92); radio: es.u(12); lado: 260; viva: false; funde: 0; donde: libres.caja; base: es.isla ? "#1E1E21" : "#1B1C1E"
+                    fuente: es.foto(index + (nueva.abre > 0 ? 3 : 0)); oscuro: 0.35 * (1 - nueva.abre) } }
+        }
+        Rectangle { visible: nueva.cierra > 0.6 && nueva.abre < 0.2; anchors.centerIn: marcoP; width: es.u(150); height: es.u(4); radius: height / 2; color: es.prende }      // (cerrado: una raya, como una pantalla que se apaga)
+        Rectangle { width: es.u(76); height: width; radius: width / 2; antialiasing: true; color: es.prende; border.width: es.u(6) * (1 - nueva.mete); border.color: es.isla ? "black" : "#151516"
+            x: es.u(es.mix(212, 112, nueva.mete)); y: es.u(es.mix(es.mix(-10, 86, es.sale(es.f(520, 1000))), 39, nueva.mete)); scale: (1 - 0.7 * es.g(0.2, 0.4)) * (1 + 0.1 * Math.sin(Math.PI * es.f(1000, 1360))); opacity: es.f(520, 700) * (1 - es.g(0.3, 0.42)); visible: opacity > 0.01
+            IslaIcono { anchors.centerIn: parent; nombre: "descarga"; tam: es.u(36); color: "black"; grosor: 2; gesto: es.t > 1000 } }
+        Sello { x: es.u(224); y: es.u(108); scale: es.eligio === 0 ? es.sale(es.g(0.76, 0.96)) : 0 }
     }
 }

@@ -19,6 +19,7 @@ sin efectos de opacidad). Abierto, mira cada 3 s la cuenta de errores (sin disco
 Colores: negro y dorado del programa.
 """
 import math
+import re
 import time
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QVariantAnimation
@@ -41,6 +42,49 @@ COLOR_RESULTADO = {"ok": VERDE, "parcial": AMBAR, "fallo": ROJO, "cancelado": AM
                    "en curso": ORO, "": GRIS}
 TEXTO_RESULTADO = {"cancelado": "cancelado", "cortado": "se cortó", "fallo": "falló", "en curso": "en curso"}
 FILTROS = ("Todo", "Avisos", "Errores")
+
+
+# (25-dic, la persona: «menos texto y más motions») cada hito, con el dibujo de su clase: lo que el dibujo ya dice no se escribe. La
+# línea entera sigue en registro.log y en «Copiar». (patrón, dibujo, lo que queda escrito)
+_V = r"(?P<v>.+?)(?:\.(?:mov|mp4))?"
+CLASES = [(re.compile(a, re.I), i, t) for a, i, t in (
+    (r"^Analizando material(?:: (?P<x>.+))?$", "ojo", lambda m: (m["x"] or "Material").replace(" y ", " · ")),
+    (r"^Plan previo", "claqueta", lambda m: "Plan"),
+    (r"^Conectando con DaVinci", "pulso", lambda m: "DaVinci"),
+    (r"^Proyecto nuevo de DaVinci", "mas", lambda m: "Proyecto nuevo"),
+    (r"^Plantillas: (?P<x>.+)$", "capas", lambda m: " · ".join(_video(x) for x in m["x"].split(", "))),
+    (r"^Armando (?:timelines|l[ií]neas)?\s*(?P<v>.*)$", "corte", lambda m: _video(m["v"]) or "Armado"),
+    (r"^.+? - (?P<v>[^:]+?) lista: (?P<n>\d+) (?:clips|planos)", "corte", lambda m: "%s · %s tomas" % (_video(m["v"]), m["n"])),
+    (r"^Revisión antes del render: (?P<n>\d+)", "lupa", lambda m: "Revisión · %s" % m["n"]),
+    (r"^Renderizando (?P<n>\d+)", "pelicula", lambda m: "%s video%s" % (m["n"], "" if m["n"] == "1" else "s")),
+    (r"^Audio masterizado: (?P<v>.+?)\.(?:mov|mp4)\s*\(.*ahora (?P<n>-?[\d.,]+) LUFS", "altavoz", lambda m: "%s · %s LUFS" % (_video(m["v"]), m["n"])),
+    (r"^Revisi[oó]n con IA de " + _V + r": (?P<x>[^(]+?)\.?(?: \(.*)?$", "lupa", lambda m: "%s · %s" % (_video(m["v"]), m["x"].strip())),
+    (r"^LISTO: " + _V + r"(?: ya está terminado.*)?$", "video", lambda m: _video(m["v"])),
+    (r"^En MP4: (?:.*[\\/])?(?P<v>[^\\/]+?)\.mp4", "video", lambda m: "MP4 · %s" % _video(m["v"])),
+    (r"^Fin del render en (?P<n>\d+) s", "reloj", lambda m: duracion(int(m["n"]))),
+    (r"^(?:En DaVinci queda|DaVinci quedó)", "lapiz", lambda m: "Listo para retocar"),
+    (r"^Personas reconocidas .*?: (?P<n>\d+) personas", "personas", lambda m: "%s personas" % m["n"]),
+    (r"^Cancelado por la persona", "x", lambda m: "Cancelado"),
+    (r"^Terminado: (?P<x>.+?)(?: en DaVinci)?(?P<y>, sin renderizar)?$", "bandera", lambda m: m["x"][:1].upper() + m["x"][1:] + (m["y"] or "")))]
+
+
+def _video(n):
+    """«TRAILER FINAL MI BODA (HORIZONTAL 1)» -> «Horizontal 1» · «VIDEO FINAL HORIZONTAL 15 MIN» -> «Horizontal 15 min»."""
+    n = str(n or "").strip().rstrip(".")
+    m = re.search(r"\(([^()]+)\)$", n)
+    n = m.group(1) if m else re.sub(r"^(?:VIDEO|TRAILER) (?:FINAL|LARGO) (?:.+ (?=VERTICAL$))?|^TRAILER (?=PLANTILLA)", "", n)
+    if n == n.upper():
+        n = n[:1] + n[1:].lower()
+    return re.sub(r"\bxv\b", "XV", re.sub(r"^Automatico\b", "Automático", n.strip()), flags=re.I)
+
+
+def clase(titulo):
+    """(dibujo, texto corto) de un hito; el que no se conoce, un punto y su línea entera."""
+    for patron, icono, dice in CLASES:
+        m = patron.match(titulo)
+        if m:
+            return icono, dice(m)
+    return "punto", titulo
 
 
 def dia(fecha):
@@ -646,15 +690,19 @@ class VistaRegistro(QWidget):
         self._sueltas = quedan
 
     def _hito(self, x):
-        """Una linea de lo que paso (un paso del armado, un video listo): punto, texto y hora."""
+        """Una linea de lo que paso (un paso del armado, un video listo): el dibujo de su clase, lo justo y la hora."""
+        icono, dice = clase(x["titulo"])
         f = QFrame(objectName="vreg_card")
         l = QHBoxLayout(f)
         l.setContentsMargins(px(22), px(14), px(22), px(14))
         l.setSpacing(px(14))
         punto = QLabel()
-        punto.setPixmap(piezas.icono("punto", self._tono(VERDE if x["tipo"] == "listo" else GRIS if self.isla else ORO), px(14)))
+        punto.setPixmap(piezas.icono(icono, self._tono(VERDE if x["tipo"] == "listo" else ORO) if x["tipo"] == "listo" or not self.isla else "#A9A9B0",
+                                     px(14 if icono == "punto" else 30)))
+        punto.setFixedWidth(px(34))
         l.addWidget(punto, 0, Qt.AlignTop)
-        t = QLabel(x["titulo"], objectName="vreg_hito")
+        t = QLabel(dice, objectName="vreg_hito")
+        t.setAccessibleName(x["titulo"])
         t.setWordWrap(True)
         t.setTextFormat(Qt.PlainText)
         l.addWidget(t, 1)
@@ -671,10 +719,10 @@ class VistaRegistro(QWidget):
         cab = QHBoxLayout()
         cab.setSpacing(px(12))
         punto = QLabel()
-        punto.setPixmap(piezas.icono("punto", self._tono(ROJO if x["tipo"] == "error" else AMBAR), px(16)))
+        punto.setPixmap(piezas.icono("aviso", self._tono(ROJO if x["tipo"] == "error" else AMBAR), px(30)))
+        punto.setAccessibleName("Error" if x["tipo"] == "error" else "Aviso")       # (25-dic) lo dice el triángulo, rojo o ámbar
         cab.addWidget(punto)
-        cab.addWidget(QLabel(("Error" if x["tipo"] == "error" else "Aviso") + " · " + x["hora"][:5],
-                             objectName="vreg_hora"))
+        cab.addWidget(QLabel(x["hora"][:5], objectName="vreg_hora"))
         if self._es_nuevo(x):
             cab.addWidget(QLabel("Nuevo", objectName="vreg_nuevo"))
         if x.get("veces", 1) > 1:

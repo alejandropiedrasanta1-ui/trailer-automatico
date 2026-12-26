@@ -813,6 +813,9 @@ class Guion:
                   # (25-dic) las escenas de EscenaAviso.qml: la línea que se parte y se une, y la caché que cae
                   ("escena", lambda: w._si("", "Sí, cancelar", "Seguir", "aviso", "¿Cancelar?", escena={"es": "cancela", "parte": 0.6})),
                   ("rearma", lambda: w._si("", "Volver a armar", "Cancelar", titulo="Prueba", escena={"es": "rearma"})),
+                  ("version", lambda: w._si("", "Actualizar", "Más tarde", titulo="Prueba", escena={"es": "version"})),
+                  ("celular", lambda: w._si("", "Listo", "Cancelar", titulo="Prueba", escena={"es": "celular", "codigo": "trailer-k7m2p9xq4r8t"})),
+                  ("libera", lambda: w._si("", "Liberar", "Ahora no", titulo="Prueba", escena={"es": "libera", "de": "C:", "a": "E:", "lleno": 0.9, "parte": 0.3})),
                   ("plantillas", w._plantillas_barra),
                   ("canciones", lambda: w._ver_canciones(4)),
                   ("intro", lambda: w._ver_intro(0))]
