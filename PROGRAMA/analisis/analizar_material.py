@@ -2914,14 +2914,15 @@ def _momento_por_el_lugar(items):
                                momento_1=(i.get("ia") or {}).get("momento_1") or (i.get("ia") or {}).get("momento"))
                 n += 1
     for (d, i), g in zip(vs, de):
-        if g is None or g == donde or d >= medio or momento(i) != "IGLESIA" or \
-                cuenta[g]["MAQUILLAJE"] <= cuenta[g]["IGLESIA"]:
+        # antes, en el sitio donde se arreglan: preparativos; después, en el de la fiesta (o de vuelta en casa): fiesta
+        otro = "MAQUILLAJE" if d < medio else "FIESTA" if d > de_ceremonia[-1] else None
+        if g is None or g == donde or otro is None or momento(i) != "IGLESIA" or cuenta[g][otro] <= cuenta[g]["IGLESIA"]:
             continue
         ia = i["ia"]
         if (ia.get("detalle") or {}).get("clave") in ("anillos", "votos", "beso", "firma") or \
                 {"altar", "bancas"} & set(ia.get("etiquetas") or ()):
             continue
-        i["ia"] = dict(ia, momento="MAQUILLAJE", momento_1=ia.get("momento_1") or ia.get("momento"), en_casa=True)
+        i["ia"] = dict(ia, momento=otro, momento_1=ia.get("momento_1") or ia.get("momento"), en_casa=otro == "MAQUILLAJE")
         n += 1
     return n
 

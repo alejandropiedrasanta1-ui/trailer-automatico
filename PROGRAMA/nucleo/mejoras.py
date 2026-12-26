@@ -2623,3 +2623,6 @@ registrar(3085, "Una sola frase por toma, y que no se contradiga", True,
 registrar(3086, "Un nombre que dice algo falso se corrige", True,
           "(25-dic) si el nombre de un archivo lleva una palabra de otro tipo de evento o contradice lo que se sabe de la toma, se "
           "renombra una vez. Apagada, el nombre puesto no cambia por eso")
+registrar(3087, "Por qué se corta cada tramo, con sus palabras", True,
+          "(25-dic, MIRADOS los tramos de 42 tomas: «al piso o sin gente» con los novios en cuadro) dice «de espaldas», «algo delante», "
+          "«al techo» o «un tirón», lo que la IA o la medida vieron de verdad. Qué se corta no cambia. Apagada, como antes")
