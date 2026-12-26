@@ -2635,3 +2635,6 @@ registrar(3089, "La carpeta de metadatos, para leerla", True,
 registrar(3090, "Lo que la IA miró del dron viaja con el material", True,
           "(25-dic, MEDIDO: 80 s de la IA por 3 tomas de dron) lo del dron y lo del juez de cuadros se copia junto a los videos, y en otra "
           "PC no se vuelve a mirar. Apagada, queda solo en el programa")
+registrar(3091, "Cada persona conserva su número", True,
+          "(25-dic, MEDIDO: al entrar 5 archivos «Persona 21» pasaba a ser «Persona 24» y se reescribían 113 fotos) al volver a reconocer, "
+          "quien ya estaba sigue con el suyo. Apagada, se numeran de nuevo cada vez")

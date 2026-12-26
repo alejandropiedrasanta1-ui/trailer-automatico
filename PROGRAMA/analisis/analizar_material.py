@@ -4771,6 +4771,37 @@ def _guardar_archivo(cache):
 _AVISADAS_SOLO_LECTURA = set()
 
 
+def _incrustar_lo_nuevo(cache):
+    """(25-dic, mejora 3080) El análisis dentro de cada archivo (flujo «:trailer»), solo en los que cambió: cada armado volvía a
+    grabar los 865 en cada una de sus tres pasadas. Lo ya grabado, en incrustados.json: [tamaño, fecha, huella] por ruta."""
+    import hashlib
+    ruta_i = os.path.join(rutas.ANALISIS, "incrustados.json")
+    try:
+        with open(ruta_i, encoding="utf-8") as f:
+            hechos = json.load(f)
+    except Exception:
+        hechos = {}
+    cambio = False
+    for v in list(cache.values()):
+        ruta = v.get("ruta") if isinstance(v, dict) else None
+        if not ruta or v.get("error"):
+            continue
+        try:
+            st, k = os.stat(ruta), os.path.normcase(ruta)
+            marca = [st.st_size, st.st_mtime_ns, hashlib.sha1(json.dumps(v, ensure_ascii=False).encode("utf-8", "replace")).hexdigest()[:16]]
+            if hechos.get(k) == marca and os.path.exists(ruta + FLUJO):
+                continue
+            if _incrustar(v):
+                hechos[k], cambio = marca, True
+        except Exception:
+            continue
+    if cambio:
+        try:
+            _guardar_json(ruta_i, hechos, indent=None)
+        except Exception:
+            pass
+
+
 def _guardar_fichas(cache, log=None):
     """Cada carpeta del evento guarda el analisis de SUS archivos (nombre + tamaño: sirve aunque se mueva la carpeta).
     (mejora 996) Devuelve las carpetas que no admitieron la ficha (su ficha quedó en DATOS/fichas)."""
@@ -4779,7 +4810,9 @@ def _guardar_fichas(cache, log=None):
         _guardar_archivo(cache)
     except Exception:
         pass
-    for v in list(cache.values()):               # al terminar, cada archivo se lleva su analisis completo (con el oido)
+    if _mejora(3080) and os.name == "nt" and escribir_en_material():
+        _incrustar_lo_nuevo(cache)
+    for v in list(cache.values()) if not _mejora(3080) else ():     # al terminar, cada archivo se lleva su analisis completo
         if isinstance(v, dict) and v.get("ruta") and os.path.exists(v["ruta"]):
             _incrustar(v)
     if not escribir_en_material():               # (15-dic) prueba en seco: la ficha y el .csv solo en DATOS (la caché)

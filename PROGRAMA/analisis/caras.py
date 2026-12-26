@@ -892,11 +892,52 @@ def _firmas_al_dia(eran, por):
         pass
 
 
+LOS_DOS_PRIMEROS = ("Persona 1", "Persona 2")     # los que salen en más archivos: su número es ese lugar, no cambia de dueño
+
+
+def _mismo_numero(personas, antes):
+    """(25-dic, mejora 3091; MEDIDO en la boda 62: al entrar 5 archivos, «Persona 21» pasaba a ser «Persona 24» y se reescribían los
+    metadatos de 113 fotos) CADA QUIEN CONSERVA SU NÚMERO: se numeran por en cuántos archivos salen, y con una foto más el orden
+    corría. Quien comparte al menos la mitad de sus archivos con alguien de `antes` es él; los nuevos, los números libres."""
+    nuevos, viejos = {}, {}
+    for k, ns in personas.items():
+        for n in ns or ():
+            nuevos.setdefault(n, set()).add(k)
+        for v in antes.get(k) or ():
+            viejos.setdefault(v, set()).add(k)
+    pares = []
+    for n, ks in nuevos.items():
+        if n not in LOS_DOS_PRIMEROS:
+            for v in {v for k in ks for v in antes.get(k) or ()} - set(LOS_DOS_PRIMEROS):
+                p = len(ks & viejos[v]) / float(len(ks | viejos[v]))
+                if p >= 0.5:
+                    pares.append((-p, n, v))
+    es, usados = {n: n for n in nuevos if n in LOS_DOS_PRIMEROS}, set(LOS_DOS_PRIMEROS)
+    for _p, n, v in sorted(pares):
+        if n not in es and v not in usados:
+            es[n] = v
+            usados.add(v)
+    numero = lambda n: int(n.rsplit(" ", 1)[1]) if n.rsplit(" ", 1)[-1].isdigit() else 0
+    libre = 3
+    for n in sorted((n for n in nuevos if n not in es), key=numero):
+        while "Persona %d" % libre in usados:
+            libre += 1
+        es[n] = "Persona %d" % libre
+        usados.add(es[n])
+    return {k: [es[n] for n in ns] if ns else ns for k, ns in personas.items()}
+
+
 def guardar_personas(items, personas):
     """Deja las personas de la IA propia donde el armado las lee (escenas_ia: personas.json y la copia que viaja con el
     material). Reemplaza lo que hubiera de DaVinci en esos archivos: los nombres deben ser de una sola fuente."""
     import escenas_ia
     cache = escenas_ia.leer_personas()
+    if rutas.mejora(3091):
+        try:
+            nuevas = _mismo_numero(personas, cache)
+            personas.update(nuevas)                  # (el mismo diccionario: quien lo pidió ve los mismos números)
+        except Exception:
+            pass
     n = 0
     for it in items:
         try:

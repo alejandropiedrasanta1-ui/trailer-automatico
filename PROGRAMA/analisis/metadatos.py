@@ -918,7 +918,26 @@ def _estable(comentario):
         for g in DEL_PLAN:
             c = _sin_grupo(c, g)
         c = re.sub(r" \(mejor que el \d+ % del evento\)", "", c)
+        c = re.sub(r"\b[1-5] de 5 estrellas", "# de 5 estrellas", c)      # (las estrellas se comparan aparte: al_dia)
     return re.sub(r"(VERSIÓN: )programa [^·|]+ · ", r"\1", c)
+
+
+# (25-dic, mejora 3080; MEDIDO: al entrar 5 archivos se reescribían 467 fotos) la hora de una cámara con el reloj sin poner se saca
+# comparándola con las demás: con unos archivos más o menos sale unos segundos corrida, y «10:28», «a 4 min» o «7 h 03 min antes
+# de la puesta de sol» cambian en un minuto sin que la foto sea otra
+HORA_DA_IGUAL_MIN = 5
+_EN_MINUTOS = r"(?:(\d+) h )?(\d+) min\b|(\d{2}):(\d{2})(?= \(reloj corregido\))"
+
+
+def _misma_hora(a, b):
+    """True si los dos comentarios (ya _estables) solo se diferencian en unos minutos de una hora calculada."""
+    import re
+
+    def partir(t):
+        t = str(t or "").replace("por el archivo con GPS de esa misma hora", "por el archivo con GPS más cercano en hora (a 0 min)")
+        return re.sub(_EN_MINUTOS, "#", t), [int(h1 or h2 or 0) * 60 + int(m1 or m2) for h1, m1, h2, m2 in re.findall(_EN_MINUTOS, t)]
+    (ta, na), (tb, nb) = partir(a), partir(b)
+    return ta == tb and len(na) == len(nb) and all(abs(x - y) <= HORA_DA_IGUAL_MIN for x, y in zip(na, nb))
 
 
 def lo_propio(campos):
@@ -1947,7 +1966,11 @@ def al_dia(ruta, campos, ya=None):
     claves = ["titulo", "comentario"] + ([] if foto else ["etiquetas"])
     # (21-dic, mejoras 2471 y 2472) el sello «programa X» y el HISTORIAL se ponen al escribir: no cuentan al comparar
     limpio = lambda k, t: junto(_estable(t)) if k == "comentario" else junto(t)
-    if any(limpio(k, ya.get(k)) != limpio(k, campos.get(k)) for k in claves):
+    if _mejora(3080):                            # ni una etiqueta que sale de comparar con el resto del evento
+        quita, limpio_1 = lambda t: "; ".join(x for x in str(t or "").split("; ") if x != "de las más bonitas"), limpio
+        limpio = lambda k, t: limpio_1(k, quita(t) if k == "etiquetas" else t)
+    if any(limpio(k, ya.get(k)) != limpio(k, campos.get(k)) and not (
+            k == "comentario" and _mejora(3080) and _misma_hora(limpio(k, ya.get(k)), limpio(k, campos.get(k)))) for k in claves):
         return False
     if foto:                                     # (21-dic) el color, las personas y el lugar de las fotos, si van
         if campos.get("color") and not ya.get("color_ajeno") and junto(ya.get("color")) != junto(campos["color"]):
