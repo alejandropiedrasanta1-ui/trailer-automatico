@@ -7568,7 +7568,25 @@ VOZ_CLAVE_SEPARA_S = 5.0       # entre una voz y la siguiente, la música sola a
 VOZ_CLAVE_MIN_S = 120.0        # las plantillas de menos (1 min) siguen solo con su música
 
 
-def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print):
+def _traer_las_de_voz(mp, por_ruta, voces, evento, log):
+    """(26-dic, VISTO en un armado real: al pastor se le eligió la frase, se le limpió la voz y no salió, sin un aviso) Armando solo
+    plantillas, en DaVinci están nada más las tomas que se ven, y la de una voz puede no estar: se importa, en su carpeta."""
+    antes = mp.GetCurrentFolder()
+    for v in voces:
+        ruta = v["item"].get("ruta") or ""
+        if os.path.normcase(ruta) in por_ruta:
+            continue
+        try:
+            mp.SetCurrentFolder(_carpeta_toma(mp, mp.GetRootFolder(), evento, v["item"], "03 VIDEO"))
+            for c in mp.ImportMedia([ruta]) or []:
+                por_ruta[os.path.normcase(c.GetClipProperty("File Path") or "")] = c
+        except Exception as ex:
+            log("  Aviso: la toma de una voz no se pudo traer a DaVinci (%s)." % str(ex)[:120])
+    if antes:
+        mp.SetCurrentFolder(antes)
+
+
+def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print, evento=""):
     """(21-dic, mejora 2385; la persona: «quiero que el video, la plantilla de 3 minutos, también tenga sonido», y
     eligió «voces clave» en Horizontal 1 y 2) En una HORIZONTAL AUTOMÁTICA de 2 min o más (TRAILER PLANTILLA 4 y 5),
     hasta 2 frases de voz original suenan sobre la música, que baja debajo. Las frases son las de siempre
@@ -7692,7 +7710,17 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print):
     if not puestas:
         log("  plantilla: sin voces clave (ninguna cabe sin pisar la intro, el final ni otra voz).")
         return 0
-    tramos = g["poner_voces"](tl, mp, por_ruta, puestas, fps)
+    _traer_las_de_voz(mp, por_ruta, puestas, evento, log)
+    callado, g["print"] = g.get("print"), log             # (lo que cuenta la limpieza de la voz, al registro: aquí se perdía)
+    try:
+        tramos = g["poner_voces"](tl, mp, por_ruta, puestas, fps)
+    finally:
+        if callado is None:
+            g.pop("print", None)
+        else:
+            g["print"] = callado
+    if len(tramos or []) < len(puestas):
+        log("  Aviso: %d voz(es) clave no se pudieron poner en la línea." % (len(puestas) - len(tramos or [])))
     if not tramos:
         log("  plantilla: las voces clave no se pudieron poner en la línea.")
         return 0
@@ -8996,7 +9024,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # 5a2) (21-dic, mejora 2385) voces clave en las horizontales automáticas de ~3 min, con la línea ya armada
     try:
         if not _de_todo(tipo_evento):                # (24-dic) votos y discursos: en un «Otro» no hay
-            voces_clave(tl, mp, por_ruta, analisis.get("items") or [], info, g, fps, log)
+            voces_clave(tl, mp, por_ruta, analisis.get("items") or [], info, g, fps, log, evento)
     except Exception as ex:
         log("  plantilla: sin voces clave (%s)" % ex)
     # 5a3) (21-dic, mejora 2394) diseño sonoro de las automáticas: subida y golpe donde entra la fiesta, aire en cada

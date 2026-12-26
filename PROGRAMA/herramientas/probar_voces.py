@@ -5,7 +5,8 @@ sin modelos y sin tocar nada de la persona: con motores DE MENTIRA que hablan la
 
   - voz limpia: qué IA se elige y qué pasa si falta; que lo ya limpiado (o un trozo de algo ya limpiado) no se repita; que en
     vivo se guarde aparte y se quede con los aplausos; que un fallo o una IA que no arranca deje la voz para DaVinci;
-  - el eco: solo se le quita a lo que se dijo en una nave que retumba, y lo ya hecho con eco no se confunde con lo hecho sin él;
+  - el eco: se le quita a todas las voces (3075; apagada, solo a lo dicho en una nave que retumba) sin comerse lo que dicen, y lo ya
+    hecho con eco no se confunde con lo hecho sin él;
   - lo que rodea a la voz: se baja en todo el tramo, y donde la gente aplaude vuelve, sin saltos;
   - quien escribe (Cohere): cada palabra en su cuadro, las frases cortadas en el punto o en el silencio y no en los 35 s, el eco
     de una iglesia y la voz lejana marcados, y la voz cercana no; que si no está, no cabe o no arranca escriba Whisper;
@@ -191,6 +192,10 @@ def eco_(V, nueva, dicho):
     seca = (voz * 0.5).astype(np.float32)
     y = A.limpio({"ini": 0.0, "resto_db": -90.0}, x, nave.astype(np.float32), -18.0, sr, seca)
     vale("lo que suena es la voz sin eco, y el lugar no la trae de vuelta", np.corrcoef(y[0], voz)[0, 1] > 0.999, y.shape)
+    rota = voz.copy()
+    rota[8 * sr:14 * sr] *= 0.01
+    vale("si al quitar el eco falta un trozo de lo dicho, se nota; más bajito y entera, no (3075)",
+         A.se_come(voz, rota) > A.COME_MAX and A.se_come(voz, voz * 0.3) < 0.01, (A.se_come(voz, rota), A.se_come(voz, voz * 0.3)))
     toma = archivo(os.path.join(CASA, "eco.mov"), "z" * 60)
     con = V.limpiar([(toma, 5.0, 15.0)], dicho.append)[(toma, 5.0, 15.0)][0]
     os.environ["TRAILER_MEJORA_3057"] = "1"
@@ -202,6 +207,16 @@ def eco_(V, nueva, dicho):
         with open(nueva + ".tarea", encoding="utf-8") as f:
             vale("con su modelo se le pasa al motor, y se guarda aparte de lo hecho con eco", json.load(f)["sin_eco"] == peso
                  and sin != con and os.path.isfile(con), (con, sin))
+        with open(nueva + ".tarea", encoding="utf-8") as f:
+            vale("y a todas las voces, no solo a las de la iglesia (3075)", json.load(f).get("eco_todas") is True)
+        os.environ["TRAILER_MEJORA_3075"] = "0"
+        try:
+            nave_ = V.limpiar([(toma, 5.0, 15.0)], dicho.append)[(toma, 5.0, 15.0)][0]
+            with open(nueva + ".tarea", encoding="utf-8") as f:
+                vale("apagada, solo la iglesia, y lo de una no se confunde con lo de la otra",
+                     json.load(f).get("eco_todas") is False and nave_ not in (sin, con))
+        finally:
+            del os.environ["TRAILER_MEJORA_3075"]
         vale("detrás de RoFormer no va", V.sin_eco("roformer") is None)
         os.remove(peso)
     finally:

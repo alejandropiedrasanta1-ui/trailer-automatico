@@ -29,7 +29,7 @@ import torch.nn.functional as F
 from torch import nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from voz_archivo import decir, guardar, leer, limpio, retumba  # noqa: E402
+from voz_archivo import COME_MAX, decir, guardar, leer, limpio, retumba, se_come  # noqa: E402
 
 SR, N_FFT, SALTO, ANCHO, CABEZAS = 48000, 2048, 480, 512, 8
 ESTADO, CONV, TOPE_RESIDUO = 16, 4, 0.5
@@ -266,16 +266,22 @@ def separar(m, a, disp):
     return (out / peso.clamp(min=1e-6)).cpu().numpy()
 
 
-def _menos_eco(ruta, v, disp, red):
-    """(mejora 3057) (la misma voz con menos eco, a cuánto baja entonces el lugar), si retumba. (None, 0): si no, o si algo falla."""
-    if not ruta or not disp.startswith("cuda") or not retumba(v):
+def _menos_eco(ruta, v, disp, red, todas=False):
+    """(mejora 3057) (la misma voz con menos eco, a cuánto baja entonces el lugar), si retumba. (None, 0): si no, o si algo falla.
+    todas (mejora 3075): también a quien habla en un salón o en un cuarto; ahí el lugar se queda como estaba, y si la red se comiera
+    parte de lo dicho, esa voz va como la dejó el aislador."""
+    nave = retumba(v)
+    if not ruta or not disp.startswith("cuda") or not (nave or todas):
         return None, 0.0
     try:
         torch.cuda.empty_cache()
         if not red:
             import motor_sineco
             red.extend((motor_sineco, motor_sineco.cargar(ruta, disp)))
-        return red[0].quitar(red[1], v, disp), red[0].LUGAR_DB
+        seca = red[0].quitar(red[1], v, disp)
+        if nave:
+            return seca, red[0].LUGAR_DB
+        return (None if se_come(v, seca) > COME_MAX else seca), 0.0
     except Exception:
         return None, 0.0
     finally:
@@ -299,7 +305,7 @@ def main(tarea):
             if x.shape[1] < SR // 2:
                 raise RuntimeError("sin audio")
             v = separar(m, x.mean(0), disp)
-            seca, baja = _menos_eco(tarea.get("sin_eco"), v, disp, red)
+            seca, baja = _menos_eco(tarea.get("sin_eco"), v, disp, red, bool(tarea.get("eco_todas")))
             t = dict(t, resto_db=min(float(t.get("resto_db", tarea["resto_db"])), baja))
             guardar(tarea["ffmpeg"], t["sale"], limpio(t, x, v, tarea["resto_db"], SR, seca), SR)
             decir(sale=t["sale"], voz_db=db(v), resto_db=db(x - v), eco=int(seca is not None))

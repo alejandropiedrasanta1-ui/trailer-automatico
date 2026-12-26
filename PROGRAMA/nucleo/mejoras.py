@@ -1287,6 +1287,10 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
 registrar(3072, "Una sombra suave tras el título, si lo de detrás es claro", True,
           "(25-dic, la persona: «sombra sutil, leve») solo alrededor de las letras y solo donde lo que hay detrás es blanco o muy claro (el vestido, el "
           "velo): ahí un título blanco casi no se leía. La imagen no se apaga")
+registrar(3075, "Todas las voces, sin eco", True,
+          "(25-dic, la persona: «todas las voces deben estar sin eco») el eco solo se quitaba a lo dicho en una iglesia que retumba mucho. Ahora, "
+          "a todo el que habla: los votos, la prédica, los discursos y los brindis, sobre la canción y en vivo. Si al quitarlo se "
+          "perdiera parte de lo dicho, esa voz se queda como estaba. Tarda 0,6 s por segundo de voz, una sola vez. Apagada, solo en la iglesia")
 registrar(3074, "La voz grabada muy bajito, a su volumen", True,
           "(25-dic, la persona: «en la Horizontal 2 los votos no se escuchan») los votos dichos de espaldas a la cámara se grabaron casi en un "
           "susurro y DaVinci solo sube 12 dB por clip: quedaban debajo de la canción. Ahora se suben antes en su propio archivo, y en las "
