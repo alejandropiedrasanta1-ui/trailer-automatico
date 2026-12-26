@@ -4866,7 +4866,7 @@ def _decir_evento(fecha):
         pass
 
 
-def _para_leer(res):
+def _para_leer(res, log=None):
     """(25-dic, mejora 3089) RESUMEN.txt y TOMAS.csv en la carpeta de metadatos del evento."""
     try:
         import carpeta_evento
@@ -4874,8 +4874,10 @@ def _para_leer(res):
         recetas, tipo = ULTIMO["recetas"], motor.leer_estado().get("tipo_evento") or "xv"
         if recetas is None:
             recetas = _Sugerencias(res["items"], None, None, {}).propias()
-        carpeta_evento.legible(_raices(), res["items"], ULTIMO["campos"], recetas,
-                               motor.fecha_evento() or str(res.get("fecha") or ""), tipo)
+        fecha = motor.fecha_evento() or str(res.get("fecha") or "")
+        carpeta_evento.legible(_raices(), res["items"], ULTIMO["campos"], recetas, fecha, tipo)
+        import carpeta_material                  # (26-dic, mejora 3092) y la carpeta METADATOS de cada carpeta de material
+        carpeta_material.escribir(_raices(), res["items"], ULTIMO["campos"], recetas, fecha, tipo, log)
     except Exception:
         pass
     ULTIMO.update(campos=None, recetas=None)
@@ -6968,6 +6970,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     cache = _leer_cache()
     recuperadas, mios = 0, dict(cache)
     if not os.environ.get("TRAILER_SIN_RECUPERAR"):          # (1.8.2) las pruebas «desde cero» no lo recuperan
+        try:                                # (26-dic, mejora 3093) sin «.trailer» (lo oculto no se copió): de METADATOS
+            import carpeta_material
+            carpeta_material.devolver(cache, _raices(), log)
+            carpeta_material.decisiones(_raices(), log)
+        except Exception:
+            pass
         recuperadas = _leer_fichas(cache)   # (17-nov) el analisis que viaja con el material («.trailer» en su carpeta)
         recuperadas += _leer_incrustados(cache, lista)      # y el incrustado en cada archivo
         try:                                # (20-dic, mejora 2379) y lo que falte, de la bóveda de metadatos
@@ -7267,7 +7275,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     _guardar(cache, res)
     aparte = _guardar_fichas(cache, log)
     if not SIN_METADATOS.get("si") and res.get("items"):
-        _para_leer(res)
+        _para_leer(res, log)
     if aparte and os.path.normcase(str(aparte)) not in _AVISADAS_SOLO_LECTURA:     # (mejora 996) una vez
         _AVISADAS_SOLO_LECTURA.add(os.path.normcase(str(aparte)))
         log("Aviso: %s no deja escribir (¿tarjeta con candado o carpeta de red?): el análisis quedó guardado en el "

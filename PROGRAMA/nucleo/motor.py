@@ -2556,6 +2556,8 @@ def boveda_tras_armar(log=print):
     try:
         import boveda
         boveda.poner_al_dia(am._raices(), log)
+        import carpeta_material                  # (26-dic, mejora 3094) las imágenes del catálogo, si aún terminan
+        carpeta_material.esperar(5.0)
     except Exception:
         pass
 

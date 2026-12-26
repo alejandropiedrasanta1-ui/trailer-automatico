@@ -2647,3 +2647,12 @@ registrar(3090, "Lo que la IA miró del dron viaja con el material", True,
 registrar(3091, "Cada persona conserva su número", True,
           "(25-dic, MEDIDO: al entrar 5 archivos «Persona 21» pasaba a ser «Persona 24» y se reescribían 113 fotos) al volver a reconocer, "
           "quien ya estaba sigue con el suyo. Apagada, se numeran de nuevo cada vez")
+registrar(3092, "Una carpeta METADATOS en cada carpeta de material", True,
+          "(26-dic, la persona: «una carpeta de metadatos por carpeta de material con todo lo que se necesita para identificar el material») "
+          "a la vista: resumen con el contexto, tablas con todo el análisis y cómo reconocer cada archivo, y la copia para el programa. "
+          "Apagada, solo la carpeta oculta de siempre")
+registrar(3093, "Si se pierde la carpeta oculta, vuelve desde METADATOS", True,
+          "(26-dic) al copiar a otro disco o a la nube lo oculto se queda atrás: el análisis se recupera de la carpeta a la vista. Apagada, "
+          "se busca solo en la oculta y en el programa")
+registrar(3094, "El catálogo del material, con la imagen de cada archivo", True,
+          "(26-dic) una página que se abre sin internet; cada imagen se saca una vez, de fondo mientras se arma. Apagada, sin catálogo")

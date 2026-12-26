@@ -423,8 +423,7 @@ def _que_hacer(it, cortes, sirve):
         ia, limpio = it.get("ia") or {}, lambda t: str(t or "").strip(" .").lower()
         por = str(it.get("por_descarte") or "").replace("ia: ", "").strip(" .")
         if not por or limpio(por) == limpio(ia.get("escena")):       # la descripción no es un motivo: el de sus cortes
-            m = re.search(r"\((.*)\)", cortes)
-            por = m.group(1) if m else "la IA no ve nada que sirva"
+            por = " y ".join(dict.fromkeys(re.findall(r"\(([^()+]+)\)", cortes))) or "la IA no ve nada que sirva"
         return "no: %s" % por, "", ""
     if cortes.startswith("toma mala"):
         m = re.search(r"\((.*)\)", cortes)
@@ -478,6 +477,7 @@ def _resumen_corto(carpeta):
 
 
 def _resumen(nombre, items, filas, raices, fecha, tipo, antes):
+    """El texto de RESUMEN.txt, del evento entero o de una de sus carpetas (carpeta_material)."""
     videos = [i for i in items if i.get("tipo") != "foto"]
     fotos = [i for i in items if i.get("tipo") == "foto" and not _b()._es_captura(os.path.basename(i.get("ruta") or ""))]
     material = sorted({str(i.get("hora") or "")[:10] for i in items if i.get("hora")})
@@ -528,9 +528,14 @@ def legible(raices, items, campos=None, recetas=None, fecha=None, tipo=None):
         w.writerow(COLUMNAS)
         w.writerows(filas)
         n = _escribir(os.path.join(c, TOMAS), f.getvalue())
-        n += _escribir(os.path.join(c, RESUMEN), _resumen(
-            os.path.basename(c), items, filas, _b()._fuera_de_datos(raices), fecha or "", str(tipo or "").lower(),
-            _estado(c).get("nombres") or []))
+        texto = _resumen(os.path.basename(c), items, filas, _b()._fuera_de_datos(raices), fecha or "", str(tipo or "").lower(),
+                         _estado(c).get("nombres") or [])
+        if _mejora(3092):                            # (26-dic) con los lugares, lo que pasa, quién sale y las cámaras
+            import carpeta_material
+            corte = texto.find("\n\nLO MEJOR")
+            corte = corte if corte >= 0 else texto.find("\n\nQUÉ HAY AQUÍ")
+            texto = texto[:corte] + "\n" + "\n".join(carpeta_material.contexto(items)) + texto[corte:]
+        n += _escribir(os.path.join(c, RESUMEN), texto)
         return n + indice()
     except Exception:
         return 0

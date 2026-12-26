@@ -69,6 +69,10 @@ CACHES_RUTA = ("ruido_tomas.json", "volumen.json", "sincro.json")
 # (25-dic, mejora 3090; MEDIDO: 80 s de la IA para 103 cuadros de 3 tomas de dron, y quedaban SOLO en el programa) los dos que
 # reconocen la toma por su nombre de cámara y su duración («@dji_….mp4~761», «@c0002.mp4~100|3.5»: juez_plan._ident)
 CACHES_IDENT = (("vuelo_dron.json", "tomas"), ("juez_cuadros.json", "cuadros"))
+# (26-dic, mejora 3092; PROBADO: material copiado a otro sitio sin nada del programa: la IA no volvía a mirar, pero la calidad por
+# tramos, la luz de las fotos, la voz, el sitio y la estabilización se medían otra vez, minutos de procesador) también viajan
+CACHES_MEDIDAS = (("derivados_calidad.json", "datos"), ("derivados_fotos.json", "fotos"), ("derivados_voz.json", "clips"),
+                  ("gps.json", None), ("estabilizar.json", "planos"))
 ESTRUCTURAS = "plantillas"                             # <bóveda>/plantillas/<PLANTILLA>.json: su plan, plano a plano
 ESTRUCTURA_V = 1
 CAPTURAS_DIR = "capturas"                              # (mejora 2478) <bóveda>/capturas: las capturas de la intro
@@ -282,7 +286,7 @@ def _prefijo(clave):
 def _caches():
     try:
         import mejoras
-        return CACHES + (CACHES_ARMADO if mejoras.activa(2391) else ())
+        return CACHES + (CACHES_ARMADO if mejoras.activa(2391) else ()) + (CACHES_MEDIDAS if mejoras.activa(3092) else ())
     except Exception:
         return CACHES + CACHES_ARMADO
 
@@ -437,6 +441,7 @@ def guardar(cache, raices, en_material=True, log=None, copia=None):
                     continue                         # (las capturas de la intro viven en DATOS: ya están en lo central)
                 try:
                     res["material"] += _guardar_en_material(r, por_raiz[r], fuentes, dia)
+                    _a_la_vista(r, por_raiz[r], fuentes, dia)
                 except Exception:
                     pass                             # disco de solo lectura o lleno: lo central ya quedó
         if _mejora(2484):                            # (21-dic) la huella corta del contenido de cada archivo
@@ -512,10 +517,19 @@ def _guardar_central(evento, suyas, raices, dia, de_sus_tomas=None):
     return True
 
 
-def _guardar_en_material(raiz, suyas, fuentes, dia):
+def _a_la_vista(raiz, suyas, fuentes, dia):
+    """(26-dic, mejora 3092) Lo mismo, en la carpeta METADATOS de cada carpeta de material: la oculta se queda atrás al copiar."""
+    try:
+        import carpeta_material
+        carpeta_material.guardar_analisis(raiz, suyas, fuentes, dia)
+    except Exception:
+        pass
+
+
+def _guardar_en_material(raiz, suyas, fuentes, dia, en=None):
     """La parte de cada caché de CACHES que es de los archivos de `raiz`, y la copia fechada de su ficha.
     `fuentes`: memoria de los cachés ya leídos en esta pasada. Devuelve cuántos cachés escribió."""
-    d = os.path.join(raiz, EN_MATERIAL)
+    d = en or os.path.join(raiz, EN_MATERIAL)        # `en`: METADATOS/PARA EL PROGRAMA/boveda (carpeta_material, mejora 3092)
     ruta_i = os.path.join(d, "indice.json")
     try:
         indice = _leer_json(ruta_i)
@@ -594,6 +608,8 @@ def _guardar_en_material(raiz, suyas, fuentes, dia):
         cambio = True
     if cambio:
         _guardar_json(ruta_i, indice)
+    if en:
+        return escritos
     # la ficha de cada día («.trailer/analisis.json» se reemplaza en cada pasada: aquí queda la de antes)
     texto = json.dumps({"v": VERSION, "cache": suyas}, ensure_ascii=False, separators=(",", ":"))
     firma = _firma(texto)
@@ -862,6 +878,11 @@ def _fuentes_de_caches(raices, claves):
     """[(carpeta con cachés guardados, raíz del material o None)]: «.trailer/boveda» de cada carpeta del evento; lo de
     la copia del otro disco (mejora 2482) y lo archivado de un evento cuyo material volvió (mejora 2481)."""
     out = [(os.path.join(r, EN_MATERIAL), r) for r in raices]
+    try:                                             # (26-dic, mejora 3093) y, si la oculta no está, las de METADATOS
+        import carpeta_material
+        out += [(d, r) for r in _hojas(raices) for d in carpeta_material.fuentes_de_caches(r)]
+    except Exception:
+        pass
     try:
         if _mejora(2482) and len(_bases()) > 1:
             d = os.path.join(_bases()[1], _nombre_en_copia(raices), COPIA_MATERIAL)
@@ -910,7 +931,7 @@ def _archivos_de(raiz, tope=60000, segundos=4.0):
                 for e in it:
                     try:
                         if e.is_dir(follow_symlinks=False):
-                            if not e.name.startswith("."):
+                            if not e.name.startswith(".") and e.name != "METADATOS":
                                 pila.append(e.path)
                         elif e.is_file():
                             out.setdefault("%s|%d" % (e.name, e.stat().st_size), e.path)
@@ -1094,6 +1115,7 @@ def poner_al_dia(raices, log=None):
             if por_raiz[r]:
                 try:
                     n += _guardar_en_material(r, por_raiz[r], fuentes, dia)
+                    _a_la_vista(r, por_raiz[r], fuentes, dia)
                 except Exception:
                     pass
         if log and n:
@@ -1154,9 +1176,13 @@ def leer_plan(raices):
     """{"tipo", "hecho": AAAA-MM-DD, "tomas": {toma_id: {"m": momento, "u": {video: [[segundo, desde]]}}}} o {}."""
     try:
         d = _leer_json(os.path.join(_suya(raices), PLAN))
-        return d if d.get("v") == PLAN_V and isinstance(d.get("tomas"), dict) else {}
     except Exception:
-        return {}
+        try:                                         # (26-dic, mejora 3093) el que viaja con el material
+            import carpeta_material
+            d = carpeta_material.leer_evento(raices).get("plan") or {} if _mejora(3093) else {}
+        except Exception:
+            d = {}
+    return d if d.get("v") == PLAN_V and isinstance(d.get("tomas"), dict) else {}
 
 
 def guardar_plan(raices, plan):
