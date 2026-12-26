@@ -4490,8 +4490,7 @@ def _metadatos_visibles(cache, items, log, fecha=None):
         pass
     except Exception as ex:
         log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
-    if _mejora(3081):
-        metadatos.poner_evento(_nombre_para_metadatos(fecha))
+    ULTIMO.update(campos={}, recetas=recetas)
     # (24-nov) la nitidez tipica de cada camara (videos) y de las fotos del evento: contra eso se nombra el enfoque y
     # se dan las estrellas (una GoPro gran angular mide la mitad que una camara con tele y no por eso esta desenfocada)
     def mediana(xs):
@@ -4526,6 +4525,8 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                 "nit": refs.get((it.get("camara") or "?", it.get("ancho"), it.get("tipo")))}
             ref.update(ref_ia.get("foto" if it.get("tipo") == "foto" else "video") or {})
             campos = metadatos.campos_de(it, voces.get(k), personas.get(k), recetas.get(os.path.normcase(ruta)), ref)
+            if ULTIMO["campos"] is not None:
+                ULTIMO["campos"][os.path.normcase(ruta)] = campos
             hc = _huella_campos(campos if sugiere is None else metadatos.lo_propio(campos))
             st = os.stat(ruta)
             nc = os.path.normcase(ruta)
@@ -4770,7 +4771,7 @@ def _guardar_archivo(cache):
 _AVISADAS_SOLO_LECTURA = set()
 
 
-def _guardar_fichas(cache):
+def _guardar_fichas(cache, log=None):
     """Cada carpeta del evento guarda el analisis de SUS archivos (nombre + tamaño: sirve aunque se mueva la carpeta).
     (mejora 996) Devuelve las carpetas que no admitieron la ficha (su ficha quedó en DATOS/fichas)."""
     aparte = []
@@ -4782,7 +4783,7 @@ def _guardar_fichas(cache):
         if isinstance(v, dict) and v.get("ruta") and os.path.exists(v["ruta"]):
             _incrustar(v)
     if not escribir_en_material():               # (15-dic) prueba en seco: la ficha y el .csv solo en DATOS (la caché)
-        _a_la_boveda(cache, False)
+        _a_la_boveda(cache, False, log)
         return aparte
     items_g = _items_guardados() if _mejora(1981) else None
     for raiz in _raices():
@@ -4813,16 +4814,46 @@ def _guardar_fichas(cache):
                     aparte.append(raiz)
                 except Exception:
                     pass
-    _a_la_boveda(cache, True)
+    _a_la_boveda(cache, True, log)
     return aparte
 
 
-def _a_la_boveda(cache, en_material):
+ULTIMO = {"campos": None, "recetas": None}       # (3089) lo que _metadatos_visibles acaba de sacar de cada toma: no se saca otra vez
+
+
+def _decir_evento(fecha):
+    """(25-dic, mejoras 3081 y 3088) El nombre que va a llevar este evento, a quien escribe con él: los metadatos y su carpeta."""
+    nombre = _nombre_para_metadatos(fecha)
+    try:
+        import carpeta_evento
+        import metadatos
+        metadatos.poner_evento(nombre if _mejora(3081) else "")
+        carpeta_evento.poner_evento(nombre)
+    except Exception:
+        pass
+
+
+def _para_leer(res):
+    """(25-dic, mejora 3089) RESUMEN.txt y TOMAS.csv en la carpeta de metadatos del evento."""
+    try:
+        import carpeta_evento
+        import motor
+        recetas, tipo = ULTIMO["recetas"], motor.leer_estado().get("tipo_evento") or "xv"
+        if recetas is None:
+            recetas = _Sugerencias(res["items"], None, None, {}).propias()
+        carpeta_evento.legible(_raices(), res["items"], ULTIMO["campos"], recetas,
+                               motor.fecha_evento() or str(res.get("fecha") or ""), tipo)
+    except Exception:
+        pass
+    ULTIMO.update(campos=None, recetas=None)
+
+
+def _a_la_boveda(cache, en_material, log=None):
     """(20-dic, mejora 2379) La bóveda de metadatos (boveda.py): el análisis del evento con copias fechadas en
     DATOS/metadatos/<EVENTO> y, junto al material, las huellas, cortes y giros de SUS archivos. No lanza nunca."""
     try:
         import boveda
-        boveda.guardar(cache, _raices(), en_material)
+        boveda.guardar(cache, _raices(), en_material, log)
     except Exception:
         pass
 
@@ -7179,6 +7210,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     _t0 = _time.time()
     _punto_de_guardado(cache, True)             # por si lo que sigue falla: lo analizado ya esta a salvo
     cache, res = _organizar(cache, lista, base, log)
+    _decir_evento(res.get("fecha"))
     if _time.time() - _t0 >= 5:                 # (7-dic) lo que pasaba aqui era callado (194 s sin decir nada)
         log("Lo analizado guardado y ordenado en %.0f s." % (_time.time() - _t0))
     try:                                        # (21-dic) lo que las mejoras 2413-2452 miden del archivo (ffmpeg)
@@ -7200,7 +7232,9 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     except Exception as ex:
         log("Aviso: no se pudieron escribir los metadatos en los videos (%s)" % ex)
     _guardar(cache, res)
-    aparte = _guardar_fichas(cache)
+    aparte = _guardar_fichas(cache, log)
+    if not SIN_METADATOS.get("si") and res.get("items"):
+        _para_leer(res)
     if aparte and os.path.normcase(str(aparte)) not in _AVISADAS_SOLO_LECTURA:     # (mejora 996) una vez
         _AVISADAS_SOLO_LECTURA.add(os.path.normcase(str(aparte)))
         log("Aviso: %s no deja escribir (¿tarjeta con candado o carpeta de red?): el análisis quedó guardado en el "

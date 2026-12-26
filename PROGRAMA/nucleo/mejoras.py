@@ -2626,3 +2626,12 @@ registrar(3086, "Un nombre que dice algo falso se corrige", True,
 registrar(3087, "Por qué se corta cada tramo, con sus palabras", True,
           "(25-dic, MIRADOS los tramos de 42 tomas: «al piso o sin gente» con los novios en cuadro) dice «de espaldas», «algo delante», "
           "«al techo» o «un tirón», lo que la IA o la medida vieron de verdad. Qué se corta no cambia. Apagada, como antes")
+registrar(3088, "Una sola carpeta de metadatos por evento", True,
+          "(25-dic, VISTO: 11 carpetas para 4 eventos) la carpeta es la de sus tomas, no la de su nombre: sigue al evento si cambia de "
+          "nombre, de fecha o de carpeta soltada; las repetidas se unen y quedan enteras en ANTERIORES. Apagada, una por nombre")
+registrar(3089, "La carpeta de metadatos, para leerla", True,
+          "(25-dic) RESUMEN.txt (el día, lo mejor, lo que no sirve) y TOMAS.csv (cada foto y video, con Excel); lo del programa, aparte en "
+          "«PARA EL PROGRAMA». Apagada, solo los archivos del programa")
+registrar(3090, "Lo que la IA miró del dron viaja con el material", True,
+          "(25-dic, MEDIDO: 80 s de la IA por 3 tomas de dron) lo del dron y lo del juez de cuadros se copia junto a los videos, y en otra "
+          "PC no se vuelve a mirar. Apagada, queda solo en el programa")
