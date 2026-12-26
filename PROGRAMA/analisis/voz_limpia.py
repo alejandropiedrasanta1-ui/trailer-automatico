@@ -78,6 +78,15 @@ def sin_eco(cual="isolator"):
         return None
 
 
+def eco_en_todas():
+    """(25-dic, mejora 3075; la persona: «todas las voces deben estar sin eco») ¿A todas, y no solo a lo dicho en una nave que retumba?"""
+    try:
+        import mejoras
+        return mejoras.activa(3075)
+    except Exception:
+        return False
+
+
 def disponible():
     """¿Está encendida, con el modelo bajado y un Python con torch?"""
     return motor() is not None
@@ -118,7 +127,8 @@ def hablado(item, ini, fin, parte=0.35):
 def _wav(cual, ruta, a, b, viva):
     """Dónde queda el tramo limpio: por el archivo (nombre y tamaño, como el resto de lo analizado), la IA que lo limpia, lo
     que se deja del lugar y sus segundos. Si ya hay uno que lo contiene (otro video del mismo evento), ese."""
-    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + ("+eco" if sin_eco(cual) else ""),
+    seca = "" if not sin_eco(cual) else "+seca" if eco_en_todas() else "+eco"
+    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + seca,
                                      VERSION, RESTO_DB if viva is None else RESTO_VIVO_DB,
                                      "" if viva is None else json.dumps([REACCION_DB, viva]))
     donde, pie = CARPETA if viva is None else CARPETA_VIVO, hashlib.md5(clave.encode("utf-8")).hexdigest()
@@ -203,7 +213,7 @@ def _correr(m, tramos, log):
     tarea = os.path.join(CARPETA, "tarea_%d.json" % os.getpid())
     with open(tarea, "w", encoding="utf-8") as f:
         json.dump({"modelo": pesos, "ffmpeg": shutil.which("ffmpeg") or "ffmpeg", "resto_db": RESTO_DB,
-                   "libre_gb": libre, "sin_eco": eco, "tramos": tramos}, f)
+                   "libre_gb": libre, "sin_eco": eco, "eco_todas": bool(eco) and eco_en_todas(), "tramos": tramos}, f)
     hechos, secos, dijo = 0, 0, False
     tope = ARRANQUE_S + (VECES_ECO if eco else VECES) * sum(t["fin"] - t["ini"] for t in tramos)
     try:

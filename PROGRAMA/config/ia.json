@@ -478,7 +478,6 @@
   },
   {
    "id": "voz_isolator_v15",
-   "espera": "25-dic: viene en el instalador; no se baja sola al abrir (ia_propia.plan) hasta quitar esta línea",
    "que": "Voice Isolator 1.5 (la voz limpia, sin música ni gente)",
    "requiere": "motor",
    "licencia": "Apache-2.0 (Inworld AI; con su NOTICE)",
