@@ -611,18 +611,25 @@ VIDEO_EXT = (".mp4", ".mov", ".mts", ".m2ts", ".avi", ".mkv", ".mxf", ".m4v", ".
 
 
 def medir_evento_cola(e):
-    """(8-dic, mejora 65) (videos, GB) de las carpetas de un evento de la cola (solo se cuentan, no se abren)."""
-    n, b = 0, 0
+    """(8-dic, mejora 65) (videos, GB, los que aún no están analizados) de las carpetas de un evento de la cola (solo se cuentan, no se
+    abren). (25-dic) Uno ya analizado salía en la cola con el tiempo de analizarlo entero."""
+    n, b, faltan = 0, 0, 0
+    try:
+        fichas = am.fichas_de(e.get("carpetas") or [])
+    except Exception:
+        fichas = {}
     for c in e.get("carpetas") or []:
         for raiz, _dirs, archivos in os.walk(c):
             for a in archivos:
                 if a.lower().endswith(VIDEO_EXT):
                     n += 1
+                    ruta = os.path.join(raiz, a)
                     try:
-                        b += os.path.getsize(os.path.join(raiz, a))
+                        b += os.path.getsize(ruta)
+                        faltan += am.que_le_falta(fichas.get(am._clave(ruta)) or {}) == "falta"
                     except OSError:
-                        pass
-    return n, b / 1e9
+                        faltan += 1
+    return n, b / 1e9, faltan
 
 
 def nombre_en_cola(e):
@@ -4614,16 +4621,22 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
 
 
 def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, nuevos=None, plantillas=0,
-                   aprendido=True, est=None):
+                   aprendido=True, est=None, salen=None):
     """(1.5.7, la persona: «que me diga en cuánto tiempo va a estar listo») Cuanto tarda cada paso de la fila de la
     pantalla de trabajo (analizar, ia, armar, render, master, revisar), aproximado, medido en la boda del 7-nov (73
     videos, 29 GB, las 4 versiones y el vertical de 1 min: analisis 7 min, IA 5, armado 9, render 25, masterizado y
     revision 6, proxies y plantillas 6): ~60 min. nuevos = videos sin analizar todavia. (23-nov) Por paso: la ventana
     (interfaz/progreso.py) pesa cada paso por su tiempo y calcula lo que falta con el que corre.
     plantillas = cuantas plantillas de referencia se arman. aprendido: corrige cada paso con lo que de verdad tardaron
-    los ultimos trabajos en ESTA computadora (factores_tiempo); False = la cuenta sola (la que se guarda para aprender)."""
+    los ultimos trabajos en ESTA computadora (factores_tiempo); False = la cuenta sola (la que se guarda para aprender).
+    salen = {etiqueta: segundos} de TODOS los videos que van a salir, con las plantillas y el del dron (25-dic, mejora 3073; VISTO: dos
+    armados seguidos que sacaron lo mismo, el tráiler y el dron, 79 y 84 s de render, se calculaban a 96 y a 240: contaba un
+    vertical que no salía y no contaba la plantilla ni el dron)."""
     versiones = list(VERSIONES) if versiones is None else list(versiones)
     verticales = ["1min"] if verticales is None else list(verticales)
+    salen = dict(salen) if salen and _mejora_de(3073) else None
+    if salen is not None:
+        plantillas = len(salen) - len(versiones) - len(verticales)
     nuevos = n_videos if nuevos is None else nuevos
     parte_nueva = nuevos / float(max(1, n_videos))
     p = {"analizar": 30.0 + nuevos * 3.0 + gb * 8.0 * parte_nueva}        # analisis (lo ya medido no se repite)
@@ -4642,10 +4655,16 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
         dur = sum(SEGUNDOS.get(v, 60) for v in versiones) + sum(SEGUNDOS.get(v, 60) for v in verticales)
         n = len(versiones) + len(verticales)
         dur_v = sum(SEGUNDOS.get(v, 60) for v in verticales)
+        proxies = n_videos * 1.5 + gb * 8.0 * parte_nueva
+        if salen is not None:
+            n, dur = len(salen), float(sum(salen.values()))
+            dur_v = sum(s for e, s in salen.items() if not re.search(r"^\d+min$|HORIZONTAL$|DRON", str(e), re.I))
+            if not rutas.proxies_activos():      # (VISTO: 205 s de proxies en un equipo que los tiene apagados)
+                proxies = 0.0
         p["render"] = (dur * RENDER_POR_S + n * RENDER_POR_VIDEO) * _factor_calidad(est, dur_v / dur if dur else 0.0)
         # (2-dic) «Masterizar» lleva tambien lo de despues del render: revision con IA, proxies y plantillas de DaVinci
         # (.drp): 216 s con 2 videos y 57 tomas. «Revisar» es la revision ANTES del render: ~10 s por linea (MEDIDO)
-        p["master"] = n * 10 + dur * 0.05 + n * 45 + n_videos * 1.5 + gb * 8.0 * parte_nueva
+        p["master"] = n * 10 + dur * 0.05 + n * 45 + proxies
         p["revisar"] = 5.0 + n * 10.0
     if aprendido:                                # lo que de verdad tardaron los ultimos trabajos en esta computadora
         f = factores_tiempo(parecido=p)
@@ -4664,14 +4683,27 @@ RENDER_POR_VIDEO = 60         # s fijos por video (la intro en Fusion y arrancar
 #                               42 proxies haciendose a la vez: eso lo corrige lo aprendido (factores_tiempo)
 
 
+def segundos_en_total(partes):
+    """(25-dic, mejora 3073) Lo que tarda todo el trabajo: cada paso (estimar_partes) y la IA por sus tramos, que en un evento ya
+    analizado también corre un poco. Es lo mismo que dice la página al empezar: la sala de espera decía 20 min y la página, 41."""
+    if not partes:
+        return 0.0
+    if not _mejora_de(3073):
+        return sum(partes.values())
+    return sum(v for k, v in partes.items() if k != "ia") + sum(tramos_analisis(partes).values())
+
+
 DURACION_PLANTILLA = 180       # s que dura, mas o menos, el video de una plantilla (no lleva la duracion en su nombre)
+DURACION_DRON = 22             # s del VIDEO DRON (video_dron: de 15 a 30)
 
 
 def duracion_version(etiqueta):
     """(2-dic) Segundos que dura el video de una version: «3min» / «VERTICAL 1min» por su nombre; una plantilla, lo de
     su referencia si se sabe (DURACION_PLANTILLA si no)."""
     m = re.search(r"(\d+)\s*min$", str(etiqueta), re.I)
-    return int(m.group(1)) * 60 if m else DURACION_PLANTILLA
+    if m:
+        return int(m.group(1)) * 60
+    return DURACION_DRON if "DRON" in str(etiqueta).upper() else DURACION_PLANTILLA
 
 
 def _factor_calidad(est=None, parte_vertical=0.0):
@@ -4695,7 +4727,7 @@ def estimar_render(etiquetas, aprendido=True):
     p = {"render": (dur * RENDER_POR_S + n * RENDER_POR_VIDEO) * _factor_calidad(None, dur_v / dur if dur else 0.0),
          "master": n * 55 + dur * 0.05}
     if aprendido:
-        f = factores_tiempo()
+        f = factores_tiempo(parecido=p if _mejora_de(3073) else None)
         p = {k: v * f.get(k, 1.0) for k, v in p.items()}
     return p
 
@@ -4706,8 +4738,10 @@ def estimar_render(etiquetas, aprendido=True):
 # OTRAS bodas y otra camara: cada trabajo que termina bien deja lo que se estimo y lo que tardo de verdad cada paso
 # (tiempos.json, junto al estado; las ultimas TIEMPOS_MAX) y el siguiente estimado se corrige con la mediana de
 # real/estimado de cada paso. Asi sigue a la computadora, a la camara y a lo que la persona suele armar.
-TIEMPOS_MAX = 10
+TIEMPOS_MAX = 30              # (25-dic, eran 10: rearmando un evento varias veces se olvidaba lo que tarda uno nuevo)
 FACTOR_TIEMPO = (0.4, 6.0)    # lo aprendido no corrige mas alla de esto (una corrida rara no descompone el estimado)
+CUENTA_TIEMPOS = 2            # (mejora 3073) cómo se calculó lo estimado de un trabajo: 2 = por los videos que de verdad salen
+PESO_OTRA_CUENTA = 0.15       # lo que pesan los trabajos calculados como antes: valen solo hasta que haya de los nuevos
 
 
 def _archivo_tiempos():
@@ -4732,9 +4766,10 @@ def guardar_tiempos(estimado, real):
         if not e or not r:
             return False
         antes = leer_tiempos()
-        _etapas_lentas(e, r, antes)
+        cuenta = CUENTA_TIEMPOS if _mejora_de(3073) else 1
+        _etapas_lentas(e, r, [t for t in antes if (t.get("cuenta") or 1) == cuenta])      # (solo contra los contados igual)
         lista = antes + [{"cuando": time.strftime("%Y-%m-%d %H:%M"), "estimado": e, "real": r,
-                          "perfil": _perfil()}]
+                          "perfil": _perfil(), "cuenta": cuenta}]
         am._guardar_json(_archivo_tiempos(), lista[-TIEMPOS_MAX:])
         _historial_tiempos(lista[-1])
         return True
@@ -4849,16 +4884,31 @@ def _mejora_parecidos():
 
 
 PARECIDO = (2.5, 0.85)         # (mejora 2852) cuánto pesa menos un trabajo de otro tamaño, y cada uno más viejo
+NORMAL_VOTOS = 1.5             # (mejora 3073) lo normal de un evento ya analizado cuenta como un trabajo y medio de los de antes
 
 
-def _factor_parecido(pares, c):
+def _de_costumbre(valores, sin):
+    """(25-dic, mejora 3073) Lo que suele tardar algo: la mediana de las últimas veces (del más viejo al más nuevo; cada una pesa
+    menos cuanto más vieja) con lo normal (`sin`) dentro, para que un solo día raro no mande. VISTO: el juez tardó 20 min el
+    23-dic y los dos armados siguientes, de 7 min, decían 36 y 41."""
+    n = len(valores)
+    v = sorted([(float(x), PARECIDO[1] ** (n - 1 - i)) for i, x in enumerate(valores)] + [(float(sin), NORMAL_VOTOS)])
+    mitad, va = sum(w for _x, w in v) / 2.0, 0.0
+    for x, w in v:
+        va += w
+        if va >= mitad:
+            return x
+    return float(sin)
+
+
+def _factor_parecido(pares, c, piso=0.2):
     """(23-dic, mejora 2852; MEDIDO con los 35 trabajos de tiempos_historial, cada uno calculado con los de antes: «armar»
     fallaba por 1,95 veces y ahora por 1,6; «analizar», de 2,2 a 1,8; el render, igual) el factor de un paso que se estima en c
     segundos: todos cuentan, más los de su tamaño y los más nuevos. La boda del 23-dic, armar: 10:20; la mediana decía 4 min
-    (todo tráileres cortos) y esto, 11. pares = [(real/estimado, estimado)], del más viejo al más nuevo."""
-    w = [math.exp(-PARECIDO[0] * abs(math.log(e / float(c)))) * PARECIDO[1] ** (len(pares) - 1 - i)
-         for i, (_x, e) in enumerate(pares)]
-    return math.exp(sum(k * math.log(max(0.2, min(12.0, x))) for k, (x, _e) in zip(w, pares)) / sum(w))
+    (todo tráileres cortos) y esto, 11. pares = [(real/estimado, estimado, lo que pesa)], del más viejo al más nuevo."""
+    w = [math.exp(-PARECIDO[0] * abs(math.log(e / float(c)))) * PARECIDO[1] ** (len(pares) - 1 - i) * peso
+         for i, (_x, e, peso) in enumerate(pares)]
+    return math.exp(sum(k * math.log(max(piso, min(12.0, x))) for k, (x, _e, _p) in zip(w, pares)) / sum(w))
 
 
 def factores_tiempo(lista=None, cerca=None, parecido=None):
@@ -4876,12 +4926,6 @@ def factores_tiempo(lista=None, cerca=None, parecido=None):
     mismos = [t for t in lista if (t.get("perfil") or "normal") == mio]
     if len(mismos) >= 2:
         lista = mismos
-    for t in lista:
-        for k, e in (t.get("estimado") or {}).items():
-            r = (t.get("real") or {}).get(k)
-            if e and r and e >= 20 and r >= 10:
-                por.setdefault(k, []).append((r / float(e), float(e)))
-    out = {}
     if parecido:                                 # (mejora 2852) {paso: estimado de ESTE trabajo}, al calcular lo que tardará
         try:
             import mejoras
@@ -4889,16 +4933,26 @@ def factores_tiempo(lista=None, cerca=None, parecido=None):
                 parecido = None
         except Exception:
             parecido = None
+    # (25-dic, mejora 3073) lo que de verdad tardó aunque sea poco: con el tope de 0,4, «Masterizar» nunca bajaba de 2 min y son 34 s
+    piso, corrio = (0.1, 1.0) if parecido and _mejora_de(3073) else (FACTOR_TIEMPO[0], 10.0)
+    for t in lista:
+        otra = corrio < 10.0 and (t.get("cuenta") or 1) != CUENTA_TIEMPOS
+        for k, e in (t.get("estimado") or {}).items():
+            r = (t.get("real") or {}).get(k)
+            if e and r and e >= 20 and r >= corrio:
+                por.setdefault(k, []).append((r / float(e), float(e), PESO_OTRA_CUENTA
+                                              if otra and k in ("armar", "render", "master", "revisar") else 1.0))
+    out = {}
     for k, pares in por.items():
         if parecido and (parecido.get(k) or 0.0) >= 20:
-            out[k] = max(FACTOR_TIEMPO[0], min(FACTOR_TIEMPO[1], _factor_parecido(pares, parecido[k])))
+            out[k] = max(piso, min(FACTOR_TIEMPO[1], _factor_parecido(pares, parecido[k], min(piso, 0.2))))
             continue
         c = (cerca or {}).get(k)
         if c:
             mios = [p for p in pares if FACTOR_PARECIDOS[0] <= p[1] / float(c) <= FACTOR_PARECIDOS[1]]
             if len(mios) >= 2:
                 pares = mios
-        xs = sorted(x for x, _ in pares)
+        xs = sorted(p[0] for p in pares)
         m = xs[len(xs) // 2] if len(xs) % 2 else (xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2.0
         out[k] = max(FACTOR_TIEMPO[0], min(FACTOR_TIEMPO[1], m))
     return out
@@ -4926,8 +4980,10 @@ def tramos_analisis(partes, lista=None):
             p["juez"] = 0.0
         total = sum(p.values()) or 1.0
         return {k: ia * v / total for k, v in p.items()}
-    return {k: medio([r.get(j) or 0.0 for r in suyos]) if suyos else sin
-            for k, j, sin in (("ia", "ia_mira", 15.0), ("oido", "ia_voces", 5.0), ("juez", "ia_juez", 30.0))}
+    normal = (("ia", "ia_mira", 15.0), ("oido", "ia_voces", 5.0), ("juez", "ia_juez", 30.0))
+    if _mejora_de(3073):
+        return {k: _de_costumbre([r.get(j) or 0.0 for r in suyos], sin) for k, j, sin in normal}
+    return {k: medio([r.get(j) or 0.0 for r in suyos]) if suyos else sin for k, j, sin in normal}
 
 
 _mejora_de = rutas.mejora

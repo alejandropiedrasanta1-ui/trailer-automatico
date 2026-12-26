@@ -166,6 +166,27 @@ def paso_acabado():
     assert "guardando" not in pg.estado(60)["ahora"], pg.estado(60)["ahora"]
 
 
+def ya_analizado():
+    """(25-dic, mejora 3073; la persona: «ya hay un evento analizado y dice 30 minutos… y termina todo en 7») Un día en que el juez
+    tardó 20 min no vale para los siguientes, y se cuentan los videos que salen: ni un vertical de más, ni los proxies apagados."""
+    print("\n=== Un evento ya analizado, tras un armado raro ===")
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "nucleo"))
+    import motor
+    import rutas
+    raro = {"estimado": {"analizar": 30, "armar": 351, "render": 1236, "master": 408, "revisar": 25},
+            "real": {"analizar": 129, "ia": 1723, "armar": 595, "render": 312, "master": 210, "revisar": 12,
+                     "ia_mira": 424, "ia_voces": 32, "ia_juez": 1228}}
+    motor.leer_tiempos, rutas.proxies_activos, motor._perfil = lambda: [raro], lambda: False, lambda: "normal"
+    sale = {"1min": 60.0, "VIDEO DRON": 22.0}
+    p = motor.estimar_partes(137, 54.8, ["1min"], [], True, 0, est={}, salen=sale)
+    s = motor.segundos_en_total(p)
+    print("dice %.1f min (tardó 7,0; decía 36)" % (s / 60))
+    assert s < 15 * 60, "un evento ya analizado de 7 min se calcula en %.0f" % (s / 60)
+    pg = progreso.Progreso([x for x in PASOS if x[0] != "ia"], ETAPAS, p, ["1min"], 0.0, 0, duraciones=sale, tramos=motor.tramos_analisis(p))
+    assert abs(pg.estado(0.0)["resto"] - s) < 15, "la página no dice lo mismo que la sala: %.0f y %.0f s" % (pg.estado(0.0)["resto"], s)
+
+
+ya_analizado()
 editado()
 armado_continuado()
 paso_acabado()

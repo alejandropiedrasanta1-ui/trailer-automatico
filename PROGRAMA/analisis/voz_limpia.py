@@ -39,6 +39,8 @@ ARRANQUE_S = 60.0             # cargar torch y el modelo: 9 s aquí; más de est
 VECES, VECES_ECO = 1.5, 4.0   # y como mucho lo que dura la voz y la mitad (tarda la sexta parte); quitando el eco, más (0,8 veces)
 CARPETA = os.path.join(rutas.DATOS, "voz_limpia")
 CARPETA_VIVO = os.path.join(rutas.DATOS, "voz_limpia_vivo")    # aparte: mezcla.es_voz_limpia les pone otro volumen
+CARPETA_SUBIDA = os.path.join(rutas.DATOS, "voz_subida")       # (mejora 3074) las que solo se suben, sin limpiar (subir)
+BAJITA_LUFS, SUBIDA_LUFS, SUBE_MAX_DB = -26.0, -14.0, 36.0      # desde qué tan bajita, a cuánto se deja y lo más que se sube
 # (la mejora que la enciende, su motor, su modelo en DATOS/ia/modelos, GB de video libres que pide)
 MOTORES = (("isolator", 3051, "motor_isolator.py", ("voz_isolator_v15", "denoiser.safetensors"), 4.0),
            ("roformer", 2575, "motor_roformer.py", ("melbandroformer", "MelBandRoformer.ckpt"), 3.5))
@@ -156,6 +158,41 @@ def limpiar(pedidos, log=print, vivas=None):
             log("Voz limpia: %d de %d tramos en %.0f s (sin la música ni el murmullo de alrededor%s)." % (
                 hechos, len(tramos), time.time() - t0, "; %d con menos eco" % secos if secos else ""))
     return {k: v for k, v in out.items() if os.path.isfile(v[0])}
+
+
+def subir(pedidos, log=print):
+    """(25-dic, mejora 3074; la persona: «en la Horizontal 2 los votos no se escuchan») {(ruta, ini, fin): (wav, segundo de la toma
+    donde empieza)} de las voces que se grabaron tan bajito que DaVinci, que sube 12 dB por clip como mucho, no las lleva a su
+    volumen: el mismo tramo, más fuerte y sin saturar. MEDIDO: los votos de una boda, a -36 LUFS (la pareja de espaldas a la
+    cámara); con los 12 dB quedaban debajo de la canción ya bajada. Es para lo que no limpió la IA; lo aísla DaVinci, como siempre."""
+    import mezcla
+    out = {}
+    for ruta, ini, fin in dict.fromkeys(tuple(p) for p in pedidos):
+        try:
+            med = mezcla.medir_lufs(ruta, ini, fin - ini)
+            if med is None or med >= BAJITA_LUFS:
+                continue
+            a, b = max(0.0, round(ini - AIRE_S, 2)), round(fin + AIRE_S, 2)
+            sube = round(min(SUBE_MAX_DB, SUBIDA_LUFS - med), 1)
+            clave = "%s|%d|%.1f|%.2f|%.2f" % (os.path.basename(ruta), os.path.getsize(ruta), sube, a, b)
+            sale = os.path.join(CARPETA_SUBIDA, hashlib.md5(clave.encode("utf-8")).hexdigest() + ".wav")
+            if not os.path.isfile(sale):
+                os.makedirs(CARPETA_SUBIDA, exist_ok=True)
+                medio = sale[:-4] + ".parte.wav"
+                r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "%.3f" % a, "-t", "%.3f" % (b - a),
+                                    "-i", ruta, "-vn", "-ac", "2", "-ar", "48000", "-af",
+                                    "highpass=f=70,volume=%.1fdB,alimiter=limit=0.89:attack=4:release=80:level=false" % sube,
+                                    "-c:a", "pcm_s24le", medio], capture_output=True, timeout=120,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if r.returncode != 0 or not os.path.isfile(medio):
+                    log("Aviso: una voz grabada muy bajito no se pudo subir (%s)." % r.stderr.decode("utf-8", "replace").strip()[:120])
+                    continue
+                os.replace(medio, sale)
+            out[(ruta, ini, fin)] = (sale, a)
+            log("Voz grabada muy bajito (%.0f LUFS): %.0f dB más fuerte antes de ponerla." % (med, sube))
+        except (OSError, subprocess.SubprocessError) as ex:
+            log("Aviso: una voz grabada muy bajito no se pudo subir (%s)." % str(ex)[:120])
+    return out
 
 
 def _correr(m, tramos, log):

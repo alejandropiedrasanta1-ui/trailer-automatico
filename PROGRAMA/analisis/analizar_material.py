@@ -4680,14 +4680,14 @@ def _raices():
         return []
 
 
-def _raices_y_arriba(niveles=3):
+def _raices_y_arriba(niveles=3, raices=None):
     """Las carpetas del evento y las que las contienen (hasta `niveles` hacia arriba), sin repetir.
 
     (18-nov, la persona: «ya analizó los videos... metí los videos y me dice que va a tardar 80 minutos») La primera
     vez solto «Nueva carpeta» y la ficha quedo en «Nueva carpeta/.trailer»; la segunda solto sus subcarpetas (VIDEO,
     CAMARA B, DRON...) y la ficha solo se buscaba DENTRO de cada carpeta soltada: no la encontraba."""
     out, vistas = [], set()
-    for raiz in _raices():
+    for raiz in _raices() if raices is None else raices:
         d = os.path.abspath(raiz)
         for _ in range(niveles + 1):
             k = os.path.normcase(d)
@@ -4711,10 +4711,10 @@ def _ficha_aparte(raiz):
     return os.path.join(rutas.DATOS, "fichas", "%s-%s.json" % (nombre, h))
 
 
-def _leer_fichas(cache):
-    """Completa la cache con las fichas que viajan con el material. Devuelve cuantas tomas recupero."""
+def _leer_fichas(cache, raices=None):
+    """Completa la cache con las fichas que viajan con el material (raices: el de otras carpetas). Devuelve cuantas tomas recupero."""
     n = 0
-    for raiz in _raices_y_arriba():
+    for raiz in _raices_y_arriba(raices=raices):
         ficha = None
         for donde in [os.path.join(raiz, FICHA)] + ([_ficha_aparte(raiz)] if _mejora(1996) else []):
             try:
@@ -7404,6 +7404,21 @@ def reclasificar(base=DEF_BASE, log=print):
 CAMPOS_VENTANA = ("nombre", "tipo", "hora", "dur", "momento", "por", "tramos", "descartar", "horizontal")
 
 
+def que_le_falta(d):
+    """De la ficha de un video: "" si ya está analizado, "falta" si no, "roto" si no se pudo leer."""
+    ia = d.get("ia") or {}
+    if d.get("error") and d.get("v", 0) >= VERSION:
+        return "roto"
+    return "" if not d.get("error") and d.get("v", 0) >= VERSION and ia.get("escena") is not None and ia.get("instantes_v") else "falta"
+
+
+def fichas_de(carpetas):
+    """{clave: ficha} de lo ya analizado en esas carpetas, aunque sean de otro evento (la cola)."""
+    cache = _leer_cache()
+    _leer_fichas(cache, carpetas)
+    return cache
+
+
 _FALTAN = {"t": 0.0, "r": None}
 
 
@@ -7435,14 +7450,11 @@ def cuantos_faltan(base=DEF_BASE):
             continue
         total += 1
         try:
-            d = cache.get(_clave(ruta)) or {}
+            que = que_le_falta(cache.get(_clave(ruta)) or {})
         except OSError:
-            d = {}
-        ia = d.get("ia") or {}
-        if d.get("error") and d.get("v", 0) >= VERSION:
-            rotos += 1
-        elif d.get("error") or d.get("v", 0) < VERSION or not (ia.get("escena") is not None and ia.get("instantes_v")):
-            faltan += 1
+            que = "falta"
+        rotos += que == "roto"
+        faltan += que == "falta"
     # (23-dic, VISTO) con un solo video roto el evento nunca salía como «ya analizado» y cada armado cargaba la IA grande
     # antes de tiempo (motor.calentar_ia): el roto se vuelve a leer al armar, y eso es un instante. Si son muchos (más de
     # la cuarta parte) es otra cosa —la memoria se soltó mientras se leía— y siguen pendientes

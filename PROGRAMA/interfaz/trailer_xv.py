@@ -1269,6 +1269,17 @@ def app():
                 registro.info("Análisis aparte no disponible (%s): va en un hilo, como antes." % motivo)
             return hecho
 
+    def _material_contado():
+        """En un hilo: lo que hay y, de eso, cuántos videos faltan por analizar («_faltan»), contados a la vez. (25-dic) Por separado, el
+        tiempo salía con la cuenta de otro material."""
+        res = motor.revisar_material()
+        try:
+            import analizar_material as am
+            res["_faltan"] = am.cuantos_faltan()
+        except Exception:
+            pass
+        return res
+
     class Copia(QThread):
         """Copia ordenada a 1 MATERIAL. Si es un evento nuevo, antes guarda aparte el material del anterior."""
         avance = Signal(float, str, int, int)            # fraccion (por bytes), archivo, i, n
@@ -1285,7 +1296,7 @@ def app():
             quedó en el material, contado AQUÍ, en el hilo: la ventana lo recorría entero al terminar."""
             self.copiando = False
             try:
-                res["material"] = motor.revisar_material()
+                res["material"] = _material_contado()
             except Exception as ex:
                 registro.info("El material se cuenta en la ventana (en el hilo falló: %s)." % ex)
             return res
@@ -4168,7 +4179,7 @@ def app():
             registro.info("Sala: carpeta quitada del evento (sin borrar nada): %s" % ruta)
             if not self._carpetas:
                 self._en_espera = False
-            self._ya_analizado = False
+            self._ya_analizado, self._faltan_analizar = False, None
             self._revisar_material_fondo()
             self._sub_material()
             self._ya_se_ve("«%s» ya no es parte del evento (no se borró nada)." % nombre)
@@ -6888,20 +6899,56 @@ def app():
             return list(self.pills.values()) + list(self.pills_v.values()) + (self.bs_todas if con_todas else []) + \
                 (self.etqs_formato if con_etiquetas else [])
 
-        def _estimar(self, examen=None):
-            """Segundos que tardara todo, con lo que hay (o lo que se acaba de soltar) y las versiones elegidas."""
-            partes = self._estimar_partes(examen)
-            return sum(partes.values()) if partes else None
+        def _estimar(self):
+            """Segundos que tardara todo, con lo que hay y las versiones elegidas. None si aún no se sabe cuánto de eso está ya
+            analizado (25-dic, VISTO en el registro: «Material YA ANALIZADO… estará listo en unas 1.8 h»: sin la cuenta, lo daba
+            todo por nuevo)."""
+            c = self.material.get("cuenta") or {}
+            if (c.get("video") or c.get("dron")) and not (getattr(self, "_faltan_analizar", None) or (0, 0))[1]:
+                return None
+            return motor.segundos_en_total(self._estimar_partes()) or None
 
-        def _estimar_partes(self, examen=None, aprendido=True):
+        def _etiquetas_que_salen(self):
+            """Los videos que va a sacar «Empezar», como se llama su línea en DaVinci: las filas de la página del armado y lo que
+            se cuenta para saber cuánto tarda (_lo_que_sale)."""
+            vers = self._horizontal_sale()[0] + ["VERTICAL " + x for x in self._versiones_v()]   # (1.9.41)
+            # (19-nov, prueba real: salian 6 videos y solo se veia «1 min») tambien las plantillas marcadas; el
+            # VERTICAL 1 min automatico entra cuando el armado lo anuncia (_versiones_vista)
+            hay = {i.get("nombre") for i in getattr(self.plantillas, "infos", [])}
+            vers += [n for n in sorted(self.plantillas.marcadas) if n in hay]
+            # (2-dic, la persona: «supuestamente me va a entregar 3 y solo veo 2») las plantillas HORIZONTALES que
+            # salen (la Horizontal 3, la Plantilla 2 como video de más) también tienen su fila: su línea en DaVinci
+            # se llama «<NOMBRE> HORIZONTAL» (así la encuentran «lista» y el render)
+            est_v = self.est
+            if est_v.get("plantilla_base", True) is not False or motor.solo_plantillas_h():
+                pl_h = list(est_v.get("plantillas_trailer") or []) + list(est_v.get("plantillas_largas") or [])
+                de_motor = motor.plantillas_de_motor(est_v)      # (8-dic) las 6 y 7 ya van como 15 / 30 min
+                pl_h = [n for n in pl_h if n not in de_motor]
+                if est_v.get("plantilla2_extra") is True and self._hay_plantilla_2():
+                    pl_h.insert(0, motor.PLANTILLA_TRAILER_2)
+                vers += ["%s HORIZONTAL" % str(n).upper() for n in pl_h if "%s HORIZONTAL" % str(n).upper() not in vers]
+            return vers
+
+        def _lo_que_sale(self):
+            """(25-dic, mejora 3073) {etiqueta: segundos que dura} de todos los videos que van a salir: los de la página más los que el
+            armado agrega solo (el vertical de 1 min, si va siempre, y el del dron)."""
+            vers = self._etiquetas_que_salen()
+            if "1min" in vers and "VERTICAL 1min" not in vers and not motor._vertical_solo_elegido():
+                vers.append("VERTICAL 1min")
+            if (self.material.get("cuenta") or {}).get("dron") and _mejora(2350):
+                vers.append("VIDEO DRON")
+            dura = {str(i.get("nombre")).upper(): float(i.get("dur") or 0)
+                    for i in list(getattr(self, "_propias_t", None) or []) + list(getattr(self.plantillas, "infos", None) or [])}
+            return {v: dura.get(re.sub(r" HORIZONTAL$", "", v).upper()) or motor.duracion_version(v) for v in vers}
+
+        def _estimar_partes(self, aprendido=True):
             """(23-nov) Lo mismo, paso por paso ({analizar, ia, armar, render, master, revisar}: progreso.py); deja en
             self._nuevos_est los videos sin analizar (al analizar, cuentan ellos). aprendido=False: la cuenta sin
             corregir con los trabajos anteriores (la que se guarda al terminar: motor.guardar_tiempos)."""
             try:
-                cuenta = (examen or {}).get("cuenta") or self.material.get("cuenta") or {}
+                cuenta = self.material.get("cuenta") or {}
                 n = int(cuenta.get("video", 0)) + int(cuenta.get("dron", 0))
-                gb = float((examen or {}).get("bytes") or 0) / 1e9 or n * 0.4
-                vert = self._versiones_v() or (["1min"] if n else [])
+                gb = n * 0.4
                 nuevos = None                # (18-nov) lo ya analizado no se cuenta otra vez (decia 80 min de mas)
                 # (1.8.9, MEDIDO: leer las fichas y medir 700 archivos de D: frenaba la ventana hasta 0,4 s al abrir)
                 # la cuenta la hace el hilo de _revisar_material_fondo; aqui solo se usa la ultima
@@ -6910,6 +6957,11 @@ def app():
                     nuevos = int(round(n * faltan / float(total)))
                     self._ya_analizado = faltan == 0
                 self._nuevos_est = n if nuevos is None else nuevos
+                if _mejora(3073):
+                    salen = self._lo_que_sale()
+                    return motor.estimar_partes(n, gb, self._horizontal_sale()[0], [v for v in salen if v.startswith("VERTICAL ")],
+                                                getattr(self, "_con_render", True), nuevos, 0, aprendido, est=self.est, salen=salen)
+                vert = self._versiones_v() or (["1min"] if n else [])
                 try:                             # las plantillas de referencia marcadas tambien se arman (26 s c/u)
                     hay = {i.get("nombre") for i in getattr(self.plantillas, "infos", [])}
                     n_pl = len([x for x in self.plantillas.marcadas if x in hay])
@@ -7073,6 +7125,11 @@ def app():
                 QTimer.singleShot(5000, lambda: self._preanalizar() if self._en_espera and self.trabajo is None else None)
             elif self.trabajo is None and self._en_espera:
                 self._ya_analizado = True
+                # (25-dic) y la cuenta también: seguía diciendo que faltaba todo y, al pulsar «Empezar» con el evento ya
+                # analizado aquí, el tiempo salía como si nada estuviera hecho (y así se guardaba para aprender)
+                c = self.material.get("cuenta") or {}
+                self._faltan_analizar = (0, int(c.get("video", 0)) + int(c.get("dron", 0)))
+                self._sub_material()
                 self._sub(" ", "ok")
                 QTimer.singleShot(1500, lambda: None if any(hasattr(d, "hay_dia") and d.hay_dia() for _n, d in self._escenas())
                                   else self._tira_espera(False))    # (22-dic, mejora 2617) sin horas que enseñar, sin tira
@@ -7292,25 +7349,21 @@ def app():
             except Exception as ex:
                 mudadas = {}
                 registro.info("Carpetas movidas: no se pudieron buscar (%s)." % ex)
-            res = motor.revisar_material()
+            res = _material_contado()
             if mudadas:
                 res["_mudadas"] = mudadas
-            try:
-                import analizar_material as am
-                res["_faltan"] = am.cuantos_faltan()
-            except Exception:
-                pass
             return res
 
         def _contar_material(self):
-            """motor.revisar_material en su hilo; espera el resultado con la ventana viva. None si falló o si se cierra."""
+            """_material_contado en su hilo; espera el resultado con la ventana viva. None si falló o si se cierra. (25-dic) Al
+            pulsar «Empezar» con el análisis de la espera a medias, lo que ya hizo no se cuenta como por hacer."""
             from PySide6.QtCore import QEventLoop
             bucle, caja = QEventLoop(), {}
 
             def listo(res, error):
                 caja["res"], caja["error"] = res, error
                 bucle.quit()
-            qt_kit.correr_en_hilo(self, motor.revisar_material, listo)
+            qt_kit.correr_en_hilo(self, _material_contado, listo)
             if not caja:
                 bucle.exec()
             if caja.get("error") is not None:
@@ -7331,6 +7384,7 @@ def app():
             if "_faltan" in self.material:
                 self._faltan_analizar = self.material.pop("_faltan")
             elif hecho is None or faltan:            # revisado aqui mismo: la cuenta de lo analizado, en el hilo
+                self._faltan_analizar = None         # (25-dic) la de antes era de otro material: hasta que llegue, no se dice tiempo
                 def listo_faltan(res, error):
                     if error is None and res:
                         self._faltan_analizar = res
@@ -7601,7 +7655,6 @@ def app():
                 self._fin_flujo("No pude leer lo que soltaste: %s" % error, "error")
                 return
             examen, (ev_nombre, ev_fecha), terminado = r
-            self._examen_soltado = examen
             c = examen["cuenta"]
             otros = motor.texto_otros(examen["otros"])
             if not sum(c.values()):
@@ -7857,18 +7910,6 @@ def app():
             partes = ["%d %s" % (n, motor.NOMBRE_CARPETA[t].lower()) for t, n in c.items() if n]
             resumen = ("En su carpeta: " if res.get("en_su_sitio") else "Ordenado: ") + (
                 " · ".join(partes) if partes else "nada nuevo")
-            seg = self._estimar(getattr(self, "_examen_soltado", None))      # (1.5.7) en cuanto tiempo estara listo
-            if seg:
-                if getattr(self, "_ya_analizado", False):
-                    resumen = "Material YA ANALIZADO: elige la plantilla y pulsa Empezar  ·  " + resumen
-                resumen += "  ·  estará listo en " + motor.texto_tiempo(seg)
-            if res["ya_estaban"]:
-                resumen += "  ·  %d ya estaban" % res["ya_estaban"]
-            otros = motor.texto_otros(res["otros"])
-            if otros:
-                resumen += "\nNo se usan: " + otros
-            if res.get("archivado") and res["archivado"][1]:
-                resumen += "\nEvento nuevo: el anterior ya estaba terminado (su material queda guardado por dentro)."
             if self._evento_nuevo and self._tipo_copia is None:
                 # (2-dic, la persona: «sigue borrando el nombre cuando lo pongo y luego coloco el material») los textos
                 # son los que quedaron en el estado: motor.archivar_material ya borró los del evento anterior y dejó
@@ -7893,7 +7934,22 @@ def app():
                 self._tipo_de_la_carpeta()
             self._chips_editable(False)                  # (19-nov) material nuevo esperando: editar el de antes, no
             self._falta_datos = self._tipo_copia is None and (self._evento_nuevo or not self.e_nombre.text().strip())
+            # (25-dic) primero se cuenta y después se dice: el tiempo y el «ya analizado» salían con la cuenta del material de ANTES
+            # (un evento nuevo detrás de uno analizado se daba por analizado y no se adelantaba nada en la espera)
+            self._ya_analizado = False
             self._revisar_material(res.get("material"), faltan=True)
+            seg = self._estimar()                        # (1.5.7) en cuanto tiempo estara listo
+            if seg:
+                if self._ya_analizado:
+                    resumen = "Material YA ANALIZADO: elige la plantilla y pulsa Empezar  ·  " + resumen
+                resumen += "  ·  estará listo en " + motor.texto_tiempo(seg)
+            if res["ya_estaban"]:
+                resumen += "  ·  %d ya estaban" % res["ya_estaban"]
+            otros = motor.texto_otros(res["otros"])
+            if otros:
+                resumen += "\nNo se usan: " + otros
+            if res.get("archivado") and res["archivado"][1]:
+                resumen += "\nEvento nuevo: el anterior ya estaba terminado (su material queda guardado por dentro)."
             if self.material["ok"] and not getattr(self, "_ya_analizado", False):
                 self._preanalizar()
             elif self.material["ok"]:                   # (8-dic) ya analizado: DaVinci escondido, listo para armar
@@ -8059,9 +8115,11 @@ def app():
                 for i, (e, m) in enumerate(zip(cola, medidas)):
                     dur = None
                     if m and m[0]:
-                        try:
-                            dur = sum(motor.estimar_partes(m[0], m[1], self._versiones(), self._versiones_v() or ["1min"],
-                                                           getattr(self, "_con_render", True), est=self.est).values())
+                        try:                              # (25-dic) m[2]: los que aún no están analizados
+                            salen = self._lo_que_sale()
+                            dur = motor.segundos_en_total(motor.estimar_partes(
+                                m[0], m[1], self._horizontal_sale()[0], [v for v in salen if v.startswith("VERTICAL ")],
+                                getattr(self, "_con_render", True), m[2], est=self.est, salen=salen))
                         except Exception:
                             dur = None
                     if dur:
@@ -9277,22 +9335,7 @@ def app():
             self.pasos.reiniciar()
             self.pasos.poner("analizar", "activo")
             if funcion is None:
-                vers = self._horizontal_sale()[0] + ["VERTICAL " + x for x in self._versiones_v()]   # (1.9.41)
-                # (19-nov, prueba real: salian 6 videos y solo se veia «1 min») tambien las plantillas marcadas; el
-                # VERTICAL 1 min automatico entra cuando el armado lo anuncia (_versiones_vista)
-                hay = {i.get("nombre") for i in getattr(self.plantillas, "infos", [])}
-                vers += [n for n in sorted(self.plantillas.marcadas) if n in hay]
-                # (2-dic, la persona: «supuestamente me va a entregar 3 y solo veo 2») las plantillas HORIZONTALES que
-                # salen (la Horizontal 3, la Plantilla 2 como video de más) también tienen su fila: su línea en DaVinci
-                # se llama «<NOMBRE> HORIZONTAL» (así la encuentran «lista» y el render)
-                est_v = self.est
-                if est_v.get("plantilla_base", True) is not False or motor.solo_plantillas_h():
-                    pl_h = list(est_v.get("plantillas_trailer") or []) + list(est_v.get("plantillas_largas") or [])
-                    de_motor = motor.plantillas_de_motor(est_v)      # (8-dic) las 6 y 7 ya van como 15 / 30 min
-                    pl_h = [n for n in pl_h if n not in de_motor]
-                    if est_v.get("plantilla2_extra") is True and self._hay_plantilla_2():
-                        pl_h.insert(0, motor.PLANTILLA_TRAILER_2)
-                    vers += ["%s HORIZONTAL" % str(n).upper() for n in pl_h if "%s HORIZONTAL" % str(n).upper() not in vers]
+                vers = self._etiquetas_que_salen()
             elif op.get("videos"):                   # (19-nov) solo los videos elegidos (los demas no salen en rojo)
                 vers = [self._etiqueta_linea(op.get("evento"), v) for v in op["videos"]]
             else:                                    # renderizar lo editado: las lineas del evento (estado de AHORA)
@@ -9354,7 +9397,9 @@ def app():
                                                 for c, n in PASOS_VISTA], ETAPAS_VISTA, partes, vers, self._t_trabajo,
                                                getattr(self, "_nuevos_est", 0) if funcion is None else 0,
                                                saltar=("analizar", "ia", "revisar") if funcion is not None else (),
-                                               duraciones={v: motor.duracion_version(v) for v in vers}, tramos=tramos)
+                                               duraciones={**{v: motor.duracion_version(v) for v in vers},
+                                                           **(self._lo_que_sale() if funcion is None and _mejora(3073) else {})},
+                                               tramos=tramos)
             # (2-dic) en «Renderizar lo editado» el paso de en medio solo abre DaVinci: se llama asi
             if hasattr(self.pasos, "renombrar"):
                 self.pasos.renombrar("armar", "Abrir DaVinci" if funcion is not None else dict(PASOS_VISTA)["armar"])

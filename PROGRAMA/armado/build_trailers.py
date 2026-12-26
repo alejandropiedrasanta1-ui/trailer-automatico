@@ -16763,26 +16763,46 @@ def voces_limpias(mp, voces):
                  if v.get("papel") == "vivo" and not v.get("show") and _mejora(3052)
                  and vl.hablado(v["item"], v["ini"], v["fin"])}
         hechas = vl.limpiar([de(v) for v in voces if v.get("papel") not in ("vivo", "ambiente")] + list(vivas), print, vivas)
-        if not hechas:
-            return {}
-        efe = carpeta_raiz(mp, mp.GetRootFolder(), "EFECTOS")
-        dest = next((f for f in efe.GetSubFolderList() or [] if f.GetName() == "VOZ LIMPIA"), None) or \
-            mp.AddSubFolder(efe, "VOZ LIMPIA")
-
-        def hay():
-            return {os.path.normcase(c.GetClipProperty("File Path") or ""): c for c in dest.GetClipList() or []}
-        ya = hay()
-        faltan = sorted({w for w, _ in hechas.values() if os.path.normcase(w) not in ya})
-        if faltan:
-            antes = mp.GetCurrentFolder()
-            mp.SetCurrentFolder(dest)
-            mp.ImportMedia(faltan)
-            if antes:
-                mp.SetCurrentFolder(antes)
-            ya = hay()
-        return {k: (ya[os.path.normcase(w)], desde) for k, (w, desde) in hechas.items() if os.path.normcase(w) in ya}
+        return _wavs_al_pool(mp, hechas)
     except Exception as ex:
         aviso("Voz limpia: %s; la limpia DaVinci, como siempre." % str(ex)[:120])
+        return {}
+
+
+def _wavs_al_pool(mp, hechas):
+    """{voz: (wav, desde)} -> {voz: (su clip del media pool, desde)}, en EFECTOS / VOZ LIMPIA."""
+    if not hechas:
+        return {}
+    efe = carpeta_raiz(mp, mp.GetRootFolder(), "EFECTOS")
+    dest = next((f for f in efe.GetSubFolderList() or [] if f.GetName() == "VOZ LIMPIA"), None) or \
+        mp.AddSubFolder(efe, "VOZ LIMPIA")
+
+    def hay():
+        return {os.path.normcase(c.GetClipProperty("File Path") or ""): c for c in dest.GetClipList() or []}
+    ya = hay()
+    faltan = sorted({w for w, _ in hechas.values() if os.path.normcase(w) not in ya})
+    if faltan:
+        antes = mp.GetCurrentFolder()
+        mp.SetCurrentFolder(dest)
+        mp.ImportMedia(faltan)
+        if antes:
+            mp.SetCurrentFolder(antes)
+        ya = hay()
+    return {k: (ya[os.path.normcase(w)], desde) for k, (w, desde) in hechas.items() if os.path.normcase(w) in ya}
+
+
+def voces_subidas(mp, voces, limpias):
+    """(25-dic, mejora 3074) Las voces que no limpió la IA y se grabaron muy bajito, más fuertes en su propio archivo (voz_limpia.subir):
+    lo mismo que voces_limpias. También los votos y discursos EN VIVO. Las que se oyen bien no están aquí."""
+    if not _mejora(3074):
+        return {}
+    try:
+        vl = _modulo("voz_limpia")
+        faltan = [v for v in voces if (v["item"]["ruta"], v["ini"], v["fin"]) not in limpias and v.get("papel") != "ambiente"
+                  and (v.get("papel") != "vivo" or not v.get("show") and vl.hablado(v["item"], v["ini"], v["fin"]))]
+        return _wavs_al_pool(mp, vl.subir([(v["item"]["ruta"], v["ini"], v["fin"]) for v in faltan], print))
+    except Exception as ex:
+        aviso("Voz grabada bajito: %s; queda con los 12 dB de DaVinci." % str(ex)[:120])
         return {}
 
 
@@ -16804,17 +16824,21 @@ def poner_voces(tl, mp, pool, voces, fps):
     # por donde empieza (en la pista VOZ no se enciman). La que DaVinci no puso se salta, como antes
     pedidos = []
     limpias = voces_limpias(mp, voces)           # (22-dic, mejora 2575)
+    subidas = voces_subidas(mp, voces, limpias)  # (25-dic, mejora 3074)
     for v in voces:
         it = v["item"]
         c = pool.get(os.path.normcase(it["ruta"]))
         if c is None:
             continue
         vf, desde = fps_de(c, it), 0.0
-        lim = limpias.get((it["ruta"], v["ini"], v["fin"]))
+        k = (it["ruta"], v["ini"], v["fin"])
+        lim = limpias.get(k) or subidas.get(k)
         v.pop("limpia", None)
+        v.pop("subida", None)
         if lim:                                  # el wav limpio: sus cuadros son los de la linea y empieza en «desde»
             c, desde = lim
-            vf, v["limpia"] = fps_de(c, {"fps": fps}), True
+            vf = fps_de(c, {"fps": fps})
+            v["limpia" if k in limpias else "subida"] = True      # (la que solo se subió la aísla DaVinci, como una toma)
         s = int(round((v["ini"] - desde) * vf))
         e = s + int(round((v["fin"] - v["ini"]) * vf))
         pedidos.append((v, {"mediaPoolItem": c, "startFrame": s, "endFrame": e, "mediaType": 2,
