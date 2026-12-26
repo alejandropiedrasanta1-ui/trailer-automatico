@@ -132,13 +132,14 @@ def _modo_loudness(tl):
     return next((x for x in modos if "peak" not in x.lower()), None)
 
 
-def voces_davinci(tl, log=print):
+def voces_davinci(tl, log=print, meta=VOZ_DAVINCI):
     """Lleva cada clip de las pistas VOZ a VOZ_DAVINCI medido por DaVinci (despues de nivelar). Devuelve cuantas
-    voces ajusto, o None si esta version de DaVinci no mide (antes de 21.2.1): entonces queda lo de nivelar()."""
+    voces ajusto, o None si esta version de DaVinci no mide (antes de 21.2.1): entonces queda lo de nivelar().
+    meta: otro volumen (las plantillas: según lo fuerte que va su canción, voz_sobre)."""
     modo = _modo_loudness(tl)
     if not modo:
         return None
-    hechas = 0
+    hechas, cortas = 0, []
     for t in range(1, tl.GetTrackCount("audio") + 1):
         if "VOZ" not in (tl.GetTrackName("audio", t) or "").upper():
             continue
@@ -157,7 +158,7 @@ def voces_davinci(tl, log=print):
                 return None if hechas == 0 else hechas
             if med is None or med <= -60:
                 continue
-            falta = VOZ_DAVINCI - float(med)
+            falta = meta - float(med)
             if abs(falta) < TOLERANCIA_DB:
                 continue
             try:
@@ -170,6 +171,18 @@ def voces_davinci(tl, log=print):
             except Exception:
                 ok = False
             hechas += bool(ok)
-    if hechas:
-        log("Voces medidas por DaVinci (ya aisladas) y llevadas a %.0f LUFS: %d." % (VOZ_DAVINCI, hechas))
+            queda = float(med) + (g - vol if ok else 0.0)
+            if queda < meta - 2.0:                # (25-dic, VISTO: decía «llevada a -16» y se había quedado en -27, sin oírse)
+                cortas.append(queda)
+    if hechas > len(cortas):
+        log("Voces medidas por DaVinci (ya aisladas) y llevadas a %.0f LUFS: %d." % (meta, hechas - len(cortas)))
+    if cortas:
+        log("Aviso: %d voz(es) no llegan a su volumen (%.0f LUFS): se quedan en %s." % (
+            len(cortas), meta, ", ".join("%.0f" % q for q in cortas)))
     return hechas
+
+
+def voz_sobre(cancion):
+    """(25-dic, mejora 3074) A cuánto va una voz (LUFS) sobre una canción que suena a `cancion` y baja debajo de ella. Con la música a su
+    nivel de siempre (-18), VOZ_DAVINCI; las plantillas llevan la suya como viene (la Horizontal 2, a -8): 3 dB menos que ella."""
+    return VOZ_DAVINCI if cancion is None else max(VOZ_DAVINCI, min(-11.0, cancion - 3.0))

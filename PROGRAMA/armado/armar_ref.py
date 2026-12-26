@@ -7706,7 +7706,10 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print):
             if not g["_pistas_musica"](tl):
                 tl.SetTrackName("audio", PISTA_A, "MUSICA PLANTILLA")
             import mezcla
-            medidas = mezcla.voces_davinci(tl, log)       # las que aísla DaVinci, medidas por él (None o 0: ninguna)
+            meta = mezcla.VOZ_DAVINCI
+            if _mejora_n(3074) and _musica_de(info):      # (25-dic) su canción va mucho más fuerte que en los demás videos
+                meta = mezcla.voz_sobre(mezcla.medir_lufs(_musica_de(info), 20.0, 60.0))
+            medidas = mezcla.voces_davinci(tl, log, meta)  # las que aísla DaVinci, medidas por él (None o 0: ninguna)
             t_voz = g["pista_voz"](tl)
             for x in tl.GetItemListInTrack("audio", t_voz) or []:
                 v = next((v for a, _b, v in tramos if a == x.GetStart()), None)
@@ -7715,11 +7718,11 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print):
                 # (25-dic, mejora 3051) la que ya limpió la IA se mide en SU wav: DaVinci no la mide (no la aísla él: con
                 # otra voz al lado se quedaba como la grabó la cámara) y en la toma cruda contaban también la canción y la gente
                 ruta, ini = v["item"]["ruta"], v["ini"]
-                if v.get("limpia"):
+                if v.get("limpia") or v.get("subida"):    # (su propio wav: con la toma cruda salían 12 dB de más)
                     ruta, ini = x.GetMediaPoolItem().GetClipProperty("File Path"), x.GetLeftOffset() / float(fps)
                 med = mezcla.medir_lufs(ruta, ini, v["fin"] - v["ini"])
                 if med is not None:
-                    x.SetProperty("AudioVolume", round(max(0.0, min(mezcla.GANANCIA[1], mezcla.VOZ_DAVINCI - med)), 1))
+                    x.SetProperty("AudioVolume", round(max(0.0, min(mezcla.GANANCIA[1], meta - med)), 1))
         except Exception as ex:
             log("  plantilla: la voz queda como se grabó (%s)" % ex)
     try:

@@ -1287,6 +1287,10 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
 registrar(3072, "Una sombra suave tras el título, si lo de detrás es claro", True,
           "(25-dic, la persona: «sombra sutil, leve») solo alrededor de las letras y solo donde lo que hay detrás es blanco o muy claro (el vestido, el "
           "velo): ahí un título blanco casi no se leía. La imagen no se apaga")
+registrar(3074, "La voz grabada muy bajito, a su volumen", True,
+          "(25-dic, la persona: «en la Horizontal 2 los votos no se escuchan») los votos dichos de espaldas a la cámara se grabaron casi en un "
+          "susurro y DaVinci solo sube 12 dB por clip: quedaban debajo de la canción. Ahora se suben antes en su propio archivo, y en las "
+          "plantillas la voz va según lo fuerte que suena su canción. Apagada, como antes")
 registrar(3073, "El tiempo que falta, con los videos que de verdad salen", True,
           "(25-dic, la persona: «ya hay un evento analizado y dice 30 minutos… y termina todo en 7») se contaba un vertical que no salía y "
           "los proxies apagados, no se contaban la plantilla ni el video del dron, y un solo día en que el juez tardó 20 minutos valía "
