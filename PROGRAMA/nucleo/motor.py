@@ -5544,6 +5544,18 @@ def _nombre_evento(evento, previo, analisis, tipo_evento):
     return ev
 
 
+def evento_de_ahora(fecha=None):
+    """(25-dic, mejora 3081) El nombre que el armado le va a poner al evento de hoy, ANTES de armarlo: el que la persona puso a
+    mano, o el tipo con la fecha que ella puso (o la del material). El del estado («evento») se anota recién al terminar:
+    mientras tanto está vacío o es el del evento de antes. Sin ninguna fecha, el del estado."""
+    est = leer_estado()
+    a_mano = str(est.get("evento_manual") or "").strip()
+    f = fecha_evento(est) or fecha
+    if not a_mano and not f:
+        return str(est.get("evento") or "").strip()
+    return _nombre_evento(a_mano, None, {"fecha": f}, est.get("tipo_evento") or "xv")
+
+
 def _mejora_mp4_paralelo():
     try:
         import mejoras

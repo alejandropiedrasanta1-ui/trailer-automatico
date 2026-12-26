@@ -390,11 +390,13 @@ def plan_ventana(analisis, tipo_evento="xv"):
     return out
 
 
-def calcular(analisis, tipo_evento="xv", usos_planes=None):
+def calcular(analisis, tipo_evento="xv", usos_planes=None, con_cortes=True, sin_plan=()):
     """{ruta: {"usos", "color", "ruido"}} de cada toma. (7-dic, MEDIDO en la boda 27-nov: 111-155 s callados en CADA
     armado antes de «Metadatos escritos») lo caro es dónde iría cada toma en las versiones del programa (el plan entero
     de las 4 duraciones, horizontal y vertical); usos_planes: eso mismo de la vez pasada (calcular.usos_planes), que no
     depende de lo que eligieron las plantillas (usos_ref, que se lee siempre de nuevo).
+    (25-dic, mejora 3080) con_cortes=False: sin el papel ni los cortes (ya se tienen: cortes()); sin_plan: las rutas de las que
+    el plan guardado no sabe (o cambiaron de momento): de esas no se dice que «no entran».
     """
     calcular.usos_planes = None
     try:
@@ -449,7 +451,7 @@ def calcular(analisis, tipo_evento="xv", usos_planes=None):
         except Exception:
             pass
     try:                                         # (8-dic tarde) el papel (A-roll / B-roll) y los cortes de cada toma
-        notas = cortes(items, tipo_evento)
+        notas = cortes(items, tipo_evento) if con_cortes else {}
     except Exception:
         notas = {}
     for it in items:
@@ -461,7 +463,8 @@ def calcular(analisis, tipo_evento="xv", usos_planes=None):
             texto = ", ".join(_t(t) for t, _ in veces[:3]) + ("…" if len(veces) > 3 else "")
             desde = veces[0][1]
             partes.append("%s en %s%s" % (nombre, texto, " (desde %s de la toma)" % _t(desde) if desde else ""))
-        out[k] = {"usos": " · ".join(partes) if partes else ("no entra en ninguna plantilla" if g0 is not None else ""),
+        out[k] = {"usos": " · ".join(partes) if partes else
+                  ("no entra en ninguna plantilla" if g0 is not None and k not in sin_plan else ""),
                   "color": _color(g0, it, objetivos, sat_evento) if g0 is not None else "",
                   "ruido": _ruido(it, medidas, intensidad)}
         if notas.get(k):

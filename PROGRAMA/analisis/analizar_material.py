@@ -4272,6 +4272,94 @@ def _carpeta_de(ruta):
     return " / ".join(partes[-3:])
 
 
+class _Sugerencias:
+    """(25-dic, mejora 3080; la persona: «lo analizado no se repite, por ley»; MEDIDO en la boda 62 ya analizada: 23 a 38 s de
+    plan y 834 a 864 archivos escritos en CADA rearmado) Lo que se escribe de una toma y sale del PLAN de los videos
+    (PLANTILLAS, color y ruido sugeridos), aparte de lo que es suyo. Primero se mira qué archivos hay que escribir por algo
+    suyo; el plan se pide solo si hay alguno, y se guarda con el evento (boveda.guardar_plan): se vuelve a planear si entra
+    un video que ese plan no conoce, no porque se elija otra plantilla ni porque el programa se actualice."""
+
+    def __init__(self, items, fecha, log, huellas):
+        self.items, self.fecha, self.log, self.huellas = items, fecha, log, huellas
+        self.mod, self.tipo = _receta()
+        self.todo, self.hecho = {}, ""
+
+    def propias(self):
+        """{ruta: papel y cortes}: de cada toma, sin planear nada."""
+        try:
+            return {k: {"papel": n.get("papel") or "", "cortes": n.get("texto") or ""}
+                    for k, n in self.mod.cortes(self.items, self.tipo).items()}
+        except Exception:
+            return {}
+
+    def _de_antes(self):
+        """El plan que dejó una versión anterior (metadatos_huellas.json, por ruta): también vale."""
+        usos = self.huellas.get("usos_planes")
+        if not isinstance(usos, dict) or not usos:
+            return {}
+        import boveda
+        tomas = {boveda.toma_id(it): {"m": it.get("momento"), "u": usos.get(os.path.normcase(it["ruta"])) or {}}
+                 for it in self.items if it.get("ruta")}
+        en_plan = sum(1 for t in tomas.values() if t["u"])
+        return {"tipo": self.tipo, "tomas": tomas} if en_plan >= 0.5 * len(usos) else {}
+
+    def preparar(self, pendientes):
+        """`pendientes`: [(toma, ¿el archivo ya trae PLANTILLAS?)] de lo que se va a escribir."""
+        import boveda
+        import time as _tr
+        try:
+            plan = boveda.leer_plan(_raices()) or self._de_antes()
+            tomas = plan.get("tomas") if plan.get("tipo") == self.tipo else None
+            tomas = tomas if isinstance(tomas, dict) else {}
+            nuevas = [it for it, trae in pendientes if not trae and not it.get("descartar")
+                      and (it.get("tipo") != "foto" or not tomas) and boveda.toma_id(it) not in tomas]
+            if nuevas and self.fecha:
+                t_r = _tr.time()
+                self.mod.calcular({"items": self.items, "fecha": self.fecha}, self.tipo, con_cortes=False)
+                usos = getattr(self.mod.calcular, "usos_planes", None) or {}
+                tomas = {boveda.toma_id(it): {"m": it.get("momento"), "u": usos.get(os.path.normcase(it["ruta"])) or {}}
+                         for it in self.items if it.get("ruta")}
+                plan = {"tipo": self.tipo, "tomas": tomas, "hecho": _tr.strftime("%Y-%m-%d")}
+                if _tr.time() - t_r >= 5:
+                    self.log("Dónde iría cada toma (para sus metadatos), calculado en %.0f s; queda guardado con el evento."
+                             % (_tr.time() - t_r))
+            if plan.get("tomas"):
+                boveda.guardar_plan(_raices(), plan)
+            usos, sin_plan = {}, set()
+            for it in self.items:
+                k = os.path.normcase(it.get("ruta") or "")
+                t = tomas.get(boveda.toma_id(it))
+                if t and t.get("m") == it.get("momento") and not it.get("descartar"):
+                    usos[k] = t.get("u") or {}
+                elif not it.get("descartar"):
+                    sin_plan.add(k)                  # el plan no la conoce o era de otro momento: no se dice nada
+            self.todo = self.mod.calcular({"items": self.items, "fecha": self.fecha}, self.tipo, usos_planes=usos,
+                                          con_cortes=False, sin_plan=sin_plan)
+            self.hecho = str(plan.get("hecho") or "")
+        except Exception as ex:
+            self.log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
+
+    def de(self, k, propia, ya):
+        """La receta entera de la toma `k`; lo que hoy no se sabe se queda como lo traía el archivo."""
+        import metadatos
+        r = dict(self.todo.get(k) or {}, **(propia or {}))
+        if not r.get("usos"):
+            r["usos"] = metadatos.grupo((ya or {}).get("comentario"), "PLANTILLAS")
+        elif self.hecho and " (plan del " not in r["usos"] and not r["usos"].startswith("no entra"):
+            a, m, d = self.hecho.split("-")
+            r["usos"] += " (plan del %d-%s-%s)" % (int(d), metadatos.MESES[int(m) - 1], a)
+        return r
+
+
+def _nombre_para_metadatos(fecha):
+    """(mejora 3081) El nombre que el armado le va a poner a este evento (motor._nombre_evento), antes de que lo anote."""
+    try:
+        import motor
+        return motor.evento_de_ahora(fecha)
+    except Exception:
+        return ""
+
+
 def _metadatos_visibles(cache, items, log, fecha=None):
     """(18-nov, la persona: «no hay metadatos en los videos y deberían estar») Lo que se entiende de cada VIDEO queda
     escrito dentro del archivo original como etiquetas normales (titulo y comentario que se ven en Propiedades >
@@ -4304,8 +4392,12 @@ def _metadatos_visibles(cache, items, log, fecha=None):
     except Exception:
         huellas = {}
     archivos_h = dict(huellas.get("archivos") or {})
-    recetas = {}
+    recetas, sugiere = {}, None
     try:                                         # en que plantilla y minuto iria cada toma, su color y su ruido
+        if _mejora(3080):
+            sugiere = _Sugerencias(items, fecha, log, huellas)
+            recetas, huellas = sugiere.propias(), {}
+            raise StopIteration
         mod, tipo = _receta()
         llave = _llave_receta(items, fecha, tipo, mod)
         if huellas.get("llave") == llave and isinstance(huellas.get("receta"), dict):
@@ -4323,8 +4415,12 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                        "usos_planes": getattr(mod.calcular, "usos_planes", None)}
             if _tr.time() - t_r >= 5:
                 log("Dónde iría cada toma (para sus metadatos), calculado en %.0f s." % (_tr.time() - t_r))
+    except StopIteration:
+        pass
     except Exception as ex:
         log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
+    if _mejora(3081):
+        metadatos.poner_evento(_nombre_para_metadatos(fecha))
     # (24-nov) la nitidez tipica de cada camara (videos) y de las fotos del evento: contra eso se nombra el enfoque y
     # se dan las estrellas (una GoPro gran angular mide la mitad que una camara con tele y no por eso esta desenfocada)
     def mediana(xs):
@@ -4344,8 +4440,9 @@ def _metadatos_visibles(cache, items, log, fecha=None):
     import time as _time
     t0 = _time.time()
 
-    def uno(it):
-        """Una toma: -> None (nada que anotar), "fallo" o (normcase, [tamaño, mtime, huella], escrito, cambio|None)."""
+    def uno(it, solo_mirar=False):
+        """Una toma: -> None (nada que anotar), "fallo" o (normcase, [tamaño, mtime, huella], escrito, cambio|None).
+        solo_mirar: si hay que escribirla, en vez de escribirla devuelve ("escribir", it, ¿trae PLANTILLAS?)."""
         ruta = it["ruta"]
         try:
             k = _clave(ruta)
@@ -4358,7 +4455,7 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                 "nit": refs.get((it.get("camara") or "?", it.get("ancho"), it.get("tipo")))}
             ref.update(ref_ia.get("foto" if it.get("tipo") == "foto" else "video") or {})
             campos = metadatos.campos_de(it, voces.get(k), personas.get(k), recetas.get(os.path.normcase(ruta)), ref)
-            hc = _huella_campos(campos)
+            hc = _huella_campos(campos if sugiere is None else metadatos.lo_propio(campos))
             st = os.stat(ruta)
             nc = os.path.normcase(ruta)
             if archivos_h.get(nc) == [st.st_size, st.st_mtime_ns, hc]:
@@ -4366,9 +4463,14 @@ def _metadatos_visibles(cache, items, log, fecha=None):
             ya = metadatos.leer(ruta)
             if metadatos.al_dia(ruta, campos, ya):   # (ya lo lleva: titulo, comentario, etiquetas y estrellas)
                 return nc, [st.st_size, st.st_mtime_ns, hc], False, None
+            if solo_mirar:
+                return "escribir", it, bool(metadatos.grupo((ya or {}).get("comentario"), "PLANTILLAS"))
+            if sugiere is not None:              # ahora sí, con lo que dice el plan
+                campos = metadatos.campos_de(it, voces.get(k), personas.get(k), sugiere.de(nc, recetas.get(nc), ya), ref)
             antes = st.st_size
             if not metadatos.escribir(ruta, campos):
-                return None
+                # (25-dic, mejora 3080) no se deja (los datos van delante del video): se anota y no se intenta en cada armado
+                return None if sugiere is None else (nc, [st.st_size, st.st_mtime_ns, hc], False, None)
             st = os.stat(ruta)
             return (nc, [st.st_size, st.st_mtime_ns, hc], True,
                     (ruta, antes, st.st_size) if st.st_size != antes else None)
@@ -4386,12 +4488,22 @@ def _metadatos_visibles(cache, items, log, fecha=None):
             juntos = rendimiento.a_la_vez(1, 4, 0.25)
     except Exception:
         pass
-    if juntos > 1 and len(tomas) > 8:
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor(juntos) as ex:
-            resultados = list(ex.map(uno, tomas))
-    else:
-        resultados = [uno(it) for it in tomas]
+    def correr(f, xs):
+        if juntos > 1 and len(xs) > 8:
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(juntos) as ex:
+                return list(ex.map(f, xs))
+        return [f(x) for x in xs]
+    if sugiere is None:
+        resultados = correr(uno, tomas)
+    else:                                        # (mejora 3080) primero qué hay que escribir; el plan, solo si hay algo
+        resultados = correr(lambda it: uno(it, True), tomas)
+        faltan = [r[1:] for r in resultados if r and r[0] == "escribir"]
+        resultados = [r for r in resultados if not (r and r[0] == "escribir")]
+        if faltan:
+            sugiere.preparar(faltan)
+            t0 = _time.time()
+            resultados += correr(uno, [it for it, _trae in faltan])
     for r in resultados:
         if r == "fallo":
             fallos += 1
@@ -6525,6 +6637,18 @@ def _momentos_del_evento(items, log):
     return quitados
 
 
+def _con_personas(items):
+    """(25-dic, mejora 3082; MEDIDO en la boda 62: «sale la persona festejada» iba y venía entre pasadas y 422 archivos se
+    escribían otra vez) Quién sale en cada toma, siempre lo que dice personas.json: hasta ahora lo llevaba la caché solo si un
+    armado de antes lo había dejado puesto, y los datos derivados y los metadatos salían distintos según el camino."""
+    try:
+        import escenas_ia
+        import motor
+        escenas_ia.aplicar_personas(items, None, motor.leer_estado().get("tipo_evento") or "xv")
+    except Exception:
+        pass
+
+
 def _organizar(cache, lista, base, log):
     """Del material medido (cache) a la lista ordenada y clasificada que usan las plantillas."""
     vivos = {_clave(r) for _, r in lista}
@@ -6545,6 +6669,8 @@ def _organizar(cache, lista, base, log):
             malos.append("%s (sin duración)" % d["nombre"])
             continue
         items.append(d)
+    if _mejora(3082):
+        _con_personas(items)
     if _mejora(2337):
         _momentos_del_evento(items, log)
     for m in malos:

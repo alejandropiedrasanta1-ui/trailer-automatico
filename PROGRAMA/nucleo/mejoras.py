@@ -2599,3 +2599,15 @@ registrar(2373, "Coreografías y palabras siempre completas", True,
           "en los videos largos, una coreografía (vals, baile sorpresa, primer baile) va entera con su música, también "
           "si se grabó en varias partes seguidas; completa o nada. Y sus tomas (también las de otra cámara de ese "
           "instante), los votos, las prédicas, bendiciones y discursos nunca salen troceados bajo la música")
+
+# ------------------------------------------------------------------ (25-dic) el análisis, sus metadatos y su carpeta: 3080-
+registrar(3080, "Rearmar no vuelve a escribir los metadatos", True,
+          "(25-dic, MEDIDO en la boda 62 ya analizada: 23 a 38 s de plan y 834 a 864 archivos escritos en cada rearmado) solo se "
+          "escribe el archivo que cambió por algo suyo; en qué plantilla iría cada toma se planea una vez por evento y se guarda "
+          "con él. Apagada, como antes: se planea y se reescribe casi todo cada vez")
+registrar(3081, "Los metadatos salen ya con el nombre del evento", True,
+          "(25-dic) el nombre se sabía recién al terminar de armar: la primera vez se escribían sin él y al rearmar otra vez los 864. "
+          "Apagada, el nombre del último armado")
+registrar(3082, "Quién sale en cada toma, siempre igual", True,
+          "(25-dic, MEDIDO: 422 archivos reescritos porque «sale la persona festejada» iba y venía) las personas de cada toma se "
+          "toman siempre de lo reconocido, desde la primera pasada. Apagada, como antes")

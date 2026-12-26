@@ -1007,6 +1007,43 @@ def guardar_estructura(nombre, datos, raices, en_material=True):
     return n
 
 
+# (25-dic, mejora 3080) dónde iría cada toma en los videos del programa: el plan que cuesta 23 a 38 s, una vez por evento
+PLAN = "plan_de_tomas.json"
+PLAN_V = 1
+
+
+def toma_id(d):
+    """Cómo se reconoce una toma para siempre: su nombre de cámara, la hora que le puso la cámara y lo que dura. Ni el nombre
+    que le pone el programa, ni su peso, ni su carpeta, ni la hora corregida aguantan."""
+    nom = d.get("nombre_original")
+    if not nom:
+        try:
+            import analizar_material
+            nom = analizar_material._original_util(d.get("nombre") or os.path.basename(d.get("ruta") or ""))
+        except Exception:
+            nom = None
+    nom = nom or d.get("nombre") or os.path.basename(d.get("ruta") or "")
+    return "%s|%s|%d" % (str(nom).strip().lower().replace("|", "_"), str(d.get("hora_camara") or d.get("hora") or "")[:19],
+                         round(float(d.get("dur") or 0.0) * 10))
+
+
+def leer_plan(raices):
+    """{"tipo", "hecho": AAAA-MM-DD, "tomas": {toma_id: {"m": momento, "u": {video: [[segundo, desde]]}}}} o {}."""
+    try:
+        d = _leer_json(os.path.join(carpeta_evento(nombre_evento(raices)), PLAN))
+        return d if d.get("v") == PLAN_V and isinstance(d.get("tomas"), dict) else {}
+    except Exception:
+        return {}
+
+
+def guardar_plan(raices, plan):
+    try:
+        if activa() and leer_plan(raices).get("tomas") != plan.get("tomas"):
+            _guardar_json(os.path.join(carpeta_evento(nombre_evento(raices)), PLAN), dict(plan, v=PLAN_V))
+    except Exception:
+        pass
+
+
 def estructuras(raices):
     """{plantilla: su estructura guardada} de este evento: lo de junto al material y, si falta, lo de DATOS."""
     out = {}

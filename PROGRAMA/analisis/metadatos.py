@@ -112,9 +112,18 @@ _EVENTO = {"t": 0.0, "v": ""}
 _CARPETA_MOMENTO = {"MAQUILLAJE": "01 MAQUILLAJE", "IGLESIA": "02 IGLESIA", "FIESTA": "03 FIESTA"}   # = build_trailers
 
 
+def poner_evento(nombre):
+    """(25-dic, mejora 3081; MEDIDO en la boda 62: 864 archivos reescritos al rearmar) El nombre que va a llevar el evento,
+    dicho por quien escribe los metadatos: el estado del programa lo tiene recién al TERMINAR de armar, y la primera vez salían
+    sin nombre (o con el del evento de antes) y al rearmar se reescribían todos. '' o None: otra vez el del estado."""
+    _EVENTO["dicho"] = str(nombre or "").strip()
+
+
 def _evento():
     """El nombre del evento (se recuerda 30 s, como _tipo_evento)."""
     import time
+    if _EVENTO.get("dicho"):
+        return _EVENTO["dicho"]
     if time.time() - _EVENTO["t"] > 30:
         try:
             import motor
@@ -799,12 +808,36 @@ def _sin_grupo(comentario, grupo):
                   str(comentario or ""))
 
 
+# (25-dic, mejora 3080) lo que sale del PLAN de los videos y no de la toma: cambia un poco en cada armado
+DEL_PLAN = ("PLANTILLAS", "AJUSTES SUGERIDOS")
+
+
 def _estable(comentario):
     """El comentario sin lo que se pone AL ESCRIBIR (mejoras 2471 y 2472: el sello «programa X» de VERSIÓN y el grupo
-    HISTORIAL): con eso fuera se compara si un archivo ya está al día."""
+    HISTORIAL): con eso fuera se compara si un archivo ya está al día.
+    (25-dic, mejora 3080; MEDIDO en la boda 62, sin cambiar nada: 242 archivos reescritos, 194 porque el plan de prueba salió
+    otro) Tampoco cuenta lo del plan (DEL_PLAN) ni «mejor que el N % del evento», que cambia en TODOS al llegar una foto más:
+    van con el archivo cuando se escribe por algo suyo, pero no obligan a escribirlo."""
     import re
     c = _sin_grupo(comentario, "HISTORIAL")
+    if _mejora(3080):
+        for g in DEL_PLAN:
+            c = _sin_grupo(c, g)
+        c = re.sub(r" \(mejor que el \d+ % del evento\)", "", c)
     return re.sub(r"(VERSIÓN: )programa [^·|]+ · ", r"\1", c)
+
+
+def lo_propio(campos):
+    """(mejora 3080) Los campos sin lo que no obliga a escribir el archivo: de aquí sale su huella (analizar_material)."""
+    return dict(campos, comentario=_estable(campos.get("comentario")))
+
+
+def grupo(comentario, nombre):
+    """El texto de un grupo del comentario («PLANTILLAS: …»), o ''."""
+    for g in str(comentario or "").split(" | "):
+        if g.startswith(nombre + ": "):
+            return g[len(nombre) + 2:].strip()
+    return ""
 
 
 def _sellar(campos, ya):
@@ -1814,7 +1847,13 @@ def al_dia(ruta, campos, ya=None):
             return False
         if any(campos.get(k) and junto(ya.get(k)) != junto(campos[k]) for k in ("personas", "lugar")):
             return False
-    return bool(ya.get("estrellas_ajenas")) or junto(ya.get("estrellas")) == junto(campos.get("estrellas"))
+    if ya.get("estrellas_ajenas") or junto(ya.get("estrellas")) == junto(campos.get("estrellas")):
+        return True
+    # (25-dic, mejora 3080) con todo lo demás igual, una estrella arriba o abajo es que el evento con que se compara creció
+    try:
+        return _mejora(3080) and abs(int(ya["estrellas"]) - int(campos["estrellas"])) <= 1
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 # ------------------------------------------------------------------ (21-dic, mejora 2475) al lado, si dentro no se puede
