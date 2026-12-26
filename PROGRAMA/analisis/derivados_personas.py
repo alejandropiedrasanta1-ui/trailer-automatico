@@ -23,7 +23,7 @@ import json
 import os
 import re
 
-CLAVES = ("pareja", "familia", "plano", "miran", "miran_por", "sonrisa", "emo_tramos", "tapado", "tapado_por",
+CLAVES = ("de_parte", "pareja", "familia", "plano", "miran", "miran_por", "sonrisa", "emo_tramos", "tapado", "tapado_por",
           "tapado_s", "ninos", "mayores", "gente", "n_caras", "posado", "posado_por", "equipo_cand")
 
 # ---- la pareja y la familia
@@ -434,7 +434,39 @@ def _evento(items, tipo):
     out["equipo"] = [{"persona": p, "con_camara": camara[p], "archivos": cuenta[p]}
                      for p in sorted(camara, key=lambda p: (-camara[p], _numero(p)))
                      if p not in fam_s and camara[p] >= EQUIPO_VECES and camara[p] >= EQUIPO_PARTE * cuenta[p]]
+    out["lados"] = _de_parte(items, por_item, out) if _mejora(3101) else {}
     return out
+
+
+LADO_VECES, LADO_PARTE = 4, 0.75   # con cuántas veces a solas con uno de los dos se sabe de parte de quién viene
+ARREGLA_VECES, ARREGLA_PARTE = 8, 0.9      # quien maquilla o peina: siempre con la novia y casi nunca después
+
+
+def _de_parte(items, por_item, out):
+    """(26-dic, mejora 3101; MEDIDO en la boda 62, las 26 caras que más salen: 20 contra 2, 23 contra 1, 29 contra 0) {persona: "de
+    parte de la novia" | "de parte del novio" | "la arregla"}: con quién de los dos sale cuando el otro no está. Quien solo sale con
+    la novia en los preparativos, y nunca más, es quien la maquilla o la peina."""
+    papel = {p["persona"]: p["papel"] for p in out["pareja"]}
+    if out["tipo"] != "boda" or set(papel.values()) != {"novia", "novio"}:
+        return {}
+    veces, total, antes = {}, {}, {}
+    for it, s in zip(items, por_item):
+        sale = {papel[p] for p in s if p in papel}
+        for p in s - set(papel):
+            total[p] = total.get(p, 0) + 1
+            if it.get("momento") == "MAQUILLAJE" and sale == {"novia"}:
+                antes[p] = antes.get(p, 0) + 1
+            if len(sale) == 1:
+                v = veces.setdefault(p, {"novia": 0, "novio": 0})
+                v[next(iter(sale))] += 1
+    lados = {}
+    for p, v in veces.items():
+        n, cual = v["novia"] + v["novio"], max(v, key=v.get)
+        if antes.get(p, 0) >= ARREGLA_VECES and antes[p] >= ARREGLA_PARTE * total[p] and p not in {f["persona"] for f in out["familia"]}:
+            lados[p] = "arregla a la novia"
+        elif n >= LADO_VECES and v[cual] >= LADO_PARTE * n:
+            lados[p] = "de parte de la novia" if cual == "novia" else "de parte del novio"
+    return lados
 
 
 def _papeles(items, por_item, principales, tipo):
@@ -670,9 +702,13 @@ def aplicar(items, log=None):
         hay_pareja = con[2427] and ev.get("tipo") == "boda" and len(papel) == 2
         familia = [p["persona"] for p in ev.get("familia") or []] if con[2428] else []
         equipo = [p["persona"] for p in ev.get("equipo") or []] if con[2438] else []
+        lados = ev.get("lados") or {}
         for it in items:
             try:
                 _uno(it, con, papel, hay_pareja, familia, equipo, cuenta)
+                suyos = {p: lados[p] for p in _caras(it) or () if p in lados}
+                if suyos and isinstance(it.get("der"), dict):
+                    it["der"]["de_parte"] = suyos
             except Exception:
                 continue
         if log and ev.get("pareja") and hay_pareja:

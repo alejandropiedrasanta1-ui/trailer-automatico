@@ -139,6 +139,10 @@ def _tramos(items, que):
     return out
 
 
+DENTRO_DE_ESCENA = ("baile con la mamá", "baile con el papá", "lazo", "beso", "baile sorpresa", "última muñeca", "zapatilla",
+                    "coronación", "velas", "piñata")
+
+
 def contexto(items):
     """Las líneas de más del RESUMEN: los lugares, lo que pasa y a qué hora, quién sale y las cámaras con su reloj."""
     import metadatos
@@ -155,6 +159,8 @@ def contexto(items):
             vistos.setdefault(q, [a, b, 0])
             vistos[q][1:] = [max(vistos[q][1], b), vistos[q][2] + n]
     pasa = sorted((v[0], v[1], q, v[2]) for q, v in vistos.items())
+    if _mejora(3099) and _ce().escena_de(items):       # las escenas ya van en EL DÍA: aquí, solo lo que pasa dentro de una
+        pasa = [x for x in pasa if x[2] in DENTRO_DE_ESCENA]
     if pasa:
         lineas += ["", "LO QUE PASA"] + ["  %-14s %s (%s)" % (cuando(a, b), q[:1].upper() + q[1:], _ce()._n(n, "toma", "tomas"))
                                          for a, b, q, n in pasa]
@@ -261,8 +267,9 @@ def escribir(raices, items, campos=None, recetas=None, fecha=None, tipo=None, lo
                     n += sum(ce._escribir(os.path.join(d, a), t) for a, t in escritos.items())
                 except OSError:
                     pass
+            escenas = ce.escena_de(suyos) if _mejora(3099) else {}
             fichas = [dict(zip(("archivo", "hora", "momento", "que", "sirve", "usar", "recortar", "estrellas", "quien", "dura"), c),
-                           id=_id(it), todo={k: v for k, v in f.items() if v not in ("", None) and k not in (
+                           id=_id(it), escena=escenas.get(id(it)), vertical=not it.get("horizontal", True), todo={k: v for k, v in f.items() if v not in ("", None) and k not in (
                                "archivo", "qué se ve", "estrellas", "quién sale", "tipo")})
                       for it, c, f in zip(sorted(suyos, key=lambda i: str(i.get("hora") or "")), corta, larga)]
             _PENDIENTE[carpeta] = {"destinos": destinos, "nombre": nombre, "evento": del_evento, "fichas": fichas, "items": suyos}
@@ -596,40 +603,70 @@ def _miniaturas(log):
 
 ESTILO = """:root{--f:#fff;--t:#1d1d1f;--g:#6e6e73;--l:#e6e6ea;--c:#f5f5f7;--a:#0b7a4b;--r:#b3261e}
 @media(prefers-color-scheme:dark){:root{--f:#111113;--t:#f2f2f4;--g:#a1a1a8;--l:#2a2a2f;--c:#1b1b1f;--a:#5fd39b;--r:#ff8a80}}
-*{box-sizing:border-box}body{margin:0;background:var(--f);color:var(--t);font:15px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--f);color:var(--t);font:15px/1.4 "Segoe UI",system-ui,-apple-system,sans-serif}
 header{padding:36px 32px 18px}h1{margin:0;font-size:28px;font-weight:600}header p{margin:6px 0 0;color:var(--g)}
 nav{position:sticky;top:0;background:var(--f);padding:12px 32px;border-bottom:1px solid var(--l);display:flex;gap:8px;flex-wrap:wrap;z-index:2}
 nav button,nav input{font:inherit;color:inherit;background:var(--c);border:1px solid transparent;border-radius:8px;padding:7px 14px}
 nav button{cursor:pointer}nav button[aria-pressed=true]{border-color:var(--t)}nav input{flex:1;min-width:180px}
-main{padding:20px 32px 60px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:22px 18px}
-article{min-width:0}.i{aspect-ratio:4/3;background:var(--c);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--g)}
-.i img{width:100%;height:100%;object-fit:contain}h2{font-size:15px;font-weight:600;margin:9px 0 2px;overflow-wrap:anywhere}
-.d{color:var(--g);font-size:13px;overflow-wrap:anywhere}.si{color:var(--a)}.no{color:var(--r)}details{margin-top:5px;font-size:13px}
-summary{cursor:pointer;color:var(--g)}dl{margin:8px 0 0}dt{color:var(--g);margin-top:7px}dd{margin:0;overflow-wrap:anywhere}[hidden]{display:none}"""
-GUION = """const q=document.querySelector('input'),b=[...document.querySelectorAll('nav button')],a=[...document.querySelectorAll('article')];
-let m='';const f=()=>{const t=q.value.toLowerCase();a.forEach(e=>e.hidden=!((!m||e.dataset.m===m)&&(!t||e.textContent.toLowerCase().includes(t))))};
+.e{display:flex;gap:10px;overflow-x:auto;padding:4px 32px 18px}.e a{flex:none;width:132px;color:inherit;text-decoration:none;font-size:13px;line-height:1.3}
+.e img{display:block;width:132px;height:88px;object-fit:cover;border-radius:8px;background:var(--c);margin-bottom:6px}.e span{color:var(--g)}
+section{padding:26px 32px 6px}h2{font-size:20px;font-weight:600;margin:0 0 14px}h2 span{color:var(--g);font-weight:400;font-size:15px;margin-left:8px}
+.r{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px 18px}
+article{min-width:0}.i{position:relative;aspect-ratio:3/2;background:var(--c);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--g)}
+.i img{width:100%;height:100%;object-fit:cover}.v img{object-fit:contain}.i b{position:absolute;right:8px;bottom:8px;background:#000b;color:#fff;font-size:12px;font-weight:400;border-radius:5px;padding:1px 6px}
+h3{font-size:15px;font-weight:600;margin:9px 0 2px;overflow-wrap:anywhere}.n .i img{opacity:.4}
+.d{color:var(--g);font-size:13px;overflow-wrap:anywhere}.si{color:var(--a)}.no{color:var(--r)}details{margin-top:3px;font-size:13px}
+summary{cursor:pointer;color:var(--g)}dl{margin:8px 0 0}dt{color:var(--g);margin-top:7px}dd{margin:0;overflow-wrap:anywhere}[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}"""
+GUION = """const q=document.querySelector('input'),b=[...document.querySelectorAll('nav button')],a=[...document.querySelectorAll('article')],s=[...document.querySelectorAll('section')];
+document.querySelectorAll('.e img').forEach(i=>{const o=document.getElementById(i.dataset.de);if(o)i.src=o.querySelector('img').src});
+let m='';const f=()=>{const t=q.value.toLowerCase();a.forEach(e=>e.hidden=!((!m||(m==='*'?e.dataset.b==='1':e.dataset.m===m))&&(!t||e.textContent.toLowerCase().includes(t))));
+s.forEach(x=>x.hidden=!x.querySelector('article:not([hidden])'))};
 q.oninput=f;b.forEach(x=>x.onclick=()=>{m=x.dataset.m;b.forEach(y=>y.setAttribute('aria-pressed',y===x));f()})"""
 
 
+def _ficha(k, x, im):
+    """Una ficha: la imagen (con lo que dura), la frase, la hora y sus estrellas. Lo que no sirve va apagado y dice por qué."""
+    e = html.escape
+    corto = re.match(r"(?:VIDEO (?:HORIZONTAL|VERTICAL)|DRON|FOTO) \d+|.*", x["archivo"]).group(0).replace("VIDEO ", "")
+    si, estrellas = x["sirve"] == "sí", int(x["estrellas"]) if str(x["estrellas"]).isdigit() else 0
+    linea = '<div class="d no">no sirve: %s</div>' % e(x["sirve"][4:]) if not si else \
+        '<div class="d si">usar %s</div>' % e(x["usar"]) if x["usar"] else ""
+    return '<article id="a%d" data-m="%s" data-b="%d"%s><div class="i%s">%s%s</div><h3>%s</h3><div class="d">%s%s · %s</div>%s' \
+           '<details><summary>Más</summary><dl><dt>archivo</dt><dd>%s</dd>%s%s</dl></details></article>' % (
+               k, e(x["momento"]), si and estrellas >= 4, "" if si else ' class="n"', " v" if x.get("vertical") else "",
+               '<img alt="" loading="lazy" src="data:image/webp;base64,%s">' % im if im else "sin imagen",
+               "<b>%s</b>" % e(x["dura"]) if x["dura"] else "", e(x["que"]), e(x["hora"]), " · " + "★" * estrellas if estrellas else "",
+               e(corto.capitalize()), linea, e(x["archivo"]), "<dt>recortar</dt><dd>%s</dd>" % e(x["recortar"]) if x["recortar"] else "",
+               "".join("<dt>%s</dt><dd>%s</dd>" % (e(str(c).lower()), e(str(v))) for c, v in x["todo"].items()))
+
+
 def catalogo(p, imagenes):
-    """La página de una carpeta: una ficha por archivo, con su imagen; se filtra por momento y se busca por cualquier palabra."""
-    e, fichas = html.escape, []
-    for x in p["fichas"]:
-        im = imagenes.get(x["id"])
-        corto = re.match(r"(?:VIDEO (?:HORIZONTAL|VERTICAL)|DRON|FOTO) \d+|.*", x["archivo"]).group(0)
-        si = x["sirve"] == "sí"
-        usar = " · usar %s" % x["usar"] if x["usar"] and si else ""
-        fichas.append('<article data-m="%s"><div class="i">%s</div><h2>%s</h2><div class="d">%s%s%s · %s</div><div class="d %s">%s%s</div>'
-                      '<details><summary>Todo lo que se sabe</summary><dl><dt>archivo</dt><dd>%s</dd>%s%s</dl></details></article>' % (
-                          e(x["momento"]), '<img alt="" loading="lazy" src="data:image/webp;base64,%s">' % im if im else "sin imagen",
-                          e(x["que"]), e(x["hora"]), " · " + e(x["dura"]) if x["dura"] else "",
-                          " · " + "★" * int(x["estrellas"]) if str(x["estrellas"]).isdigit() else "", e(corto),
-                          "si" if si else "no", "sirve" if si else "no sirve: " + e(x["sirve"][4:]), e(usar), e(x["archivo"]),
-                          "<dt>recortar</dt><dd>%s</dd>" % e(x["recortar"]) if x["recortar"] else "",
-                          "".join("<dt>%s</dt><dd>%s</dd>" % (e(str(k).lower()), e(str(v))) for k, v in x["todo"].items())))
+    """La página de una carpeta: el día por escenas, con su portada para saltar a ella, y una ficha por archivo con su imagen; se
+    filtra por momento o por lo mejor, y se busca por cualquier palabra."""
+    e, partes, escenas = html.escape, [], []
+    orden = sorted(range(len(p["fichas"])), key=lambda k: (p["fichas"][k].get("escena") or (0, ""))[0])       # dentro, por hora
+    for k in orden:
+        x = p["fichas"][k]
+        nombre = (x.get("escena") or (0, x["momento"] or "Sin momento"))[1]
+        if not escenas or escenas[-1]["nombre"] != nombre:
+            escenas.append({"nombre": nombre, "hora": x["hora"], "k": []})
+        escenas[-1]["k"].append(k)
+    for n, s in enumerate(escenas):
+        fichas = [_ficha(k, p["fichas"][k], imagenes.get(p["fichas"][k]["id"])) for k in s["k"]]
+        partes.append('<section id="s%d"><h2>%s<span>%s · %d</span></h2><div class="r">%s</div></section>' % (
+            n, e(s["nombre"]), e(s["hora"]), len(fichas), "\n".join(fichas)))
+        con = [k for k in s["k"] if imagenes.get(p["fichas"][k]["id"])] or s["k"]
+        s["portada"] = max(con, key=lambda k: (p["fichas"][k]["sirve"] == "sí", int(p["fichas"][k]["estrellas"] or 0)
+                                               if str(p["fichas"][k]["estrellas"]).isdigit() else 0))
     momentos = [m for m in ("Maquillaje", "Ceremonia", "Fiesta") if any(x["momento"] == m for x in p["fichas"])]
-    botones = "".join('<button data-m="%s" aria-pressed="%s">%s</button>' % (m, "false" if m else "true", m or "Todo") for m in [""] + momentos)
-    cuerpo = '<header><h1>%s</h1><p>%s · %s</p></header><nav>%s<input type="search" placeholder="Buscar" aria-label="Buscar"></nav><main>%s</main>' % (
-        e(p["nombre"]), e(p["evento"]), _ce()._n(len(fichas), "archivo", "archivos"), botones, "\n".join(fichas))
+    botones = "".join('<button data-m="%s" aria-pressed="%s">%s</button>' % (m, "false" if m else "true", t) for m, t in
+                      [("", "Todo")] + [(m, m) for m in momentos] + [("*", "★ Lo mejor")])
+    indice = '<div class="e">%s</div>' % "".join(
+        '<a href="#s%d"><img alt="" data-de="a%d">%s<br><span>%s</span></a>' % (n, s["portada"], e(s["nombre"]), e(s["hora"]))
+        for n, s in enumerate(escenas)) if len(escenas) > 2 else ""
+    cuerpo = '<header><h1>%s</h1><p>%s · %s</p></header>%s<nav>%s<input type="search" placeholder="Buscar" aria-label="Buscar"></nav><main>%s</main>' % (
+        e(p["nombre"]), e(p["evento"]), _ce()._n(len(p["fichas"]), "archivo", "archivos"), indice, botones, "\n".join(partes))
     return ('<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>%s</title><style>%s</style></head><body>%s<script>%s</script></body></html>\n' % (e(p["nombre"]), ESTILO, cuerpo, GUION))

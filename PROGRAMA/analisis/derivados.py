@@ -267,6 +267,32 @@ def _agrupar(puntos):
     return de, [_centro([puntos[i] for i in g]) for g in grupos]
 
 
+GPS_CORTO_S = 900.0            # lo más que dura un tramo «en otro sitio» para dudar de él
+GPS_VEL = 14.0                 # metros por segundo (50 km/h): más rápido no se va de un sitio a otro y se vuelve
+
+
+def _gps_atrasado(anclas, de, centros):
+    """(26-dic, mejora 3100; VISTO en la boda 62: dos videos de la entrada al salón, a las 18:39, con la ubicación de la iglesia)
+    El celular escribe a veces la última ubicación que supo. Un ratito en otro sitio, entre dos tomas del mismo, sin tiempo
+    para ir o para volver (444 m en 9 s), es de ese mismo. Cambia `de` en su sitio y devuelve los id de las corregidas."""
+    fin = lambda it: _dt(it) + datetime.timedelta(seconds=float(it.get("dur") or 0))
+    orden, out, i = [k for k, g in enumerate(de) if g is not None], set(), 0
+    while i < len(orden):
+        j = i
+        while j + 1 < len(orden) and de[orden[j + 1]] == de[orden[i]]:
+            j += 1
+        if i and j + 1 < len(orden) and de[orden[i - 1]] == de[orden[j + 1]]:
+            a, b, c, d = anclas[orden[i - 1]], anclas[orden[i]], anclas[orden[j]], anclas[orden[j + 1]]
+            hace_falta = _metros(centros[de[orden[i]]], centros[de[orden[i - 1]]]) / GPS_VEL
+            if (fin(c) - _dt(b)).total_seconds() <= GPS_CORTO_S and \
+                    min((_dt(b) - fin(a)).total_seconds(), (_dt(d) - fin(c)).total_seconds()) < hace_falta:
+                for k in orden[i:j + 1]:
+                    de[k] = de[orden[i - 1]]
+                    out.add(id(anclas[k]))
+        i = j + 1
+    return out
+
+
 def _lugares(items, log):
     """(2403, 2404, 2405) El lugar de cada archivo. Devuelve el resumen de los lugares."""
     gps = _gps_de(items)
@@ -279,6 +305,7 @@ def _lugares(items, log):
     de, centros = _agrupar(puntos)
     if not centros:
         return []
+    atrasadas = _gps_atrasado(anclas, de, centros) if _mejora(3100) else set()
     zonas = sorted(gps[id(it)][3] for it in anclas if len(gps[id(it)]) > 3 and gps[id(it)][3] is not None)
     centro = _centro(puntos)
     RESUMEN["centro"] = (centro[0], centro[1], zonas[len(zonas) // 2] if zonas else None)   # para el sol; no se guarda
@@ -309,7 +336,7 @@ def _lugares(items, log):
             it["der"]["lugar_moms"] = list(lugares[g]["moms"])
     for it, g in zip(anclas, de):
         if g is not None:
-            it["der"].update(lugar=g + 1, lugar_por="gps")
+            it["der"].update(lugar=g + 1, lugar_por="gps atrasado" if id(it) in atrasadas else "gps")
             del_lugar(it, g)
     # ---- el traslado: entre dos archivos con GPS seguidos de lugares distintos, el hueco más largo sin ninguna toma
     firmes = [(it, g) for it, g in zip(anclas, de) if g is not None]
@@ -640,6 +667,8 @@ CLAVE_FRASE = {"bendición de la familia": ("bendice", "bendicion"), "liga": ("l
                "pastel": ("pastel", "pastel"), "brindis": ("brindis", "brindis"), "entrada": ("entra_salon", "entrada")}
 CLAVE_FRASE_MIN = 0.6          # la parte del cuadro que se lleva esa frase
 SEGUROS = ("bendición de la familia", "liga", "ramo", "baile con la mamá")
+DE_IGLESIA = {"arras": ("IGLESIA", "arras")}
+BAILE_DE_CLIP = ("primer baile", "baile libre", "vals")      # (3095) lo que CLIP dice de una foto de baile, sin saber de quién
 QUIEN_SUB = {"bendición de la familia": "novios y su familia", "liga": "novio", "ramo": "novia",
              "baile con la mamá": "novio y su mamá"}
 
@@ -657,12 +686,40 @@ def _deshacer_capitulo(items):
             it["ia_tomas"] = dict(t, clave=clave, clave_fuera=[x for x in fuera if not (len(x) > 3 and x[-1] == MARCA_CAP)])
 
 
+def _claves_de_foto(it):
+    """(26-dic, mejora 3096; VISTO en la boda 62: «arras» y «firma» en la bendición de la familia, «ramo» en la liga y «primer
+    baile» de los invitados) El momento clave que CLIP vio en una foto suelta, si es del momento en que se hizo y no choca
+    con el capítulo del video que se grababa a esa hora. Devuelve cuántos quitó."""
+    t = it.get("ia_tomas") or {}
+    clave, d, mom = [x for x in t.get("clave") or [] if len(x) > 1], it.get("der") or {}, it.get("momento")
+    if not clave or not _mejora(3096):
+        return 0
+
+    def suyo(x):
+        par = CLAVE_SUB.get(str(x[1]).lower()) or DE_IGLESIA.get(str(x[1]).lower())
+        if not par or (par[1] == "bendición" and d.get("sub") == "bendición de la familia"):
+            return True
+        if par[0] and mom in ("IGLESIA", "FIESTA") and par[0] != mom:
+            return False
+        if par[1] in BAILE_DE_CLIP:                        # todo baile le parece el primero: solo si sale uno de los dos
+            return par[1] == "baile libre" or d.get("sub") == par[1] and bool(d.get("pareja") or it.get("prota"))
+        return d.get("sub_por") != "video" or par[1] == d.get("sub")
+    quedan = [x for x in clave if suyo(x)]
+    if len(quedan) < len(clave):
+        it["ia_tomas"] = dict(t, clave=quedan, clave_fuera=list(t.get("clave_fuera") or []) + [
+            list(x) + [MARCA_CAP] for x in clave if x not in quedan])
+    return len(clave) - len(quedan)
+
+
 def _claves_por_capitulo(items, frases, tipo):
     """Ver arriba. Cambia it["ia_tomas"] por una copia (la caché no se toca). -> (quitados, sumados)."""
     quitados = sumados = 0
     for it in items:
         d = it.get("der") or {}
-        if it.get("tipo") == "foto" or not d.get("sub"):
+        if it.get("tipo") == "foto":
+            quitados += _claves_de_foto(it)
+            continue
+        if not d.get("sub"):
             continue
         caps = {d["sub"]} | {x[2] for x in d.get("subs") or ()}
         t = it.get("ia_tomas") or {}
@@ -1114,8 +1171,10 @@ def _subcapitulos(items):
     if vids:
         import bisect
         horas = [t for t, _ in vids]
+        firme = _mejora(3095)                              # a CLIP todo baile le parece «primer baile»: manda el video
         for it in items:
-            if it.get("tipo") != "foto" or "sub" in it["der"] or not _fiable(it):
+            if it.get("tipo") != "foto" or not _fiable(it) or ("sub" in it["der"] and not (
+                    firme and it["der"].get("sub_por") == "clip" and it["der"]["sub"] in BAILE_DE_CLIP)):
                 continue
             t = _dt(it)
             if t is None:
@@ -1124,6 +1183,8 @@ def _subcapitulos(items):
             for t0, v in reversed(vids[max(0, k - 4):k]):
                 seg = (t - t0).total_seconds()
                 if -30.0 <= seg <= float(v.get("dur") or 0) + 30.0 and v["der"].get("sub_mom") == it.get("momento"):
+                    if "sub" in it["der"] and not v["der"].get("sub_firme"):
+                        break
                     s = v["der"]["sub"]
                     for a, b, s2 in v["der"].get("subs") or ():
                         if a <= seg <= b:

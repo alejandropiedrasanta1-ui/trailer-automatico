@@ -2660,3 +2660,24 @@ registrar(3093, "Si se pierde la carpeta oculta, vuelve desde METADATOS", True,
           "se busca solo en la oculta y en el programa")
 registrar(3094, "El catálogo del material, con la imagen de cada archivo", True,
           "(26-dic) una página que se abre sin internet; cada imagen se saca una vez, de fondo mientras se arma. Apagada, sin catálogo")
+registrar(3095, "Cada foto dice qué se ve", True,
+          "(26-dic, VISTO: 728 fotos decían «Maquillaje · foto») una frase corta con lo que ya hay guardado: quién sale, qué hace y dónde "
+          "(«La novia lanza el ramo»). Sin IA: 40 ms las 728. Apagada, como antes")
+registrar(3096, "El momento clave de una foto, el de su hora", True,
+          "(26-dic, VISTO: «arras» y «firma» en la bendición de la familia, «ramo» en la liga) lo que CLIP cree ver en una foto suelta no "
+          "vale si es de otro momento o choca con el video de esa hora. Y su nombre, sin «0 S». Apagada, como antes")
+registrar(3097, "¿De verdad son los novios? Se pregunta otra vez", True,
+          "(26-dic, VISTO: «los novios caminan hacia el altar» y eran invitados con las ofrendas) solo donde la frase nombra a los novios y "
+          "ni las caras ni la novia que se ve lo sostienen: a la IA se le enseña antes una foto de ellos. Una vez por toma, y nunca con "
+          "la persona esperando el armado. Apagada, como antes")
+registrar(3099, "El resumen y el catálogo, con las escenas del día", True,
+          "(26-dic) «15:51 Entrada a la iglesia · 52 fotos y 7 videos» en vez de tres momentos y otra lista de lo que pasa; en el catálogo, "
+          "una portada por escena para saltar a ella. Quién sale, sin repetir a los novios. Apagada, por momentos")
+registrar(3100, "Una ubicación atrasada del celular no cambia el lugar", True,
+          "(26-dic, VISTO: la entrada al salón con la ubicación de la iglesia) un ratito en otro sitio, sin tiempo para ir o volver, es del "
+          "mismo sitio que las tomas de al lado. Apagada, como antes")
+registrar(3101, "De parte de quién viene cada persona", True,
+          "(26-dic, MEDIDO en 26 caras: 23 contra 1, 29 contra 0) «Persona 8 (de parte del novio)»: con quién de los dos sale cuando el otro "
+          "no está; y quién arregla a la novia. Apagada, «familia cercana»")
+registrar(3098, "En los preparativos, la novia por su nombre", True,
+          "(26-dic, VISTO: «una mujer peina a otra» con la cara de la novia reconocida) a quien arreglan es ella. Apagada, «una mujer»")
