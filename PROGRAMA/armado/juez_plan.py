@@ -629,7 +629,7 @@ def _duenos_de_antes():
         import boveda
         for base in boveda._bases() if hay else ():
             for ev in os.listdir(base) if os.path.isdir(base) else ():
-                p = os.path.join(base, ev, "analisis.json.gz")
+                p = os.path.join(boveda.dentro(os.path.join(base, ev)), "analisis.json.gz")
                 if os.path.isfile(p):
                     evs.append((os.path.getmtime(p), p))
         for _t, p in sorted(evs, reverse=True)[:DUENOS_EVENTOS]:

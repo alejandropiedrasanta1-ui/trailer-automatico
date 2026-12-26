@@ -112,9 +112,18 @@ _EVENTO = {"t": 0.0, "v": ""}
 _CARPETA_MOMENTO = {"MAQUILLAJE": "01 MAQUILLAJE", "IGLESIA": "02 IGLESIA", "FIESTA": "03 FIESTA"}   # = build_trailers
 
 
+def poner_evento(nombre):
+    """(25-dic, mejora 3081; MEDIDO en la boda 62: 864 archivos reescritos al rearmar) El nombre que va a llevar el evento,
+    dicho por quien escribe los metadatos: el estado del programa lo tiene recién al TERMINAR de armar, y la primera vez salían
+    sin nombre (o con el del evento de antes) y al rearmar se reescribían todos. '' o None: otra vez el del estado."""
+    _EVENTO["dicho"] = str(nombre or "").strip()
+
+
 def _evento():
     """El nombre del evento (se recuerda 30 s, como _tipo_evento)."""
     import time
+    if _EVENTO.get("dicho"):
+        return _EVENTO["dicho"]
     if time.time() - _EVENTO["t"] > 30:
         try:
             import motor
@@ -440,13 +449,30 @@ def _con_su_caja(de, a):
     return a.upper() if de.isupper() and len(de) > 1 else a[:1].upper() + a[1:] if de[:1].isupper() else a
 
 
+# (25-dic, mejora 3083; la persona, de una boda: «UNA MAQUILLADORA APLICA MAQUILLAJE A LA FESTEJADA», «LA FESTEJADA SOSTIENE
+# UNA CANASTA DE FLORES»; VISTO en la boda 62, analizada antes de decirle el tipo: 15 de 137 tomas con palabras de XV) y al
+# revés: en una boda no hay festejada ni quinceañera. EN ORDEN
+_BODA_DICE = (
+    (r"((?:la|una|su) )?fiesta de (?:(?:una )?quincea[ñn]eras?|(?:los )?(?:xv|quince)(?: a[ñn]os)?)", r"\1boda"),
+    (r"(?:(?:los|sus|mis) )?(?:xv|quince) a[ñn]os", "boda"),
+    (r"(?:(?:la|una) )?(?:festejada|quincea[ñn]era) y (?:(?:su|un|el) )?(?:acompañante|chambel[aá]n|festejado|novio)",
+     "la novia y el novio"),
+    (r"festejados|quincea[ñn]eros", "novios"), (r"festejado|quincea[ñn]ero|cumplea[ñn]ero", "novio"),
+    (r"festejada|quincea[ñn]era|cumplea[ñn]era", "novia"),
+    (r"chambelanes", "acompañantes"), (r"chambel[aá]n", "acompañante"),
+    (r"((?:la )?novia) y (?:la )?novia", r"\1"))
+_DICE_DE = {"xv": (2551, _XV_DICE), "boda": (3083, _BODA_DICE)}
+
+
 def sin_novios(texto, tipo=None):
-    """(2551) El texto de la IA con las palabras de ESTE evento: en una XV no hay novia, novio ni boda."""
+    """(2551) El texto de la IA con las palabras de ESTE evento: en una XV no hay novia, novio ni boda. (3083) Y en una boda no
+    hay festejada, quinceañera ni XV años."""
     import re
     texto = str(texto or "")
-    if not texto or str((_tipo_evento() if tipo is None else tipo) or "").lower() != "xv" or not _mejora(2551):
+    n, dicho = _DICE_DE.get(str((_tipo_evento() if tipo is None else tipo) or "").lower()) or (0, ())
+    if not texto or not dicho or not _mejora(n):
         return texto
-    for patron, dice in _XV_DICE:
+    for patron, dice in dicho:
         texto = re.sub(r"\b(?:%s)\b" % patron, lambda m: _con_su_caja(m.group(0), m.expand(dice)), texto, flags=re.I)
     return texto
 
@@ -503,6 +529,83 @@ def _frase_cierta(item, frase):
             or re.match(r"(la )?(c[aá]mara|toma)\b.*(suelo|piso|techo|tapa|no se)", str(frase or "").lower()):
         return frase
     return par[1]
+
+
+# (25-dic, mejora 3085; MIRADAS las 137 tomas de la boda 62 contra su texto) UNA frase por toma —título, resumen, nombre y
+# DaVinci—, y que no contradiga lo que ya se sabe de ella. La de principio a fin (12 cuadros) acierta más que la primera
+# mirada (3 cuadros): en las tomas donde dicen cosas distintas, 17 contra 4. Menos cuando solo habla de la cámara
+HABLA_DE_LA_CAMARA = r"(?:la |una )?(?:c[aá]mara|toma|imagen|video|grabaci[oó]n|no se)\b"
+DE_LA_IGLESIA = r"(?:iglesia|ceremonia|altar|oficiante|sacerdote|misa)"
+EN_LA_IGLESIA = (r",?\s*\b(?:durante|en|frente al?|dentro de|afuera de|junto al?|ante|con) (?:(?:el|la|una|un) )?" + DE_LA_IGLESIA +
+                 r"(?: (?:religiosa|civil|de (?:la )?bodas?))*")
+FASE_DE = {"preparativos": "MAQUILLAJE", "ceremonia": "IGLESIA", "recepcion": "FIESTA", "fiesta": "FIESTA"}
+CLAVE_DE = {"pastel": "pastel", "ramo": "ramo", "liga": "liga", "brindis": "brindis", "primer_baile": "primer baile"}
+PREPARATIVOS_DICE = r"antes del evento|prepar[aá]n|maquill|colgad|peinad|peinando|visti[eé]n"
+FRASE_DE_SUB = {"brindis": "los novios brindan con sus invitados", "pastel": "los novios con el pastel"}
+
+
+def _der(item):
+    return item.get("der") if isinstance(item.get("der"), dict) else {}
+
+
+def _frase_de_su_momento(item, frase):
+    """La frase sin lo que contradice al momento de la toma: antes de la ceremonia nadie «sale de la iglesia» (es su casa: lo
+    dice el GPS, analizar_material._momento_por_el_lugar) y en el brindis no hay «oficiante»."""
+    import re
+    f = str(frase or "").strip()
+    bajo, mom, sub = f.lower(), item.get("momento"), str(_der(item).get("sub") or "")
+    if mom == "MAQUILLAJE" and ((item.get("ia") or {}).get("en_casa") or _der(item).get("lugar_es") == "Casa"):
+        if re.search(r"\bsal(?:en?|iendo)\b.*\b(?:%s|edificio|casa)\b" % DE_LA_IGLESIA, bajo):
+            return "La novia sale de su casa con su familia"
+        f = re.sub(EN_LA_IGLESIA, "", f, flags=re.I)
+    elif mom == "FIESTA" and re.search(r"\b%s\b" % DE_LA_IGLESIA, bajo):
+        if sub in FRASE_DE_SUB:
+            return FRASE_DE_SUB[sub]
+    elif mom == "IGLESIA" and _der(item).get("lugar_mom") == "IGLESIA":
+        f = re.sub(r"\b(?:un|el) edificio(?: hist[oó]rico| antiguo| colonial)?\b", "la iglesia", f, flags=re.I)
+    if sub and sub != "primer baile":
+        f = re.sub(r"\b(bailan?) su primer baile\b", r"\1", f, flags=re.I)
+    return f if len(f.split()) >= 3 else str(frase or "").strip()
+
+
+def frase_de(item):
+    """(3085) Lo que pasa en la toma, en una frase: la misma para el título, el resumen, el nombre y DaVinci."""
+    import re
+    ia = item.get("ia") or {}
+    limpia = lambda t: " ".join(str(t or "").split()).rstrip(". ")
+    toda, primera = limpia((ia.get("detalle") or {}).get("que_pasa")), limpia(ia.get("escena"))
+    if str(ia.get("momento_1") or ia.get("momento") or "").upper() == "MAQUILLAJE" and item.get("momento") in (
+            "IGLESIA", "FIESTA") and re.search(PREPARATIVOS_DICE, primera, re.I):
+        primera = ""                                 # creyó ver los preparativos en plena fiesta: su frase no vale
+    if not toda or _salvada(item) or re.match(HABLA_DE_LA_CAMARA, toda, re.I):
+        resto = re.match(r".*?\b(?:mostrando|muestra|sobre) (?:a )?(.+)$", toda, re.I)
+        toda = primera or (resto.group(1) if resto else "")
+    f = str(_frase_cierta(item, _frase_de_su_momento(item, toda)) or "")
+    f = re.sub(r"\b([yY]) (?=(?:i|hi)(?![aeou]))", lambda m: "e " if m.group(1) == "y" else "E ", f)     # «novios e invitados»
+    return f[:1].upper() + f[1:]
+
+
+def _fase_cierta(item, det):
+    """(3085) La fase que dijo la IA, si no contradice al momento de la toma («recepción» en el maquillaje)."""
+    fase, mom = det.get("fase") or "", item.get("momento")
+    return "" if _mejora(3085) and mom in FASE_DE.values() and FASE_DE.get(fase, mom) != mom else fase
+
+
+def _clave_cierta(item, det):
+    """(3085) El momento clave de la IA, si no es el de otro capítulo («pastel» en la bendición de la familia)."""
+    clave, d = det.get("clave"), _der(item)
+    return "" if _mejora(3085) and d.get("sub_firme") and CLAVE_DE.get(clave, d.get("sub")) != d.get("sub") else clave
+
+
+def _protagonistas(item):
+    """(3083) Quién de los festejados sale, dicho como en ESTE evento."""
+    if str(_tipo_evento() or "").lower() != "boda" or not _mejora(3083):
+        return "la persona festejada"
+    d = _der(item)
+    p = {str(x).strip() for x in d["pareja"]} if isinstance(d.get("pareja"), list) else set()
+    p |= {"novios y su familia": {"novia", "novio"}, "novio y su mamá": {"novio"}}.get(d.get("quien"), {d.get("quien")})
+    return "los novios" if {"novia", "novio"} <= p else "la novia" if "novia" in p else "el novio" if "novio" in p else \
+        "uno de los novios"
 
 
 CAPITULO_FLOJO = ("baile libre", "comida", "lectura")      # los que no se anuncian al principio de la descripción
@@ -799,12 +902,55 @@ def _sin_grupo(comentario, grupo):
                   str(comentario or ""))
 
 
+# (25-dic, mejora 3080) lo que sale del PLAN de los videos y no de la toma: cambia un poco en cada armado
+DEL_PLAN = ("PLANTILLAS", "AJUSTES SUGERIDOS")
+
+
 def _estable(comentario):
     """El comentario sin lo que se pone AL ESCRIBIR (mejoras 2471 y 2472: el sello «programa X» de VERSIÓN y el grupo
-    HISTORIAL): con eso fuera se compara si un archivo ya está al día."""
+    HISTORIAL): con eso fuera se compara si un archivo ya está al día.
+    (25-dic, mejora 3080; MEDIDO en la boda 62, sin cambiar nada: 242 archivos reescritos, 194 porque el plan de prueba salió
+    otro) Tampoco cuenta lo del plan (DEL_PLAN) ni «mejor que el N % del evento», que cambia en TODOS al llegar una foto más:
+    van con el archivo cuando se escribe por algo suyo, pero no obligan a escribirlo."""
     import re
     c = _sin_grupo(comentario, "HISTORIAL")
+    if _mejora(3080):
+        for g in DEL_PLAN:
+            c = _sin_grupo(c, g)
+        c = re.sub(r" \(mejor que el \d+ % del evento\)", "", c)
+        c = re.sub(r"\b[1-5] de 5 estrellas", "# de 5 estrellas", c)      # (las estrellas se comparan aparte: al_dia)
     return re.sub(r"(VERSIÓN: )programa [^·|]+ · ", r"\1", c)
+
+
+# (25-dic, mejora 3080; MEDIDO: al entrar 5 archivos se reescribían 467 fotos) la hora de una cámara con el reloj sin poner se saca
+# comparándola con las demás: con unos archivos más o menos sale unos segundos corrida, y «10:28», «a 4 min» o «7 h 03 min antes
+# de la puesta de sol» cambian en un minuto sin que la foto sea otra
+HORA_DA_IGUAL_MIN = 5
+_EN_MINUTOS = r"(?:(\d+) h )?(\d+) min\b|(\d{2}):(\d{2})(?= \(reloj corregido\))"
+
+
+def _misma_hora(a, b):
+    """True si los dos comentarios (ya _estables) solo se diferencian en unos minutos de una hora calculada."""
+    import re
+
+    def partir(t):
+        t = str(t or "").replace("por el archivo con GPS de esa misma hora", "por el archivo con GPS más cercano en hora (a 0 min)")
+        return re.sub(_EN_MINUTOS, "#", t), [int(h1 or h2 or 0) * 60 + int(m1 or m2) for h1, m1, h2, m2 in re.findall(_EN_MINUTOS, t)]
+    (ta, na), (tb, nb) = partir(a), partir(b)
+    return ta == tb and len(na) == len(nb) and all(abs(x - y) <= HORA_DA_IGUAL_MIN for x, y in zip(na, nb))
+
+
+def lo_propio(campos):
+    """(mejora 3080) Los campos sin lo que no obliga a escribir el archivo: de aquí sale su huella (analizar_material)."""
+    return dict(campos, comentario=_estable(campos.get("comentario")))
+
+
+def grupo(comentario, nombre):
+    """El texto de un grupo del comentario («PLANTILLAS: …»), o ''."""
+    for g in str(comentario or "").split(" | "):
+        if g.startswith(nombre + ": "):
+            return g[len(nombre) + 2:].strip()
+    return ""
 
 
 def _sellar(campos, ya):
@@ -873,7 +1019,8 @@ def _lugar(item, der=()):
     except Exception:
         n = ""
     if not n and isinstance(num, int) and d.get("lugar_mom") in LUGAR_GENERICO:
-        n = LUGAR_GENERICO[d["lugar_mom"]]
+        # (25-dic, mejora 3084) donde la novia se arregla y la familia la bendice no es el «Salón»: es su casa
+        n = str(d.get("lugar_es") or "") or LUGAR_GENERICO[d["lugar_mom"]]
     return " ".join(n.replace("|", "/").replace(";", ",").split())
 
 
@@ -928,7 +1075,10 @@ def _resumen(item, receta, sirve, por, titulo, estrellas):
     ia = item.get("ia") or {}
     det = ia.get("detalle") or {}
     que = str(det.get("que_pasa") or ia.get("escena") or (item.get("florence") or {}).get("es") or titulo or "")
-    if _mejora(2596):
+    if _mejora(2596) and _mejora(3085):
+        salvada = _salvada(item)
+        que = _con_capitulo(item, frase_de(item) or que)
+    elif _mejora(2596):
         # (22-dic) una toma que la 12B dio por mala entera y no lo es: su frase solo dice lo malo («Cámara apuntando al
         # techo»); la de la primera mirada dice lo que sale. Y el capítulo delante, si la frase no lo nombra
         salvada = _salvada(item)
@@ -992,6 +1142,8 @@ def que_se_ve(item):
     det = ia.get("detalle") or {}
     frase = " ".join(str((ia.get("escena") if _salvada(item) else "") or det.get("que_pasa") or ia.get("escena") or
                          "").split()).rstrip(". ")
+    if _mejora(3085):
+        frase = frase_de(item)
     frase = _frase_cierta(item, frase)
     sub = str(((item.get("der") or {}) if isinstance(item.get("der"), dict) else {}).get("sub") or "")
     if not frase or not sub or sub in CAPITULO_FLOJO or _capitulos(item) is None or \
@@ -1117,8 +1269,9 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     if caras is not None:
         personas.append("%d persona%s reconocida%s" % (len(caras), "" if len(caras) == 1 else "s", "" if len(caras) == 1 else "s")
                         if caras else "nadie reconocido de frente")
-    if item.get("prota"):
-        personas.append("sale la persona festejada")
+    protas = _protagonistas(item) if item.get("prota") else ""
+    if protas:
+        personas.append(("salen " if protas == "los novios" else "sale ") + protas)
     tec = []
     if item.get("ancho") and item.get("alto"):
         tec.append("%dx%d %s" % (item["ancho"], item["alto"], "horizontal" if item.get("horizontal", True) else "vertical"))
@@ -1169,7 +1322,8 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         ("cuadro por cuadro: " + ", ".join("%s s %s" % (_coma(c[0]), str(c[1]).replace("_", " "))
                                            for c in det.get("cuadros") or () if len(c) == 2))
         if det.get("cuadros") else "",
-        str(_frase_cierta(item, det.get("que_pasa")) or "").strip(),
+        str(_frase_cierta(item, _frase_de_su_momento(item, det.get("que_pasa")) if _mejora(3085) else det.get("que_pasa"))
+            or "").strip(),
         ("sujeto: " + str((item.get("der") or {}).get("quien") or det.get("quien")).replace("_", " "))
         if det.get("quien") else "",
         {"gran_general": "gran plano general", "general": "plano general", "medio": "plano medio",
@@ -1178,7 +1332,7 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
                        "suave": "movimiento suave y estable", "caminando": "cámara en mano, caminando",
                        "desordenada": "cámara desordenada"}.get(det.get("camara") or "", ""),
         {"preparativos": "fase: preparativos", "ceremonia": "fase: ceremonia", "sesion": "fase: sesión de retratos",
-         "recepcion": "fase: recepción", "fiesta": "fase: fiesta"}.get(det.get("fase") or "", ""),
+         "recepcion": "fase: recepción", "fiesta": "fase: fiesta"}.get(_fase_cierta(item, det), ""),
         ("emoción %d de 5" % det["emocion"]) if isinstance(det.get("emocion"), int) else "",
         ("el arranque no sirve (sobran %s s)" % _coma(det.get("ini_s"))) if det.get("inicio") is False else "",
         ("el final no sirve (sobran %s s)" % _coma(det.get("fin_s"))) if det.get("final") is False else "",
@@ -1189,8 +1343,8 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     lento, et_l = _lento(item) if detallado else ("", [])
     et_d = []
     if detallado:                                   # para buscar en DaVinci y en el Explorador
-        et_d = [x for x in (FASES.get(det.get("fase") or "", ""),
-                            str(det.get("clave") or "").replace("_", " ") if det.get("clave") not in (None, "", "ninguno")
+        et_d = [x for x in (FASES.get(_fase_cierta(item, det), ""),
+                            str(det.get("clave") or "").replace("_", " ") if _clave_cierta(item, det) not in (None, "", "ninguno")
                             and vale(det.get("clave")) else "",
                             "" if cierto and _salvada(item) else PLANOS.get(det.get("plano") or "", ""),
                             {"B": "B-roll", "A": "A-roll"}.get(receta.get("papel") or "", "")) if x]
@@ -1239,17 +1393,19 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         pass
     comentario = " | ".join("%s: %s" % (n, t) for n, t in grupos if t) + " | " + MARCA
     todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_c + et_f + et_i + et_s + \
-        (["festejada"] if item.get("prota") else []) + et_d + et_l + (["sirve"] if sirve else ["no sirve"]) + \
+        ([{"los novios": "novios", "la novia": "novia", "el novio": "novio", "uno de los novios": ""}.get(protas, "festejada")]
+         if protas else []) + et_d + et_l + (["sirve"] if sirve else ["no sirve"]) + \
         (["decidido por ti"] if mano else []) + ([lugar] if lugar else [])
     if cierto:
         todas = _palabras(todas, item, det, receta)
-    titulo = _con_capitulo(item, escena) if cierto else escena
+    titulo = _con_capitulo(item, frase_de(item) if _mejora(3085) else escena) if cierto else escena
     if not titulo:
         # (1.9.3) sin lo que ve la IA (con mas de 200 fotos no las mira: MAX_FOTOS_IA) el titulo decia solo
         # «MAQUILLAJE»: ahora el momento, que es y a quien se ve, con lo que el analisis si sabe
         que = {"foto": "foto", "dron": "toma aérea"}.get(item.get("tipo"), "toma")
-        if item.get("prota"):
-            que += " de la festejada"
+        if protas:
+            que += {"los novios": " de los novios", "la novia": " de la novia", "el novio": " del novio",
+                    "uno de los novios": " con uno de los novios"}.get(protas, " de la festejada")
         elif caras:
             que += " con %d persona%s" % (len(caras), "" if len(caras) == 1 else "s")
         titulo = "%s · %s" % (momento.capitalize(), que) if momento else que.capitalize()
@@ -1284,6 +1440,9 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     if detallado and str(_tipo_evento() or "").lower() == "xv":
         titulo, comentario = _como_xv(titulo), _como_xv(comentario)
         todas = [_como_xv(e) for e in todas]
+    elif str(_tipo_evento() or "").lower() == "boda" and _mejora(3083):
+        titulo, comentario = sin_novios(titulo, "boda"), sin_novios(comentario, "boda")
+        todas = [x for x in dict.fromkeys(sin_novios(e, "boda") for e in todas) if x]
     campos = {"titulo": titulo, "comentario": comentario, "descripcion": momento,
               "etiquetas": "; ".join(dict.fromkeys(todas)), "estrellas": estrellas}
     try:                                          # (21-dic) campos estándar de más (hoy solo se escriben en las fotos JPG)
@@ -1807,14 +1966,24 @@ def al_dia(ruta, campos, ya=None):
     claves = ["titulo", "comentario"] + ([] if foto else ["etiquetas"])
     # (21-dic, mejoras 2471 y 2472) el sello «programa X» y el HISTORIAL se ponen al escribir: no cuentan al comparar
     limpio = lambda k, t: junto(_estable(t)) if k == "comentario" else junto(t)
-    if any(limpio(k, ya.get(k)) != limpio(k, campos.get(k)) for k in claves):
+    if _mejora(3080):                            # ni una etiqueta que sale de comparar con el resto del evento
+        quita, limpio_1 = lambda t: "; ".join(x for x in str(t or "").split("; ") if x != "de las más bonitas"), limpio
+        limpio = lambda k, t: limpio_1(k, quita(t) if k == "etiquetas" else t)
+    if any(limpio(k, ya.get(k)) != limpio(k, campos.get(k)) and not (
+            k == "comentario" and _mejora(3080) and _misma_hora(limpio(k, ya.get(k)), limpio(k, campos.get(k)))) for k in claves):
         return False
     if foto:                                     # (21-dic) el color, las personas y el lugar de las fotos, si van
         if campos.get("color") and not ya.get("color_ajeno") and junto(ya.get("color")) != junto(campos["color"]):
             return False
         if any(campos.get(k) and junto(ya.get(k)) != junto(campos[k]) for k in ("personas", "lugar")):
             return False
-    return bool(ya.get("estrellas_ajenas")) or junto(ya.get("estrellas")) == junto(campos.get("estrellas"))
+    if ya.get("estrellas_ajenas") or junto(ya.get("estrellas")) == junto(campos.get("estrellas")):
+        return True
+    # (25-dic, mejora 3080) con todo lo demás igual, una estrella arriba o abajo es que el evento con que se compara creció
+    try:
+        return _mejora(3080) and abs(int(ya["estrellas"]) - int(campos["estrellas"])) <= 1
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 # ------------------------------------------------------------------ (21-dic, mejora 2475) al lado, si dentro no se puede

@@ -141,6 +141,33 @@ def _juntar_malos(malos):
     return [(a, b, " y ".join(k for k, _ in mot.most_common(2))) for a, b, mot in out]
 
 
+# (25-dic, mejora 3087; MIRADOS los tramos de 42 tomas de la boda 62: «al piso o sin gente» con los novios en cuadro) el armado junta
+# en ese motivo todo lo que la IA dio por malo, y de 396 cuadros 316 eran gente DE ESPALDAS y 18 el piso. Aquí, lo que ella dijo de
+# ese tramo; y «grabada sin querer» es lo que mide: un tirón de la cámara. Solo cambia el texto: qué se corta lo decide el armado
+JUNTADO, TIRON = "al piso o sin gente", "grabada sin querer"
+DIJO_LA_IA = {"techo": "al techo", "piso": "al piso", "pared": "a una pared", "tapado": "algo delante", "tapada": "algo delante",
+              "equipo": "algo delante", "estorbo": "algo delante", "nada": "no se ve nada", "sin_sujeto": "sin gente",
+              "de_cabeza": "de cabeza", "al_reves": "al revés", "sin_cabeza": "de espaldas", "espaldas": "de espaldas",
+              "sin_cara": "sin caras", "borrosa": "desenfocada", "barrida": "movida", "oscura": "oscura",
+              "texto_encima": "con texto encima"}
+
+
+def _motivo_dicho(c, a, b, m):
+    """El motivo de un tramo malo con sus palabras: lo que la IA dijo de los cuadros que caen en él (o al lado)."""
+    if m == TIRON:
+        return "un tirón"
+    if m != JUNTADO:
+        return m
+    ia = c.get("ia") or {}
+    dicho = [(float(x[0]), x[3]) for x in ia.get("instantes") or [] if len(x) > 3 and x[2] is False]
+    dicho += [(float(x[0]), x[1]) for x in (ia.get("detalle") or {}).get("cuadros") or [] if len(x) == 2 and x[1] != "bien"]
+    for lado in (0.5, 2.5):
+        cuenta = collections.Counter(DIJO_LA_IA[k] for t, k in dicho if a - lado <= t <= b + lado and k in DIJO_LA_IA)
+        if cuenta:
+            return cuenta.most_common(1)[0][0]
+    return m
+
+
 NOTA_TRAMOS = 6               # tramos malos que se le cuentan a la IA de cada toma, como mucho
 
 
@@ -220,7 +247,8 @@ def cortes(videos, tipo_evento="xv"):
         por = list(p._mapas.get(c["ruta"]) or [])
         tr = [(a, min(b, dur) if dur else b, m) for a, b, m in _tramos_de(por, paso)]
         buenos = [(a, b) for a, b, m in tr if not m and b - a >= CORTE_MIN_S]
-        malos = _juntar_malos([(a, b, m) for a, b, m in tr if m and b - a >= paso / 2.0])
+        dicho = _motivo_dicho if am is None or am._mejora(3087) else (lambda _c, _a, _b, m: m)
+        malos = _juntar_malos([(a, b, dicho(c, a, b, m)) for a, b, m in tr if m and b - a >= paso / 2.0])
         cortos = [(a, b, "muy corto") for a, b, m in tr if not m and b - a < CORTE_MIN_S]
         accidental = c.get("nombre") in p.accidentales
         if not por:
@@ -390,11 +418,13 @@ def plan_ventana(analisis, tipo_evento="xv"):
     return out
 
 
-def calcular(analisis, tipo_evento="xv", usos_planes=None):
+def calcular(analisis, tipo_evento="xv", usos_planes=None, con_cortes=True, sin_plan=()):
     """{ruta: {"usos", "color", "ruido"}} de cada toma. (7-dic, MEDIDO en la boda 27-nov: 111-155 s callados en CADA
     armado antes de «Metadatos escritos») lo caro es dónde iría cada toma en las versiones del programa (el plan entero
     de las 4 duraciones, horizontal y vertical); usos_planes: eso mismo de la vez pasada (calcular.usos_planes), que no
     depende de lo que eligieron las plantillas (usos_ref, que se lee siempre de nuevo).
+    (25-dic, mejora 3080) con_cortes=False: sin el papel ni los cortes (ya se tienen: cortes()); sin_plan: las rutas de las que
+    el plan guardado no sabe (o cambiaron de momento): de esas no se dice que «no entran».
     """
     calcular.usos_planes = None
     try:
@@ -449,7 +479,7 @@ def calcular(analisis, tipo_evento="xv", usos_planes=None):
         except Exception:
             pass
     try:                                         # (8-dic tarde) el papel (A-roll / B-roll) y los cortes de cada toma
-        notas = cortes(items, tipo_evento)
+        notas = cortes(items, tipo_evento) if con_cortes else {}
     except Exception:
         notas = {}
     for it in items:
@@ -461,7 +491,8 @@ def calcular(analisis, tipo_evento="xv", usos_planes=None):
             texto = ", ".join(_t(t) for t, _ in veces[:3]) + ("…" if len(veces) > 3 else "")
             desde = veces[0][1]
             partes.append("%s en %s%s" % (nombre, texto, " (desde %s de la toma)" % _t(desde) if desde else ""))
-        out[k] = {"usos": " · ".join(partes) if partes else ("no entra en ninguna plantilla" if g0 is not None else ""),
+        out[k] = {"usos": " · ".join(partes) if partes else
+                  ("no entra en ninguna plantilla" if g0 is not None and k not in sin_plan else ""),
                   "color": _color(g0, it, objetivos, sat_evento) if g0 is not None else "",
                   "ruido": _ruido(it, medidas, intensidad)}
         if notas.get(k):

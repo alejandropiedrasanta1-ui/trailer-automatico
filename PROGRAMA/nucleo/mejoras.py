@@ -2612,3 +2612,51 @@ registrar(2373, "Coreografías y palabras siempre completas", True,
           "en los videos largos, una coreografía (vals, baile sorpresa, primer baile) va entera con su música, también "
           "si se grabó en varias partes seguidas; completa o nada. Y sus tomas (también las de otra cámara de ese "
           "instante), los votos, las prédicas, bendiciones y discursos nunca salen troceados bajo la música")
+
+# ------------------------------------------------------------------ (25-dic) el análisis, sus metadatos y su carpeta: 3080-
+registrar(3080, "Rearmar no vuelve a escribir los metadatos", True,
+          "(25-dic, MEDIDO en la boda 62 ya analizada: 23 a 38 s de plan y 834 a 864 archivos escritos en cada rearmado) solo se "
+          "escribe el archivo que cambió por algo suyo; en qué plantilla iría cada toma se planea una vez por evento y se guarda "
+          "con él. Apagada, como antes: se planea y se reescribe casi todo cada vez")
+registrar(3081, "Los metadatos salen ya con el nombre del evento", True,
+          "(25-dic) el nombre se sabía recién al terminar de armar: la primera vez se escribían sin él y al rearmar otra vez los 864. "
+          "Apagada, el nombre del último armado")
+registrar(3082, "Quién sale en cada toma, siempre igual", True,
+          "(25-dic, MEDIDO: 422 archivos reescritos porque «sale la persona festejada» iba y venía) las personas de cada toma se "
+          "toman siempre de lo reconocido, desde la primera pasada. Apagada, como antes")
+registrar(3083, "Las palabras de cada tipo de evento, también en una boda", True,
+          "(25-dic, VISTO en la boda 62: «una maquilladora aplica maquillaje a la festejada», «fiesta de quinceañera») en una boda se "
+          "dice novia y novios, como en una XV se dice festejada. Vale para lo ya analizado. Apagada, como lo dijo la IA")
+registrar(3084, "Antes de llegar a la iglesia no hay ceremonia", True,
+          "(25-dic, VISTO en esa boda: los papás poniéndole el velo en su casa, la salida y el carro eran «ceremonia») el GPS dice dónde "
+          "se arregla la novia y dónde es la ceremonia. Apagada, solo lo que ve la IA")
+registrar(3085, "Una sola frase por toma, y que no se contradiga", True,
+          "(25-dic, MIRADAS 137 tomas) el título, el resumen y el nombre dicen lo mismo: lo que pasa de principio a fin, sin «la cámara "
+          "se mueve» ni «salen de la iglesia» antes de la ceremonia. Apagada, como antes")
+registrar(3086, "Un nombre que dice algo falso se corrige", True,
+          "(25-dic) si el nombre de un archivo lleva una palabra de otro tipo de evento o contradice lo que se sabe de la toma, se "
+          "renombra una vez. Apagada, el nombre puesto no cambia por eso")
+registrar(3087, "Por qué se corta cada tramo, con sus palabras", True,
+          "(25-dic, MIRADOS los tramos de 42 tomas: «al piso o sin gente» con los novios en cuadro) dice «de espaldas», «algo delante», "
+          "«al techo» o «un tirón», lo que la IA o la medida vieron de verdad. Qué se corta no cambia. Apagada, como antes")
+registrar(3088, "Una sola carpeta de metadatos por evento", True,
+          "(25-dic, VISTO: 11 carpetas para 4 eventos) la carpeta es la de sus tomas, no la de su nombre: sigue al evento si cambia de "
+          "nombre, de fecha o de carpeta soltada; las repetidas se unen y quedan enteras en ANTERIORES. Apagada, una por nombre")
+registrar(3089, "La carpeta de metadatos, para leerla", True,
+          "(25-dic) RESUMEN.txt (el día, lo mejor, lo que no sirve) y TOMAS.csv (cada foto y video, con Excel); lo del programa, aparte en "
+          "«PARA EL PROGRAMA». Apagada, solo los archivos del programa")
+registrar(3090, "Lo que la IA miró del dron viaja con el material", True,
+          "(25-dic, MEDIDO: 80 s de la IA por 3 tomas de dron) lo del dron y lo del juez de cuadros se copia junto a los videos, y en otra "
+          "PC no se vuelve a mirar. Apagada, queda solo en el programa")
+registrar(3091, "Cada persona conserva su número", True,
+          "(25-dic, MEDIDO: al entrar 5 archivos «Persona 21» pasaba a ser «Persona 24» y se reescribían 113 fotos) al volver a reconocer, "
+          "quien ya estaba sigue con el suyo. Apagada, se numeran de nuevo cada vez")
+registrar(3092, "Una carpeta METADATOS en cada carpeta de material", True,
+          "(26-dic, la persona: «una carpeta de metadatos por carpeta de material con todo lo que se necesita para identificar el material») "
+          "a la vista: resumen con el contexto, tablas con todo el análisis y cómo reconocer cada archivo, y la copia para el programa. "
+          "Apagada, solo la carpeta oculta de siempre")
+registrar(3093, "Si se pierde la carpeta oculta, vuelve desde METADATOS", True,
+          "(26-dic) al copiar a otro disco o a la nube lo oculto se queda atrás: el análisis se recupera de la carpeta a la vista. Apagada, "
+          "se busca solo en la oculta y en el programa")
+registrar(3094, "El catálogo del material, con la imagen de cada archivo", True,
+          "(26-dic) una página que se abre sin internet; cada imagen se saca una vez, de fondo mientras se arma. Apagada, sin catálogo")

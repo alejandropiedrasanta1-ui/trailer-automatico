@@ -1540,7 +1540,25 @@ def _cabeza_nombre(nombre):
     return os.path.splitext(os.path.basename(nombre))[0].split(" - ", 1)[0].strip().upper()
 
 
-def _nombre_vigente(ruta, nombre):
+def _nombre_desmentido(viejo, item, tipo_evento):
+    """(25-dic, mejora 3086) ¿El nombre dice algo que hoy se sabe que no es? Una palabra de otro tipo de evento («LA FESTEJADA»
+    en una boda) o lo contrario del capítulo seguro de la toma («PASTEL, UNA MUJER SIRVE COMIDA A LOS NOVIOS» y es la familia
+    bendiciéndolos). Solo eso cambia un nombre ya puesto: lo que se afina va en los metadatos (_nombre_vigente)."""
+    if not item or not _mejora_nombre(3086, False):
+        return False
+    try:
+        import metadatos
+        frase = viejo.split(" - ")[1].lower()
+        if metadatos.sin_novios(frase, tipo_evento) != frase:
+            return True
+        d = item.get("der") if isinstance(item.get("der"), dict) else {}
+        otro = metadatos.CLAVE_DE.get(frase.split(",")[0].strip().replace(" ", "_")) if "," in frase else None
+        return bool(d.get("sub_firme")) and (metadatos._frase_cierta(item, frase) != frase or bool(otro and otro != d.get("sub")))
+    except Exception:
+        return False
+
+
+def _nombre_vigente(ruta, nombre, item=None, tipo_evento=None):
     """(17-dic, mejora 2352, la persona: «lo que ya está analizado, que no lo vuelva a analizar») ¿El nombre que ya
     tiene sirve? Sí si ya es un nombre COMPLETO del programa (con « - » y lo que vio el análisis) con el mismo tipo,
     número, papel y momento que el nuevo, y la misma extensión: lo que la IA afina después (una palabra más de lo que
@@ -1556,6 +1574,9 @@ def _nombre_vigente(ruta, nombre):
     # ya no es accidental, pero su nombre de antes seguía) el veredicto «toma mala, no usar» sí cambia el nombre, en los
     # dos sentidos: que el archivo diga «no usar» y salga en el video (o al revés) confunde
     if ("TOMA MALA" in viejo.upper()) != ("TOMA MALA" in os.path.splitext(nombre)[0].upper()):
+        return False
+    if _nombre_desmentido(viejo, item, tipo_evento) and \
+            not _nombre_desmentido(os.path.splitext(nombre)[0], item, tipo_evento):
         return False
     return _cabeza_nombre(viejo) == _cabeza_nombre(nombre)
 
@@ -1640,7 +1661,7 @@ def renombrar_material(analisis, log=print):
             nombre = nombre_detallado("%s %03d" % (t, k), i, notas.get(os.path.normcase(i["ruta"])), tipo_evento, ext,
                                       os.path.dirname(i["ruta"]))
             nuevo = os.path.join(os.path.dirname(i["ruta"]), nombre)
-            if estable and _nombre_vigente(i["ruta"], nombre):
+            if estable and _nombre_vigente(i["ruta"], nombre, i, tipo_evento):
                 continue
             if os.path.normcase(nuevo) != os.path.normcase(i["ruta"]):
                 plan.append((i["ruta"], nuevo))
@@ -2535,6 +2556,8 @@ def boveda_tras_armar(log=print):
     try:
         import boveda
         boveda.poner_al_dia(am._raices(), log)
+        import carpeta_material                  # (26-dic, mejora 3094) las imágenes del catálogo, si aún terminan
+        carpeta_material.esperar(5.0)
     except Exception:
         pass
 
@@ -5598,6 +5621,18 @@ def _nombre_evento(evento, previo, analisis, tipo_evento):
         ev = "%s %s" % (pf.get("prefijo") or str(tipo_evento).upper(),
                         (analisis or {}).get("fecha") or time.strftime("%Y-%m-%d"))
     return ev
+
+
+def evento_de_ahora(fecha=None):
+    """(25-dic, mejora 3081) El nombre que el armado le va a poner al evento de hoy, ANTES de armarlo: el que la persona puso a
+    mano, o el tipo con la fecha que ella puso (o la del material). El del estado («evento») se anota recién al terminar:
+    mientras tanto está vacío o es el del evento de antes. Sin ninguna fecha, el del estado."""
+    est = leer_estado()
+    a_mano = str(est.get("evento_manual") or "").strip()
+    f = fecha_evento(est) or fecha
+    if not a_mano and not f:
+        return str(est.get("evento") or "").strip()
+    return _nombre_evento(a_mano, None, {"fecha": f}, est.get("tipo_evento") or "xv")
 
 
 def _mejora_mp4_paralelo():

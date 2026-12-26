@@ -29,6 +29,8 @@ Con TRAILER_NO_ESCRIBIR_MATERIAL=1 (pruebas en seco) nada se escribe junto al ma
   2483  comprobar: ¿está completo el análisis de este evento?
   2484  huella_contenido: reconocer un archivo aunque cambie de nombre y de carpeta (_recuperar_por_huella)
   2485  que_falta: qué campo de qué IA quedó viejo en cada toma
+(25-dic) 3088 y 3089: UNA carpeta por evento, la de sus tomas y no la de su nombre, y lo de aquí en «PARA EL PROGRAMA» (`_suya`;
+carpeta_evento.py). 3090: lo que la IA miró del dron y el juez de cuadros, también junto al material (CACHES_IDENT)
 """
 import bisect
 import gzip
@@ -64,6 +66,13 @@ CACHES_ARMADO = (("encuadre.json", "datos"),)
 # sincronía entre dos cámaras («rutaA|t|rutaB|t|largo»). En la bóveda van por «nombre|tamaño» (_ruta_a_boveda) y al
 # recuperar vuelven con la ruta que cada archivo tiene HOY (_ruta_de_boveda).
 CACHES_RUTA = ("ruido_tomas.json", "volumen.json", "sincro.json")
+# (25-dic, mejora 3090; MEDIDO: 80 s de la IA para 103 cuadros de 3 tomas de dron, y quedaban SOLO en el programa) los dos que
+# reconocen la toma por su nombre de cámara y su duración («@dji_….mp4~761», «@c0002.mp4~100|3.5»: juez_plan._ident)
+CACHES_IDENT = (("vuelo_dron.json", "tomas"), ("juez_cuadros.json", "cuadros"))
+# (26-dic, mejora 3092; PROBADO: material copiado a otro sitio sin nada del programa: la IA no volvía a mirar, pero la calidad por
+# tramos, la luz de las fotos, la voz, el sitio y la estabilización se medían otra vez, minutos de procesador) también viajan
+CACHES_MEDIDAS = (("derivados_calidad.json", "datos"), ("derivados_fotos.json", "fotos"), ("derivados_voz.json", "clips"),
+                  ("gps.json", None), ("estabilizar.json", "planos"))
 ESTRUCTURAS = "plantillas"                             # <bóveda>/plantillas/<PLANTILLA>.json: su plan, plano a plano
 ESTRUCTURA_V = 1
 CAPTURAS_DIR = "capturas"                              # (mejora 2478) <bóveda>/capturas: las capturas de la intro
@@ -105,6 +114,12 @@ def _limpio(nombre):
 def nombre_evento(raices=()):
     """El nombre de la carpeta del evento en la bóveda: el evento del programa; sin él, la carpeta que contiene el
     material (para que dos eventos sin nombre no caigan en la misma)."""
+    try:                                             # (25-dic, mejora 3088) el que va a llevar, si ya se sabe
+        import carpeta_evento
+        if carpeta_evento.activa() and carpeta_evento._DICHO["evento"]:
+            return carpeta_evento._DICHO["evento"]
+    except Exception:
+        pass
     try:
         import motor
         ev = _limpio(motor.leer_estado().get("evento"))
@@ -129,6 +144,43 @@ def nombre_evento(raices=()):
 
 def carpeta_evento(evento):
     return os.path.join(rutas.DATOS, CARPETA, _limpio(evento) or "evento")
+
+
+def dentro(carpeta):
+    """Donde están los datos de esa carpeta de evento («PARA EL PROGRAMA» o, en las de antes, ella misma)."""
+    import carpeta_evento as ce
+    return ce.dentro(carpeta)
+
+
+def _suya(raices):
+    """La carpeta con los datos del evento de ese material: la encuentra por sus tomas (mejora 3088), se llame como se llame."""
+    import carpeta_evento as ce
+    return ce.dentro((ce.de(raices) if ce.activa() else None) or carpeta_evento(nombre_evento(raices)))
+
+
+def _fuera_de_lo_nuestro(carpetas):
+    """Las del material (sin las capturas, que viven en DATOS), existan o no hoy."""
+    datos = os.path.normcase(os.path.abspath(rutas.DATOS)) + os.sep
+    return [c for c in carpetas if isinstance(c, str) and not (os.path.normcase(os.path.abspath(c)) + os.sep).startswith(datos)]
+
+
+_IDENT_DE = re.compile(r"(@.*~\d+)(?:~g\d+|~\d{10})*$")
+
+
+def _ident(d):
+    """«@c0002.mp4~100»: como juez_plan._ident, de una toma ya analizada; "" sin su nombre de cámara."""
+    nom = str(d.get("nombre_original") or "").strip().lower().replace("|", "_")
+    return "@%s~%d" % (nom, int(round(float(d.get("dur") or 0.0) * 10))) if nom else ""
+
+
+def _de_idents(dic, idents):
+    """Lo de `dic` (claves «@nombre~dur[|…]») que es de esas tomas."""
+    out = {}
+    for k, v in dic.items():
+        m = _IDENT_DE.match(str(k).split("|")[0]) if str(k).startswith("@") else None
+        if m and m.group(1) in idents:
+            out[k] = v
+    return out
 
 
 # ------------------------------------------------------------------------------------------------- leer y guardar
@@ -234,7 +286,7 @@ def _prefijo(clave):
 def _caches():
     try:
         import mejoras
-        return CACHES + (CACHES_ARMADO if mejoras.activa(2391) else ())
+        return CACHES + (CACHES_ARMADO if mejoras.activa(2391) else ()) + (CACHES_MEDIDAS if mejoras.activa(3092) else ())
     except Exception:
         return CACHES + CACHES_ARMADO
 
@@ -365,10 +417,19 @@ def guardar(cache, raices, en_material=True, log=None, copia=None):
             suyas.update(d)
         if not suyas:
             return res
-        evento = res["evento"] = nombre_evento(raices)
+        evento, carpeta = nombre_evento(raices), None
+        if _mejora(3088):                            # (25-dic) la de sus tomas, con su nombre de hoy y sin repetidas
+            try:
+                import carpeta_evento as ce
+                carpeta = ce.al_dia(raices, suyas, log)
+                evento = os.path.basename(carpeta)
+            except Exception as ex:
+                if log:
+                    log("Aviso: no se pudo buscar la carpeta de metadatos de este evento (%s)." % ex)
+        res["evento"] = evento
         dia = time.strftime("%Y-%m-%d")
         try:
-            res["central"] = _guardar_central(evento, suyas, raices, dia)
+            res["central"] = _guardar_central(evento, suyas, raices, dia, carpeta)
         except Exception as ex:
             if log:
                 log("Aviso: la copia del análisis en la bóveda no se pudo guardar (%s)." % ex)
@@ -380,6 +441,7 @@ def guardar(cache, raices, en_material=True, log=None, copia=None):
                     continue                         # (las capturas de la intro viven en DATOS: ya están en lo central)
                 try:
                     res["material"] += _guardar_en_material(r, por_raiz[r], fuentes, dia)
+                    _a_la_vista(r, por_raiz[r], fuentes, dia)
                 except Exception:
                     pass                             # disco de solo lectura o lleno: lo central ya quedó
         if _mejora(2484):                            # (21-dic) la huella corta del contenido de cada archivo
@@ -387,6 +449,8 @@ def guardar(cache, raices, en_material=True, log=None, copia=None):
                 res["huellas"] = _huellas_al_dia(evento, suyas, por_raiz, en_material)
             except Exception:
                 pass
+        if carpeta:                                  # y lo de los demás eventos, en orden (una sola vez)
+            ce.ordenar(log)
         if _mejora(2482):                            # (21-dic) la segunda copia, en el disco que diga el estado
             try:
                 destino = copia if copia is not None else destino_copia()
@@ -403,8 +467,24 @@ def guardar(cache, raices, en_material=True, log=None, copia=None):
     return res
 
 
-def _guardar_central(evento, suyas, raices, dia):
-    carpeta = carpeta_evento(evento)
+def _con_lo_de_antes(carpeta, suyas):
+    """(mejora 3088) Lo de hoy y las tomas del evento que hoy no están (se soltó solo una parte): lo guardado nunca se achica."""
+    import carpeta_evento as ce
+    faltan = ce.identidad(carpeta)[0] - ce.tomas_de(suyas)
+    if not faltan:
+        return suyas
+    previo = _leer_gz(os.path.join(ce.dentro(carpeta), "analisis.json.gz")).get("cache") or {}
+    return dict({k: v for k, v in previo.items() if isinstance(v, dict) and not v.get("error") and k not in suyas
+                 and ce.huella(v) in faltan}, **suyas)
+
+
+def _guardar_central(evento, suyas, raices, dia, de_sus_tomas=None):
+    carpeta = dentro(de_sus_tomas or carpeta_evento(evento))
+    if de_sus_tomas:
+        try:
+            suyas = _con_lo_de_antes(de_sus_tomas, suyas)
+        except Exception:
+            pass
     texto = json.dumps({"v": VERSION, "evento": evento, "carpetas": raices, "cache": suyas},
                        ensure_ascii=False, separators=(",", ":"))
     firma = _firma(texto)
@@ -428,7 +508,7 @@ def _guardar_central(evento, suyas, raices, dia):
                    "guardado": time.strftime("%Y-%m-%d %H:%M:%S")})
     _guardar_json(ruta_e, estado)
     leeme = os.path.join(carpeta, "LEEME.txt")
-    if not os.path.exists(leeme):
+    if not os.path.exists(leeme) and not (de_sus_tomas and _mejora(3089)):       # (3089: RESUMEN.txt lo cuenta mejor)
         try:
             with open(leeme, "w", encoding="utf-8-sig") as f:
                 f.write(LEEME)
@@ -437,10 +517,19 @@ def _guardar_central(evento, suyas, raices, dia):
     return True
 
 
-def _guardar_en_material(raiz, suyas, fuentes, dia):
+def _a_la_vista(raiz, suyas, fuentes, dia):
+    """(26-dic, mejora 3092) Lo mismo, en la carpeta METADATOS de cada carpeta de material: la oculta se queda atrás al copiar."""
+    try:
+        import carpeta_material
+        carpeta_material.guardar_analisis(raiz, suyas, fuentes, dia)
+    except Exception:
+        pass
+
+
+def _guardar_en_material(raiz, suyas, fuentes, dia, en=None):
     """La parte de cada caché de CACHES que es de los archivos de `raiz`, y la copia fechada de su ficha.
     `fuentes`: memoria de los cachés ya leídos en esta pasada. Devuelve cuántos cachés escribió."""
-    d = os.path.join(raiz, EN_MATERIAL)
+    d = en or os.path.join(raiz, EN_MATERIAL)        # `en`: METADATOS/PARA EL PROGRAMA/boveda (carpeta_material, mejora 3092)
     ruta_i = os.path.join(d, "indice.json")
     try:
         indice = _leer_json(ruta_i)
@@ -449,9 +538,12 @@ def _guardar_en_material(raiz, suyas, fuentes, dia):
     idx = _indice(suyas)
     firma_ev = _firma("\n".join(sorted(suyas)))
     escritos, cambio = 0, False
+    por_ident = dict(CACHES_IDENT) if _mejora(3090) else {}
+    idents = {_ident(v) for v in suyas.values()} - {""} if por_ident else set()
     lista = [(a, ll, False) for a, ll in _caches()]
     if _mejora(2477):                                # (21-dic) ruido, volumen y sincronía: los de clave por RUTA
         lista += [(a, None, True) for a in CACHES_RUTA]
+    lista += [(a, ll, False) for a, ll in por_ident.items()]
     una, por_ruta = _mejora(2479), None
     for archivo, llave, por_camino in lista:
         origen = os.path.join(rutas.ANALISIS, archivo)
@@ -483,20 +575,25 @@ def _guardar_en_material(raiz, suyas, fuentes, dia):
                 nk = _ruta_a_boveda(archivo, k, por_ruta, idx)
                 if nk:
                     sub[nk] = v
+        elif archivo in por_ident:
+            sub = _de_idents(dic, idents)
         else:
             sub = {k: v for k, v in dic.items() if _es_de(k, idx)}
-        if una:                                      # (mejora 2479) antes de comparar con lo que había guardado
+        if una and archivo not in por_ident:                                      # (mejora 2479) antes de comparar con lo que había guardado
             sub = _una_por_archivo(sub, idx, archivo)
         n_antes = int((indice.get(archivo) or {}).get("n") or 0)
         if len(sub) < n_antes and os.path.exists(destino):
             # DATOS perdió algo que la bóveda aún tiene: lo guardado no se achica, se le suma lo nuevo
             try:
                 viejo = _leer_gz(destino).get("d") or {}
+                if archivo in por_ident:
+                    sub = dict(_de_idents(viejo, idents), **sub)
+                    viejo = {}
                 idx_sub = _indice(sub)
                 for k, v in viejo.items():
                     if _es_de(k, idx) and not _es_de(k, idx_sub):
                         sub[k] = v
-                if una:
+                if una and archivo not in por_ident:
                     sub = _una_por_archivo(sub, idx, archivo)
             except Exception:
                 pass
@@ -511,6 +608,8 @@ def _guardar_en_material(raiz, suyas, fuentes, dia):
         cambio = True
     if cambio:
         _guardar_json(ruta_i, indice)
+    if en:
+        return escritos
     # la ficha de cada día («.trailer/analisis.json» se reemplaza en cada pasada: aquí queda la de antes)
     texto = json.dumps({"v": VERSION, "cache": suyas}, ensure_ascii=False, separators=(",", ":"))
     firma = _firma(texto)
@@ -562,6 +661,8 @@ def recuperar(cache, claves, raices, log=None):
             alias = {}
     try:
         n_c = _recuperar_caches(claves, raices, alias)
+        if _mejora(3090):
+            n_c += _recuperar_idents([cache.get(k) for k in claves], raices)
     except Exception:
         pass
     if log and (n_a or n_c):
@@ -581,9 +682,10 @@ def _recuperar_analisis(cache, claves):
         except OSError:
             continue
         for ev in nombres:
-            p = os.path.join(base, ev, "analisis.json.gz")
+            suya = dentro(os.path.join(base, ev))
+            p = os.path.join(suya, "analisis.json.gz")
             try:
-                eventos.append((os.path.getmtime(p), os.path.join(base, ev)))
+                eventos.append((os.path.getmtime(p), suya))
             except OSError:
                 continue
     n = 0
@@ -611,6 +713,44 @@ def _recuperar_analisis(cache, claves):
                     n += 1
             if not faltan:
                 break
+    return n
+
+
+def _recuperar_idents(tomas, raices):
+    """(mejora 3090) Lo que la IA ya miró del dron y el juez de cuadros, de «.trailer/boveda» a los cachés de DATOS. Solo suma."""
+    n, idents = 0, {_ident(d) for d in tomas if isinstance(d, dict)} - {""}
+    for archivo, llave in CACHES_IDENT if idents else ():
+        origen = os.path.join(rutas.ANALISIS, archivo)
+        try:
+            st = os.stat(origen)
+            marca = [st.st_size, st.st_mtime_ns]
+        except OSError:
+            marca = None
+        datos = None
+        for r in raices:
+            ruta = os.path.join(r, EN_MATERIAL, archivo + ".gz")
+            try:
+                sg = os.stat(ruta)
+                visto = (os.path.normcase(ruta), sg.st_size, sg.st_mtime_ns, tuple(marca or ()))
+                if visto in _NADA_QUE_TRAER:
+                    continue
+                _NADA_QUE_TRAER.add(visto)
+                if marca and ((_leer_json(os.path.join(r, EN_MATERIAL, "indice.json")).get(archivo) or {}).get("fuente")
+                              or [])[:2] == marca:
+                    continue                         # DATOS sigue como cuando se guardó
+                g = _leer_gz(ruta)
+                if datos is None:
+                    datos = _leer_json(origen) if marca else dict(g.get("resto") or {}, **{llave: {}})
+                resto = {k: v for k, v in datos.items() if k != llave and not isinstance(v, (dict, list))}
+                if resto != (g.get("resto") or {}):
+                    continue                         # otra versión: se vuelve a mirar
+                nuevas = {k: v for k, v in _de_idents(g.get("d") or {}, idents).items() if k not in datos[llave]}
+                if nuevas:
+                    datos[llave].update(nuevas)
+                    _guardar_json(origen, datos)
+                    n += len(nuevas)
+            except Exception:
+                continue
     return n
 
 
@@ -738,9 +878,14 @@ def _fuentes_de_caches(raices, claves):
     """[(carpeta con cachés guardados, raíz del material o None)]: «.trailer/boveda» de cada carpeta del evento; lo de
     la copia del otro disco (mejora 2482) y lo archivado de un evento cuyo material volvió (mejora 2481)."""
     out = [(os.path.join(r, EN_MATERIAL), r) for r in raices]
+    try:                                             # (26-dic, mejora 3093) y, si la oculta no está, las de METADATOS
+        import carpeta_material
+        out += [(d, r) for r in _hojas(raices) for d in carpeta_material.fuentes_de_caches(r)]
+    except Exception:
+        pass
     try:
         if _mejora(2482) and len(_bases()) > 1:
-            d = os.path.join(_bases()[1], _limpio(nombre_evento(_hojas(raices))) or "evento", COPIA_MATERIAL)
+            d = os.path.join(_bases()[1], _nombre_en_copia(raices), COPIA_MATERIAL)
             out += [(os.path.join(d, f), None) for f in sorted(os.listdir(d))]
     except OSError:
         pass
@@ -748,7 +893,7 @@ def _fuentes_de_caches(raices, claves):
         base = os.path.join(rutas.DATOS, CARPETA)
         nombres = None
         for ev in os.listdir(base):
-            d = os.path.join(base, ev, ARCHIVO)
+            d = os.path.join(dentro(os.path.join(base, ev)), ARCHIVO)
             if not os.path.isdir(d):
                 continue
             if nombres is None:
@@ -786,7 +931,7 @@ def _archivos_de(raiz, tope=60000, segundos=4.0):
                 for e in it:
                     try:
                         if e.is_dir(follow_symlinks=False):
-                            if not e.name.startswith("."):
+                            if not e.name.startswith(".") and e.name != "METADATOS":
                                 pila.append(e.path)
                         elif e.is_file():
                             out.setdefault("%s|%d" % (e.name, e.stat().st_size), e.path)
@@ -954,7 +1099,7 @@ def poner_al_dia(raices, log=None):
         if not raices:
             return 0
         t0 = time.time()
-        guardado = _leer_gz(os.path.join(carpeta_evento(nombre_evento(raices)), "analisis.json.gz")).get("cache") or {}
+        guardado = _leer_gz(os.path.join(_suya(raices), "analisis.json.gz")).get("cache") or {}
         bases = [(os.path.normcase(r) + os.sep, r) for r in raices]
         por_raiz = {r: {} for r in raices}
         for k, v in guardado.items():
@@ -970,6 +1115,7 @@ def poner_al_dia(raices, log=None):
             if por_raiz[r]:
                 try:
                     n += _guardar_en_material(r, por_raiz[r], fuentes, dia)
+                    _a_la_vista(r, por_raiz[r], fuentes, dia)
                 except Exception:
                     pass
         if log and n:
@@ -993,7 +1139,7 @@ def guardar_estructura(nombre, datos, raices, en_material=True):
         raices = [os.path.abspath(r) for r in raices or () if r and os.path.isdir(r)]
         archivo = _limpio(nombre) + ".json"
         datos = dict(datos, v=ESTRUCTURA_V, plantilla=str(nombre), guardada=time.strftime("%Y-%m-%d %H:%M:%S"))
-        destinos = [os.path.join(carpeta_evento(nombre_evento(raices)), ESTRUCTURAS, archivo)]
+        destinos = [os.path.join(_suya(raices), ESTRUCTURAS, archivo)]
         if en_material and _escribe_material():
             destinos += [os.path.join(r, EN_MATERIAL, ESTRUCTURAS, archivo) for r in _fuera_de_datos(raices)]
         for d in destinos:
@@ -1007,13 +1153,53 @@ def guardar_estructura(nombre, datos, raices, en_material=True):
     return n
 
 
+# (25-dic, mejora 3080) dónde iría cada toma en los videos del programa: el plan que cuesta 23 a 38 s, una vez por evento
+PLAN = "plan_de_tomas.json"
+PLAN_V = 1
+
+
+def toma_id(d):
+    """Cómo se reconoce una toma para siempre: su nombre de cámara, la hora que le puso la cámara y lo que dura. Ni el nombre
+    que le pone el programa, ni su peso, ni su carpeta, ni la hora corregida aguantan. Sin nombre de cámara, por lo demás."""
+    nom = d.get("nombre_original")
+    if not nom:
+        try:
+            import analizar_material
+            nom = analizar_material._original_util(d.get("nombre") or os.path.basename(d.get("ruta") or ""))
+        except Exception:
+            nom = None
+    return "%s|%s|%d" % (str(nom or "").strip().lower().replace("|", "_"), str(d.get("hora_camara") or d.get("hora") or "")[:19],
+                         round(float(d.get("dur") or 0.0) * 10))
+
+
+def leer_plan(raices):
+    """{"tipo", "hecho": AAAA-MM-DD, "tomas": {toma_id: {"m": momento, "u": {video: [[segundo, desde]]}}}} o {}."""
+    try:
+        d = _leer_json(os.path.join(_suya(raices), PLAN))
+    except Exception:
+        try:                                         # (26-dic, mejora 3093) el que viaja con el material
+            import carpeta_material
+            d = carpeta_material.leer_evento(raices).get("plan") or {} if _mejora(3093) else {}
+        except Exception:
+            d = {}
+    return d if d.get("v") == PLAN_V and isinstance(d.get("tomas"), dict) else {}
+
+
+def guardar_plan(raices, plan):
+    try:
+        if activa() and leer_plan(raices).get("tomas") != plan.get("tomas"):
+            _guardar_json(os.path.join(_suya(raices), PLAN), dict(plan, v=PLAN_V))
+    except Exception:
+        pass
+
+
 def estructuras(raices):
     """{plantilla: su estructura guardada} de este evento: lo de junto al material y, si falta, lo de DATOS."""
     out = {}
     try:
         raices = [os.path.abspath(r) for r in raices or () if r and os.path.isdir(r)]
         carpetas = [os.path.join(r, EN_MATERIAL, ESTRUCTURAS) for r in raices]
-        carpetas.append(os.path.join(carpeta_evento(nombre_evento(raices)), ESTRUCTURAS))
+        carpetas.append(os.path.join(_suya(raices), ESTRUCTURAS))
         for c in carpetas:
             try:
                 nombres = os.listdir(c)
@@ -1152,7 +1338,7 @@ def capturas_guardar(origen, raices, videos=None):
         if not nombres:
             return 0
         raices = [os.path.abspath(r) for r in raices or () if r and os.path.isdir(r)]
-        destinos = [os.path.join(carpeta_evento(nombre_evento(raices)), CAPTURAS_DIR)]
+        destinos = [os.path.join(_suya(raices), CAPTURAS_DIR)]
         if _escribe_material():
             r = _raiz_de_videos(raices, videos)
             if r:
@@ -1194,8 +1380,8 @@ def capturas_recuperar(destino, raices, firma, log=None):
             pass
         raices = [os.path.abspath(r) for r in raices or () if r and os.path.isdir(r)]
         fuentes = [os.path.join(r, EN_MATERIAL, CAPTURAS_DIR) for r in _fuera_de_datos(raices)]
-        evento = _limpio(nombre_evento(_hojas(raices))) or "evento"
-        fuentes += [os.path.join(b, evento, CAPTURAS_DIR) for b in _bases()]
+        fuentes += [os.path.join(_suya(_hojas(raices)), CAPTURAS_DIR)]
+        fuentes += [os.path.join(dentro(os.path.join(b, _nombre_en_copia(raices))), CAPTURAS_DIR) for b in _bases()[1:]]
         for d in fuentes:
             try:
                 nombres = [f for f in _leer_json(os.path.join(d, "indice.json")).get("archivos") or []
@@ -1297,7 +1483,7 @@ def _huellas_al_dia(evento, suyas, por_raiz, en_material=True):
     """La huella del contenido de cada archivo del evento, en DATOS/metadatos/<EVENTO>/huellas_contenido.json.gz y junto
     al material. Lo ya sacado no se repite: por «nombre|tamaño» y, si el archivo cambió de nombre o ganó sus metadatos
     (_es_de), se queda con la que tenía. Con tope de tiempo por pasada. Devuelve cuántos archivos la llevan."""
-    ruta_c = os.path.join(carpeta_evento(evento), HUELLAS)
+    ruta_c = os.path.join(dentro(carpeta_evento(evento)), HUELLAS)
     antes = _leer_huellas(ruta_c)
     idx = _indice(antes)
     nuevo, fin = {}, None
@@ -1339,7 +1525,7 @@ def _huellas_guardadas(raices):
     fuentes = []
     for base in _bases():
         try:
-            fuentes += [(("central", os.path.join(base, ev)), os.path.join(base, ev, HUELLAS))
+            fuentes += [(("central", os.path.join(base, ev)), os.path.join(dentro(os.path.join(base, ev)), HUELLAS))
                         for ev in os.listdir(base)]
         except OSError:
             pass
@@ -1359,6 +1545,7 @@ def _analisis_de(fuente):
     """Los análisis guardados de una fuente, del más nuevo al más viejo: {clave: lo analizado}."""
     tipo, carpeta = fuente
     if tipo == "central":
+        carpeta = dentro(carpeta)
         candidatas, copias = [os.path.join(carpeta, "analisis.json.gz")], os.path.join(carpeta, "copias")
     else:
         candidatas, copias = [], os.path.join(carpeta, COPIAS_MATERIAL_DIR)
@@ -1494,6 +1681,13 @@ def _bases():
     return out
 
 
+def _nombre_en_copia(raices):
+    """Cómo se llama la carpeta de este evento (en la copia del otro disco se llama igual)."""
+    import carpeta_evento as ce
+    c = ce.de(_hojas(raices)) if ce.activa() else None
+    return os.path.basename(c) if c else _limpio(nombre_evento(_hojas(raices))) or "evento"
+
+
 def _copiar_arbol(origen, destino, res):
     for carpeta, _subs, fs in os.walk(origen):
         rel = os.path.relpath(carpeta, origen)
@@ -1539,7 +1733,7 @@ def copiar_a(destino, evento=None, raices=None, log=None):
         for ev in eventos:
             if os.path.isdir(os.path.join(origen, ev)):
                 _copiar_arbol(os.path.join(origen, ev), os.path.join(base, ev), res)
-                _podar(os.path.join(base, ev, "copias"), COPIAS)
+                _podar(os.path.join(dentro(os.path.join(base, ev)), "copias"), COPIAS)
         if evento:
             for r in _fuera_de_datos(raices):
                 junto = os.path.join(r, EN_MATERIAL)
@@ -1588,8 +1782,8 @@ def comprobar(raices, archivos=None):
         return res
     try:
         hojas = _hojas(raices)
-        evento = res["evento"] = nombre_evento(hojas)
-        carpeta = carpeta_evento(evento)
+        carpeta, evento = _suya(hojas), _nombre_en_copia(hojas)
+        res["evento"] = evento
         hoy = {}                                     # «nombre|tamaño» -> ruta
         if archivos is None:
             for r in hojas:
@@ -1712,7 +1906,7 @@ def archivar_viejos(simular=True, log=None):
         datos_nc = os.path.normcase(os.path.abspath(rutas.DATOS)) + os.sep
         viejos, vivos = [], {}
         for ev in sorted(os.listdir(base)):
-            carpeta = os.path.join(base, ev)
+            carpeta = dentro(os.path.join(base, ev))
             try:
                 estado = _leer_json(os.path.join(carpeta, "estado.json"))
                 guardado = _leer_gz(os.path.join(carpeta, "analisis.json.gz")).get("cache") or {}

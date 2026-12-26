@@ -2858,6 +2858,75 @@ def _momento_por_la_fase(items):
 SALIDA_TRAS_MIN = 10          # la salida de los novios llega, a lo más, estos minutos después de la última toma de la ceremonia
 
 
+LUGAR_CEREMONIA_MIN = 3       # tomas de ceremonia (con su GPS) para decir «la ceremonia fue aquí»
+LUGAR_ENTRE_MIN = 45.0        # una toma sin GPS entre dos del mismo sitio, a menos de esto una de otra, se grabó allí
+
+
+def _momento_por_el_lugar(items):
+    """(25-dic, mejora 3084; VISTO en la boda 62: 4 videos y 25 fotos de las 15:32 a las 15:44 —los papás poniéndole el velo a la
+    novia, la salida de la casa y el carro— eran «CEREMONIA»; la iglesia empieza a las 15:51) ANTES DE LLEGAR AL LUGAR DE LA
+    CEREMONIA NO HAY CEREMONIA: si el GPS de una toma es el del sitio donde se arreglan, y la ceremonia fue en otro, esa toma es de los
+    preparativos aunque la novia ya lleve el velo. Las fotos, sin GPS, siguen al video más cercano (_por_lo_visto). No se toca
+    si allí hubo tanta ceremonia como preparativos (una boda civil en casa) ni una toma con anillos, votos o altar. -> cuántas."""
+    if not _mejora(3084):
+        return 0
+    try:
+        import derivados
+        gps = derivados._gps_de(items)
+        vs = sorted(((_dt(i), i) for i in items if id(i) in gps and i.get("tipo") != "foto" and i.get("reloj") != "dudoso"
+                     and _dt(i) is not None and (gps[id(i)][2] is None or gps[id(i)][2] <= derivados.PRECISION_MAX_M)),
+                    key=lambda x: x[0])
+        de, _centros = derivados._agrupar([(gps[id(i)][0], gps[id(i)][1]) for _d, i in vs])
+    except Exception:
+        return 0
+    # las que no traen GPS (el dron, la otra cámara) entre dos que sí del mismo sitio: estaban allí
+    firmes = [(d, i, g) for (d, i), g in zip(vs, de) if g is not None]
+    suyas, juntas = {id(i) for _d, i in vs}, list(firmes)
+    for i in items:
+        d = _dt(i) if i.get("tipo") != "foto" and id(i) not in suyas and i.get("reloj") != "dudoso" else None
+        k = next((k for k, x in enumerate(firmes) if x[0] > d), 0) if d is not None else 0
+        if k and firmes[k - 1][2] == firmes[k][2] and \
+                (firmes[k][0] - firmes[k - 1][0]).total_seconds() <= 60.0 * LUGAR_ENTRE_MIN:
+            juntas.append((d, i, firmes[k][2]))
+    juntas.sort(key=lambda x: x[0])
+    vs, de = [(d, i) for d, i, _g in juntas], [g for _d, _i, g in juntas]
+
+    def momento(i):
+        return str((i.get("ia") or {}).get("momento") or "").upper()
+    cuenta = {}
+    for (_d, i), g in zip(vs, de):
+        if g is not None and momento(i) in MOMENTOS:
+            cuenta.setdefault(g, dict.fromkeys(MOMENTOS, 0))[momento(i)] += 1
+    if len(cuenta) < 2:
+        return 0
+    donde = max(sorted(cuenta), key=lambda g: cuenta[g]["IGLESIA"])
+    de_ceremonia = [d for (d, i), g in zip(vs, de) if g == donde and momento(i) == "IGLESIA"]
+    if len(de_ceremonia) < LUGAR_CEREMONIA_MIN or 2 * len(de_ceremonia) < sum(cuenta[donde].values()):
+        return 0
+    medio, n = de_ceremonia[len(de_ceremonia) // 2], 0
+    if 4 * (cuenta[donde]["MAQUILLAJE"] + cuenta[donde]["FIESTA"]) <= cuenta[donde]["IGLESIA"]:
+        # y al revés: en un sitio donde solo hubo ceremonia, lo que parecía otra cosa (los invitados esperando en la puerta, la
+        # novia de espaldas camino a la entrada) también es de la ceremonia. Hasta la última: después, el GPS del teléfono tarda en
+        # enterarse de que ya se fueron (VISTO: el callejón con humo, camino a la casa, 25 min después)
+        for (d, i), g in zip(vs, de):
+            if g == donde and d <= de_ceremonia[-1] and momento(i) != "IGLESIA":
+                i["ia"] = dict(i.get("ia") or {}, momento="IGLESIA",
+                               momento_1=(i.get("ia") or {}).get("momento_1") or (i.get("ia") or {}).get("momento"))
+                n += 1
+    for (d, i), g in zip(vs, de):
+        # antes, en el sitio donde se arreglan: preparativos; después, en el de la fiesta (o de vuelta en casa): fiesta
+        otro = "MAQUILLAJE" if d < medio else "FIESTA" if d > de_ceremonia[-1] else None
+        if g is None or g == donde or otro is None or momento(i) != "IGLESIA" or cuenta[g][otro] <= cuenta[g]["IGLESIA"]:
+            continue
+        ia = i["ia"]
+        if (ia.get("detalle") or {}).get("clave") in ("anillos", "votos", "beso", "firma") or \
+                {"altar", "bancas"} & set(ia.get("etiquetas") or ()):
+            continue
+        i["ia"] = dict(ia, momento=otro, momento_1=ia.get("momento_1") or ia.get("momento"), en_casa=otro == "MAQUILLAJE")
+        n += 1
+    return n
+
+
 def _salida_de_la_ceremonia(items):
     """(24-dic, mejora 2919; VISTO en una ceremonia civil hecha en el salón de la fiesta: el beso con chispas y la salida por el
     pasillo, un minuto después de los anillos, eran para la IA «bailando en la recepción») LA SALIDA ES DE LA CEREMONIA: si de
@@ -3789,6 +3858,7 @@ def clasificar(items, base, log=print):
             cfg = {}
     fecha, avisos = _relojes_basicos(items, cfg.get("ajuste_horas"))
     _momento_por_la_fase(items)                      # (22-dic, mejora 2593) la fase corrige el momento de la 1.ª mirada
+    _momento_por_el_lugar(items)                     # (25-dic, mejora 3084) y el sitio: en su casa aún no hay ceremonia
     _claves_con_acciones(items)                      # (1-dic) X-CLIP confirma o quita lo de CLIP en los videos
     _claves_unicas(items)                            # (1-dic) el vals, el pastel, la bendicion: una vez
     z = _normalizador(items)
@@ -3882,6 +3952,7 @@ def clasificar(items, base, log=print):
         avisos = [a for a in avisos if not any(a.startswith(c + ": el reloj estaba mal; la puse en hora por el SONIDO")
                                                for c in malas)]
     avisos += desmentidas
+    _momento_por_el_lugar(items)                         # (3084) otra vez: ya están en hora las cámaras que no lo estaban
     _segun_lo_que_ve(items, fecha)
     # excepciones a mano, descartes, zonas inutiles y videos largos que cruzan de un momento a otro
     for it in items:
@@ -4272,6 +4343,94 @@ def _carpeta_de(ruta):
     return " / ".join(partes[-3:])
 
 
+class _Sugerencias:
+    """(25-dic, mejora 3080; la persona: «lo analizado no se repite, por ley»; MEDIDO en la boda 62 ya analizada: 23 a 38 s de
+    plan y 834 a 864 archivos escritos en CADA rearmado) Lo que se escribe de una toma y sale del PLAN de los videos
+    (PLANTILLAS, color y ruido sugeridos), aparte de lo que es suyo. Primero se mira qué archivos hay que escribir por algo
+    suyo; el plan se pide solo si hay alguno, y se guarda con el evento (boveda.guardar_plan): se vuelve a planear si entra
+    un video que ese plan no conoce, no porque se elija otra plantilla ni porque el programa se actualice."""
+
+    def __init__(self, items, fecha, log, huellas):
+        self.items, self.fecha, self.log, self.huellas = items, fecha, log, huellas
+        self.mod, self.tipo = _receta()
+        self.todo, self.hecho = {}, ""
+
+    def propias(self):
+        """{ruta: papel y cortes}: de cada toma, sin planear nada."""
+        try:
+            return {k: {"papel": n.get("papel") or "", "cortes": n.get("texto") or ""}
+                    for k, n in self.mod.cortes(self.items, self.tipo).items()}
+        except Exception:
+            return {}
+
+    def _de_antes(self):
+        """El plan que dejó una versión anterior (metadatos_huellas.json, por ruta): también vale."""
+        usos = self.huellas.get("usos_planes")
+        if not isinstance(usos, dict) or not usos:
+            return {}
+        import boveda
+        tomas = {boveda.toma_id(it): {"m": it.get("momento"), "u": usos.get(os.path.normcase(it["ruta"])) or {}}
+                 for it in self.items if it.get("ruta")}
+        en_plan = sum(1 for t in tomas.values() if t["u"])
+        return {"tipo": self.tipo, "tomas": tomas} if en_plan >= 0.5 * len(usos) else {}
+
+    def preparar(self, pendientes):
+        """`pendientes`: [(toma, ¿el archivo ya trae PLANTILLAS?)] de lo que se va a escribir."""
+        import boveda
+        import time as _tr
+        try:
+            plan = boveda.leer_plan(_raices()) or self._de_antes()
+            tomas = plan.get("tomas") if plan.get("tipo") == self.tipo else None
+            tomas = tomas if isinstance(tomas, dict) else {}
+            nuevas = [it for it, trae in pendientes if not trae and not it.get("descartar")
+                      and (it.get("tipo") != "foto" or not tomas) and boveda.toma_id(it) not in tomas]
+            if nuevas and self.fecha:
+                t_r = _tr.time()
+                self.mod.calcular({"items": self.items, "fecha": self.fecha}, self.tipo, con_cortes=False)
+                usos = getattr(self.mod.calcular, "usos_planes", None) or {}
+                tomas = {boveda.toma_id(it): {"m": it.get("momento"), "u": usos.get(os.path.normcase(it["ruta"])) or {}}
+                         for it in self.items if it.get("ruta")}
+                plan = {"tipo": self.tipo, "tomas": tomas, "hecho": _tr.strftime("%Y-%m-%d")}
+                if _tr.time() - t_r >= 5:
+                    self.log("Dónde iría cada toma (para sus metadatos), calculado en %.0f s; queda guardado con el evento."
+                             % (_tr.time() - t_r))
+            if plan.get("tomas"):
+                boveda.guardar_plan(_raices(), plan)
+            usos, sin_plan = {}, set()
+            for it in self.items:
+                k = os.path.normcase(it.get("ruta") or "")
+                t = tomas.get(boveda.toma_id(it))
+                if t and t.get("m") == it.get("momento") and not it.get("descartar"):
+                    usos[k] = t.get("u") or {}
+                elif not it.get("descartar"):
+                    sin_plan.add(k)                  # el plan no la conoce o era de otro momento: no se dice nada
+            self.todo = self.mod.calcular({"items": self.items, "fecha": self.fecha}, self.tipo, usos_planes=usos,
+                                          con_cortes=False, sin_plan=sin_plan)
+            self.hecho = str(plan.get("hecho") or "")
+        except Exception as ex:
+            self.log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
+
+    def de(self, k, propia, ya):
+        """La receta entera de la toma `k`; lo que hoy no se sabe se queda como lo traía el archivo."""
+        import metadatos
+        r = dict(self.todo.get(k) or {}, **(propia or {}))
+        if not r.get("usos"):
+            r["usos"] = metadatos.grupo((ya or {}).get("comentario"), "PLANTILLAS")
+        elif self.hecho and " (plan del " not in r["usos"] and not r["usos"].startswith("no entra"):
+            a, m, d = self.hecho.split("-")
+            r["usos"] += " (plan del %d-%s-%s)" % (int(d), metadatos.MESES[int(m) - 1], a)
+        return r
+
+
+def _nombre_para_metadatos(fecha):
+    """(mejora 3081) El nombre que el armado le va a poner a este evento (motor._nombre_evento), antes de que lo anote."""
+    try:
+        import motor
+        return motor.evento_de_ahora(fecha)
+    except Exception:
+        return ""
+
+
 def _metadatos_visibles(cache, items, log, fecha=None):
     """(18-nov, la persona: «no hay metadatos en los videos y deberían estar») Lo que se entiende de cada VIDEO queda
     escrito dentro del archivo original como etiquetas normales (titulo y comentario que se ven en Propiedades >
@@ -4304,8 +4463,12 @@ def _metadatos_visibles(cache, items, log, fecha=None):
     except Exception:
         huellas = {}
     archivos_h = dict(huellas.get("archivos") or {})
-    recetas = {}
+    recetas, sugiere = {}, None
     try:                                         # en que plantilla y minuto iria cada toma, su color y su ruido
+        if _mejora(3080):
+            sugiere = _Sugerencias(items, fecha, log, huellas)
+            recetas, huellas = sugiere.propias(), {}
+            raise StopIteration
         mod, tipo = _receta()
         llave = _llave_receta(items, fecha, tipo, mod)
         if huellas.get("llave") == llave and isinstance(huellas.get("receta"), dict):
@@ -4323,8 +4486,11 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                        "usos_planes": getattr(mod.calcular, "usos_planes", None)}
             if _tr.time() - t_r >= 5:
                 log("Dónde iría cada toma (para sus metadatos), calculado en %.0f s." % (_tr.time() - t_r))
+    except StopIteration:
+        pass
     except Exception as ex:
         log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
+    ULTIMO.update(campos={}, recetas=recetas)
     # (24-nov) la nitidez tipica de cada camara (videos) y de las fotos del evento: contra eso se nombra el enfoque y
     # se dan las estrellas (una GoPro gran angular mide la mitad que una camara con tele y no por eso esta desenfocada)
     def mediana(xs):
@@ -4344,8 +4510,9 @@ def _metadatos_visibles(cache, items, log, fecha=None):
     import time as _time
     t0 = _time.time()
 
-    def uno(it):
-        """Una toma: -> None (nada que anotar), "fallo" o (normcase, [tamaño, mtime, huella], escrito, cambio|None)."""
+    def uno(it, solo_mirar=False):
+        """Una toma: -> None (nada que anotar), "fallo" o (normcase, [tamaño, mtime, huella], escrito, cambio|None).
+        solo_mirar: si hay que escribirla, en vez de escribirla devuelve ("escribir", it, ¿trae PLANTILLAS?)."""
         ruta = it["ruta"]
         try:
             k = _clave(ruta)
@@ -4358,7 +4525,9 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                 "nit": refs.get((it.get("camara") or "?", it.get("ancho"), it.get("tipo")))}
             ref.update(ref_ia.get("foto" if it.get("tipo") == "foto" else "video") or {})
             campos = metadatos.campos_de(it, voces.get(k), personas.get(k), recetas.get(os.path.normcase(ruta)), ref)
-            hc = _huella_campos(campos)
+            if ULTIMO["campos"] is not None:
+                ULTIMO["campos"][os.path.normcase(ruta)] = campos
+            hc = _huella_campos(campos if sugiere is None else metadatos.lo_propio(campos))
             st = os.stat(ruta)
             nc = os.path.normcase(ruta)
             if archivos_h.get(nc) == [st.st_size, st.st_mtime_ns, hc]:
@@ -4366,9 +4535,14 @@ def _metadatos_visibles(cache, items, log, fecha=None):
             ya = metadatos.leer(ruta)
             if metadatos.al_dia(ruta, campos, ya):   # (ya lo lleva: titulo, comentario, etiquetas y estrellas)
                 return nc, [st.st_size, st.st_mtime_ns, hc], False, None
+            if solo_mirar:
+                return "escribir", it, bool(metadatos.grupo((ya or {}).get("comentario"), "PLANTILLAS"))
+            if sugiere is not None:              # ahora sí, con lo que dice el plan
+                campos = metadatos.campos_de(it, voces.get(k), personas.get(k), sugiere.de(nc, recetas.get(nc), ya), ref)
             antes = st.st_size
             if not metadatos.escribir(ruta, campos):
-                return None
+                # (25-dic, mejora 3080) no se deja (los datos van delante del video): se anota y no se intenta en cada armado
+                return None if sugiere is None else (nc, [st.st_size, st.st_mtime_ns, hc], False, None)
             st = os.stat(ruta)
             return (nc, [st.st_size, st.st_mtime_ns, hc], True,
                     (ruta, antes, st.st_size) if st.st_size != antes else None)
@@ -4386,12 +4560,22 @@ def _metadatos_visibles(cache, items, log, fecha=None):
             juntos = rendimiento.a_la_vez(1, 4, 0.25)
     except Exception:
         pass
-    if juntos > 1 and len(tomas) > 8:
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor(juntos) as ex:
-            resultados = list(ex.map(uno, tomas))
-    else:
-        resultados = [uno(it) for it in tomas]
+    def correr(f, xs):
+        if juntos > 1 and len(xs) > 8:
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(juntos) as ex:
+                return list(ex.map(f, xs))
+        return [f(x) for x in xs]
+    if sugiere is None:
+        resultados = correr(uno, tomas)
+    else:                                        # (mejora 3080) primero qué hay que escribir; el plan, solo si hay algo
+        resultados = correr(lambda it: uno(it, True), tomas)
+        faltan = [r[1:] for r in resultados if r and r[0] == "escribir"]
+        resultados = [r for r in resultados if not (r and r[0] == "escribir")]
+        if faltan:
+            sugiere.preparar(faltan)
+            t0 = _time.time()
+            resultados += correr(uno, [it for it, _trae in faltan])
     for r in resultados:
         if r == "fallo":
             fallos += 1
@@ -4587,7 +4771,38 @@ def _guardar_archivo(cache):
 _AVISADAS_SOLO_LECTURA = set()
 
 
-def _guardar_fichas(cache):
+def _incrustar_lo_nuevo(cache):
+    """(25-dic, mejora 3080) El análisis dentro de cada archivo (flujo «:trailer»), solo en los que cambió: cada armado volvía a
+    grabar los 865 en cada una de sus tres pasadas. Lo ya grabado, en incrustados.json: [tamaño, fecha, huella] por ruta."""
+    import hashlib
+    ruta_i = os.path.join(rutas.ANALISIS, "incrustados.json")
+    try:
+        with open(ruta_i, encoding="utf-8") as f:
+            hechos = json.load(f)
+    except Exception:
+        hechos = {}
+    cambio = False
+    for v in list(cache.values()):
+        ruta = v.get("ruta") if isinstance(v, dict) else None
+        if not ruta or v.get("error"):
+            continue
+        try:
+            st, k = os.stat(ruta), os.path.normcase(ruta)
+            marca = [st.st_size, st.st_mtime_ns, hashlib.sha1(json.dumps(v, ensure_ascii=False).encode("utf-8", "replace")).hexdigest()[:16]]
+            if hechos.get(k) == marca and os.path.exists(ruta + FLUJO):
+                continue
+            if _incrustar(v):
+                hechos[k], cambio = marca, True
+        except Exception:
+            continue
+    if cambio:
+        try:
+            _guardar_json(ruta_i, hechos, indent=None)
+        except Exception:
+            pass
+
+
+def _guardar_fichas(cache, log=None):
     """Cada carpeta del evento guarda el analisis de SUS archivos (nombre + tamaño: sirve aunque se mueva la carpeta).
     (mejora 996) Devuelve las carpetas que no admitieron la ficha (su ficha quedó en DATOS/fichas)."""
     aparte = []
@@ -4595,11 +4810,13 @@ def _guardar_fichas(cache):
         _guardar_archivo(cache)
     except Exception:
         pass
-    for v in list(cache.values()):               # al terminar, cada archivo se lleva su analisis completo (con el oido)
+    if _mejora(3080) and os.name == "nt" and escribir_en_material():
+        _incrustar_lo_nuevo(cache)
+    for v in list(cache.values()) if not _mejora(3080) else ():     # al terminar, cada archivo se lleva su analisis completo
         if isinstance(v, dict) and v.get("ruta") and os.path.exists(v["ruta"]):
             _incrustar(v)
     if not escribir_en_material():               # (15-dic) prueba en seco: la ficha y el .csv solo en DATOS (la caché)
-        _a_la_boveda(cache, False)
+        _a_la_boveda(cache, False, log)
         return aparte
     items_g = _items_guardados() if _mejora(1981) else None
     for raiz in _raices():
@@ -4630,16 +4847,48 @@ def _guardar_fichas(cache):
                     aparte.append(raiz)
                 except Exception:
                     pass
-    _a_la_boveda(cache, True)
+    _a_la_boveda(cache, True, log)
     return aparte
 
 
-def _a_la_boveda(cache, en_material):
+ULTIMO = {"campos": None, "recetas": None}       # (3089) lo que _metadatos_visibles acaba de sacar de cada toma: no se saca otra vez
+
+
+def _decir_evento(fecha):
+    """(25-dic, mejoras 3081 y 3088) El nombre que va a llevar este evento, a quien escribe con él: los metadatos y su carpeta."""
+    nombre = _nombre_para_metadatos(fecha)
+    try:
+        import carpeta_evento
+        import metadatos
+        metadatos.poner_evento(nombre if _mejora(3081) else "")
+        carpeta_evento.poner_evento(nombre)
+    except Exception:
+        pass
+
+
+def _para_leer(res, log=None):
+    """(25-dic, mejora 3089) RESUMEN.txt y TOMAS.csv en la carpeta de metadatos del evento."""
+    try:
+        import carpeta_evento
+        import motor
+        recetas, tipo = ULTIMO["recetas"], motor.leer_estado().get("tipo_evento") or "xv"
+        if recetas is None:
+            recetas = _Sugerencias(res["items"], None, None, {}).propias()
+        fecha = motor.fecha_evento() or str(res.get("fecha") or "")
+        carpeta_evento.legible(_raices(), res["items"], ULTIMO["campos"], recetas, fecha, tipo)
+        import carpeta_material                  # (26-dic, mejora 3092) y la carpeta METADATOS de cada carpeta de material
+        carpeta_material.escribir(_raices(), res["items"], ULTIMO["campos"], recetas, fecha, tipo, log)
+    except Exception:
+        pass
+    ULTIMO.update(campos=None, recetas=None)
+
+
+def _a_la_boveda(cache, en_material, log=None):
     """(20-dic, mejora 2379) La bóveda de metadatos (boveda.py): el análisis del evento con copias fechadas en
     DATOS/metadatos/<EVENTO> y, junto al material, las huellas, cortes y giros de SUS archivos. No lanza nunca."""
     try:
         import boveda
-        boveda.guardar(cache, _raices(), en_material)
+        boveda.guardar(cache, _raices(), en_material, log)
     except Exception:
         pass
 
@@ -6525,6 +6774,18 @@ def _momentos_del_evento(items, log):
     return quitados
 
 
+def _con_personas(items):
+    """(25-dic, mejora 3082; MEDIDO en la boda 62: «sale la persona festejada» iba y venía entre pasadas y 422 archivos se
+    escribían otra vez) Quién sale en cada toma, siempre lo que dice personas.json: hasta ahora lo llevaba la caché solo si un
+    armado de antes lo había dejado puesto, y los datos derivados y los metadatos salían distintos según el camino."""
+    try:
+        import escenas_ia
+        import motor
+        escenas_ia.aplicar_personas(items, None, motor.leer_estado().get("tipo_evento") or "xv")
+    except Exception:
+        pass
+
+
 def _organizar(cache, lista, base, log):
     """Del material medido (cache) a la lista ordenada y clasificada que usan las plantillas."""
     vivos = {_clave(r) for _, r in lista}
@@ -6545,6 +6806,8 @@ def _organizar(cache, lista, base, log):
             malos.append("%s (sin duración)" % d["nombre"])
             continue
         items.append(d)
+    if _mejora(3082):
+        _con_personas(items)
     if _mejora(2337):
         _momentos_del_evento(items, log)
     for m in malos:
@@ -6707,6 +6970,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     cache = _leer_cache()
     recuperadas, mios = 0, dict(cache)
     if not os.environ.get("TRAILER_SIN_RECUPERAR"):          # (1.8.2) las pruebas «desde cero» no lo recuperan
+        try:                                # (26-dic, mejora 3093) sin «.trailer» (lo oculto no se copió): de METADATOS
+            import carpeta_material
+            carpeta_material.devolver(cache, _raices(), log)
+            carpeta_material.decisiones(_raices(), log)
+        except Exception:
+            pass
         recuperadas = _leer_fichas(cache)   # (17-nov) el analisis que viaja con el material («.trailer» en su carpeta)
         recuperadas += _leer_incrustados(cache, lista)      # y el incrustado en cada archivo
         try:                                # (20-dic, mejora 2379) y lo que falte, de la bóveda de metadatos
@@ -6982,6 +7251,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     _t0 = _time.time()
     _punto_de_guardado(cache, True)             # por si lo que sigue falla: lo analizado ya esta a salvo
     cache, res = _organizar(cache, lista, base, log)
+    _decir_evento(res.get("fecha"))
     if _time.time() - _t0 >= 5:                 # (7-dic) lo que pasaba aqui era callado (194 s sin decir nada)
         log("Lo analizado guardado y ordenado en %.0f s." % (_time.time() - _t0))
     try:                                        # (21-dic) lo que las mejoras 2413-2452 miden del archivo (ffmpeg)
@@ -7003,7 +7273,9 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     except Exception as ex:
         log("Aviso: no se pudieron escribir los metadatos en los videos (%s)" % ex)
     _guardar(cache, res)
-    aparte = _guardar_fichas(cache)
+    aparte = _guardar_fichas(cache, log)
+    if not SIN_METADATOS.get("si") and res.get("items"):
+        _para_leer(res, log)
     if aparte and os.path.normcase(str(aparte)) not in _AVISADAS_SOLO_LECTURA:     # (mejora 996) una vez
         _AVISADAS_SOLO_LECTURA.add(os.path.normcase(str(aparte)))
         log("Aviso: %s no deja escribir (¿tarjeta con candado o carpeta de red?): el análisis quedó guardado en el "
