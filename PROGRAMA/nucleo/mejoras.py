@@ -2611,3 +2611,15 @@ registrar(3081, "Los metadatos salen ya con el nombre del evento", True,
 registrar(3082, "Quién sale en cada toma, siempre igual", True,
           "(25-dic, MEDIDO: 422 archivos reescritos porque «sale la persona festejada» iba y venía) las personas de cada toma se "
           "toman siempre de lo reconocido, desde la primera pasada. Apagada, como antes")
+registrar(3083, "Las palabras de cada tipo de evento, también en una boda", True,
+          "(25-dic, VISTO en la boda 62: «una maquilladora aplica maquillaje a la festejada», «fiesta de quinceañera») en una boda se "
+          "dice novia y novios, como en una XV se dice festejada. Vale para lo ya analizado. Apagada, como lo dijo la IA")
+registrar(3084, "Antes de llegar a la iglesia no hay ceremonia", True,
+          "(25-dic, VISTO en esa boda: los papás poniéndole el velo en su casa, la salida y el carro eran «ceremonia») el GPS dice dónde "
+          "se arregla la novia y dónde es la ceremonia. Apagada, solo lo que ve la IA")
+registrar(3085, "Una sola frase por toma, y que no se contradiga", True,
+          "(25-dic, MIRADAS 137 tomas) el título, el resumen y el nombre dicen lo mismo: lo que pasa de principio a fin, sin «la cámara "
+          "se mueve» ni «salen de la iglesia» antes de la ceremonia. Apagada, como antes")
+registrar(3086, "Un nombre que dice algo falso se corrige", True,
+          "(25-dic) si el nombre de un archivo lleva una palabra de otro tipo de evento o contradice lo que se sabe de la toma, se "
+          "renombra una vez. Apagada, el nombre puesto no cambia por eso")

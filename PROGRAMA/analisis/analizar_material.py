@@ -2858,6 +2858,74 @@ def _momento_por_la_fase(items):
 SALIDA_TRAS_MIN = 10          # la salida de los novios llega, a lo más, estos minutos después de la última toma de la ceremonia
 
 
+LUGAR_CEREMONIA_MIN = 3       # tomas de ceremonia (con su GPS) para decir «la ceremonia fue aquí»
+LUGAR_ENTRE_MIN = 45.0        # una toma sin GPS entre dos del mismo sitio, a menos de esto una de otra, se grabó allí
+
+
+def _momento_por_el_lugar(items):
+    """(25-dic, mejora 3084; VISTO en la boda 62: 4 videos y 25 fotos de las 15:32 a las 15:44 —los papás poniéndole el velo a la
+    novia, la salida de la casa y el carro— eran «CEREMONIA»; la iglesia empieza a las 15:51) ANTES DE LLEGAR AL LUGAR DE LA
+    CEREMONIA NO HAY CEREMONIA: si el GPS de una toma es el del sitio donde se arreglan, y la ceremonia fue en otro, esa toma es de los
+    preparativos aunque la novia ya lleve el velo. Las fotos, sin GPS, siguen al video más cercano (_por_lo_visto). No se toca
+    si allí hubo tanta ceremonia como preparativos (una boda civil en casa) ni una toma con anillos, votos o altar. -> cuántas."""
+    if not _mejora(3084):
+        return 0
+    try:
+        import derivados
+        gps = derivados._gps_de(items)
+        vs = sorted(((_dt(i), i) for i in items if id(i) in gps and i.get("tipo") != "foto" and i.get("reloj") != "dudoso"
+                     and _dt(i) is not None and (gps[id(i)][2] is None or gps[id(i)][2] <= derivados.PRECISION_MAX_M)),
+                    key=lambda x: x[0])
+        de, _centros = derivados._agrupar([(gps[id(i)][0], gps[id(i)][1]) for _d, i in vs])
+    except Exception:
+        return 0
+    # las que no traen GPS (el dron, la otra cámara) entre dos que sí del mismo sitio: estaban allí
+    firmes = [(d, i, g) for (d, i), g in zip(vs, de) if g is not None]
+    suyas, juntas = {id(i) for _d, i in vs}, list(firmes)
+    for i in items:
+        d = _dt(i) if i.get("tipo") != "foto" and id(i) not in suyas and i.get("reloj") != "dudoso" else None
+        k = next((k for k, x in enumerate(firmes) if x[0] > d), 0) if d is not None else 0
+        if k and firmes[k - 1][2] == firmes[k][2] and \
+                (firmes[k][0] - firmes[k - 1][0]).total_seconds() <= 60.0 * LUGAR_ENTRE_MIN:
+            juntas.append((d, i, firmes[k][2]))
+    juntas.sort(key=lambda x: x[0])
+    vs, de = [(d, i) for d, i, _g in juntas], [g for _d, _i, g in juntas]
+
+    def momento(i):
+        return str((i.get("ia") or {}).get("momento") or "").upper()
+    cuenta = {}
+    for (_d, i), g in zip(vs, de):
+        if g is not None and momento(i) in MOMENTOS:
+            cuenta.setdefault(g, dict.fromkeys(MOMENTOS, 0))[momento(i)] += 1
+    if len(cuenta) < 2:
+        return 0
+    donde = max(sorted(cuenta), key=lambda g: cuenta[g]["IGLESIA"])
+    de_ceremonia = [d for (d, i), g in zip(vs, de) if g == donde and momento(i) == "IGLESIA"]
+    if len(de_ceremonia) < LUGAR_CEREMONIA_MIN or 2 * len(de_ceremonia) < sum(cuenta[donde].values()):
+        return 0
+    medio, n = de_ceremonia[len(de_ceremonia) // 2], 0
+    if 4 * (cuenta[donde]["MAQUILLAJE"] + cuenta[donde]["FIESTA"]) <= cuenta[donde]["IGLESIA"]:
+        # y al revés: en un sitio donde solo hubo ceremonia, lo que parecía otra cosa (los invitados esperando en la puerta, la
+        # novia de espaldas camino a la entrada) también es de la ceremonia. Hasta la última: después, el GPS del teléfono tarda en
+        # enterarse de que ya se fueron (VISTO: el callejón con humo, camino a la casa, 25 min después)
+        for (d, i), g in zip(vs, de):
+            if g == donde and d <= de_ceremonia[-1] and momento(i) != "IGLESIA":
+                i["ia"] = dict(i.get("ia") or {}, momento="IGLESIA",
+                               momento_1=(i.get("ia") or {}).get("momento_1") or (i.get("ia") or {}).get("momento"))
+                n += 1
+    for (d, i), g in zip(vs, de):
+        if g is None or g == donde or d >= medio or momento(i) != "IGLESIA" or \
+                cuenta[g]["MAQUILLAJE"] <= cuenta[g]["IGLESIA"]:
+            continue
+        ia = i["ia"]
+        if (ia.get("detalle") or {}).get("clave") in ("anillos", "votos", "beso", "firma") or \
+                {"altar", "bancas"} & set(ia.get("etiquetas") or ()):
+            continue
+        i["ia"] = dict(ia, momento="MAQUILLAJE", momento_1=ia.get("momento_1") or ia.get("momento"), en_casa=True)
+        n += 1
+    return n
+
+
 def _salida_de_la_ceremonia(items):
     """(24-dic, mejora 2919; VISTO en una ceremonia civil hecha en el salón de la fiesta: el beso con chispas y la salida por el
     pasillo, un minuto después de los anillos, eran para la IA «bailando en la recepción») LA SALIDA ES DE LA CEREMONIA: si de
@@ -3789,6 +3857,7 @@ def clasificar(items, base, log=print):
             cfg = {}
     fecha, avisos = _relojes_basicos(items, cfg.get("ajuste_horas"))
     _momento_por_la_fase(items)                      # (22-dic, mejora 2593) la fase corrige el momento de la 1.ª mirada
+    _momento_por_el_lugar(items)                     # (25-dic, mejora 3084) y el sitio: en su casa aún no hay ceremonia
     _claves_con_acciones(items)                      # (1-dic) X-CLIP confirma o quita lo de CLIP en los videos
     _claves_unicas(items)                            # (1-dic) el vals, el pastel, la bendicion: una vez
     z = _normalizador(items)
@@ -3882,6 +3951,7 @@ def clasificar(items, base, log=print):
         avisos = [a for a in avisos if not any(a.startswith(c + ": el reloj estaba mal; la puse en hora por el SONIDO")
                                                for c in malas)]
     avisos += desmentidas
+    _momento_por_el_lugar(items)                         # (3084) otra vez: ya están en hora las cámaras que no lo estaban
     _segun_lo_que_ve(items, fecha)
     # excepciones a mano, descartes, zonas inutiles y videos largos que cruzan de un momento a otro
     for it in items:

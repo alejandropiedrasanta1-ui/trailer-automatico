@@ -288,14 +288,29 @@ def _lugares(items, log):
         votos = [_ia_mom(it) for it in suyos if _ia_mom(it)] or [it.get("momento") for it in suyos
                                                                   if it.get("momento") in MOMENTOS]
         mom = max(sorted(set(votos)), key=votos.count) if votos else None
-        lugares.append({"n": n + 1, "mom": mom, "gps": len(suyos), "desde": _hhmm(_dt(suyos[0])),
+        moms = [m for m in MOMENTOS if votos.count(m) >= max(2, 0.15 * len(votos))]
+        lugares.append({"n": n + 1, "mom": mom, "moms": moms, "gps": len(suyos), "desde": _hhmm(_dt(suyos[0])),
                         "hasta": _hhmm(_dt(suyos[-1])),
                         "m": [int(round(_metros(centros[n], c))) for c in centros]})
+    if _mejora(3084):
+        # (25-dic; VISTO en la boda 62: la casa de la novia —donde se arregla y donde la familia los bendice— contaba como
+        # «fiesta»: 31 tomas del maquillaje salían «Salón» y con un testigo en contra) un sitio puede ser de dos momentos
+        for lg in lugares:
+            if "MAQUILLAJE" in lg["moms"] and "FIESTA" in lg["moms"] and any(
+                    o is not lg and o["mom"] in ("IGLESIA", "FIESTA") for o in lugares):
+                lg["es"] = "Casa"
+
+    def del_lugar(it, g):
+        if lugares[g]["mom"]:
+            it["der"]["lugar_mom"] = lugares[g]["mom"]
+        if lugares[g].get("es"):
+            it["der"]["lugar_es"] = lugares[g]["es"]
+        if _mejora(3084) and len(lugares[g]["moms"]) > 1:
+            it["der"]["lugar_moms"] = list(lugares[g]["moms"])
     for it, g in zip(anclas, de):
         if g is not None:
             it["der"].update(lugar=g + 1, lugar_por="gps")
-            if lugares[g]["mom"]:
-                it["der"]["lugar_mom"] = lugares[g]["mom"]
+            del_lugar(it, g)
     # ---- el traslado: entre dos archivos con GPS seguidos de lugares distintos, el hueco más largo sin ninguna toma
     firmes = [(it, g) for it, g in zip(anclas, de) if g is not None]
     cambios = [(a, b) for a, b in zip(firmes, firmes[1:]) if a[1] != b[1]]
@@ -349,8 +364,7 @@ def _lugares(items, log):
                 if d > HEREDA_MAX_MIN * 60.0:
                     continue                              # muy lejos de todo lo que tiene GPS: no se sabe
             it["der"].update(lugar=g + 1, lugar_por="cercano", lugar_min=round(d / 60.0, 1))
-            if lugares[g]["mom"]:
-                it["der"]["lugar_mom"] = lugares[g]["mom"]
+            del_lugar(it, g)
         # los de reloj dudoso: si lo que se ve es el momento de UN solo lugar, ese
         por_mom = {}
         for lg in lugares:
@@ -1164,6 +1178,8 @@ def _confianza(items, lugares):
                 except (TypeError, ValueError):
                     pass
         lm = d.get("lugar_mom")
+        if m in (d.get("lugar_moms") or ()):
+            lm = m                                         # (mejora 3084) en ese sitio también pasa esto
         if dos_lugares and m in ("IGLESIA", "FIESTA") and lm in ("IGLESIA", "FIESTA") and \
                 d.get("lugar_por") in ("gps", "cercano"):
             suyo = d["lugar_por"] == "gps"
@@ -1177,6 +1193,11 @@ def _confianza(items, lugares):
                               % (d["lugar"], NOMBRE[lm]))
                 grave += suyo
                 gps_no = suyo
+        elif m == lm == "MAQUILLAJE" and d.get("lugar_moms") and d.get("lugar_por") in ("gps", "cercano"):
+            suyo = d["lugar_por"] == "gps"
+            favor.append("su GPS es el de LUGAR %d" % d["lugar"] if suyo else "a esa hora se grababa en LUGAR %d" % d["lugar"])
+            firme += suyo
+            gps_si = suyo
         elif m == "MAQUILLAJE" and lm in ("IGLESIA", "FIESTA") and d.get("lugar_por") in ("gps", "cercano"):
             # arreglarse en el mismo sitio de la ceremonia o del salón pasa: cuenta en contra, pero nunca sola
             contra.append("a esa hora se grababa en LUGAR %d (%s)" % (d["lugar"], NOMBRE[lm]))
@@ -1627,7 +1648,8 @@ def lineas(it):
     if isinstance(d, dict) and d:
         try:
             if d.get("lugar"):
-                de = " (%s)" % NOMBRE[d["lugar_mom"]] if d.get("lugar_mom") in NOMBRE else ""
+                de = " (%s)" % (str(d.get("lugar_es") or "").lower() or NOMBRE[d["lugar_mom"]]) \
+                    if d.get("lugar_mom") in NOMBRE else ""
                 por = {"gps": "por su GPS", "momento": "por lo que se ve (reloj dudoso)"}.get(d.get("lugar_por")) or (
                     "por el archivo con GPS más cercano en hora (a %s)" % _minutos(round(d.get("lugar_min") or 0))
                     if d.get("lugar_min", 0) >= 1 else "por el archivo con GPS de esa misma hora")
