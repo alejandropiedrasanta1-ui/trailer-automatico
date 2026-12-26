@@ -10,9 +10,11 @@ la novia se ve (ia_tomas.festejada, cada 2 s), lo que pasa justo antes y despué
     preguntar(...)   otra vez a la IA grande, SOLO por esas, enseñándole antes una foto de los novios de ese día y, si la hay,
                      una de la novia entrando con quien la entrega (así reconoce el baile con su papá)
 
-MEDIDO con 23 tomas miradas a ojo (13 dudosas y 10 de control): si dice que no sale NINGUNO de los dos, acierta (3 de 3); si solo
-niega al novio, falla en 7 de 10 (de noche no distingue su traje): entonces su frase vale solo si habla de la novia y de otro
-hombre. 4 s por toma, de dos en dos.
+MEDIDO en UNA boda con 13 dudosas (miradas a ojo) y 10 de control (las caras de la pareja reconocidas o su capítulo seguro): su
+«novio: no» falla en 7 de las 9 de control donde él sale (de noche no distingue su traje), y de las 4 veces que dijo que no salía
+NINGUNO, una era el novio con su mamá. Por eso no se cree en sus sí y sus no, sino en la frase: vale si no nombra a los novios ni a
+«una pareja» y no vio a ninguno, o si habla de la novia con otro hombre. Creyéndole siempre, 11 frases buenas habrían quedado peor;
+así, 5 corregidas y ninguna peor. 4 s por toma, de dos en dos.
 
 Una vez por toma: queda en ia["quien_es"] con la frase de la que se dudó, y si esa frase no cambia no se vuelve a preguntar. La
 frase nueva la usa metadatos.frase_de; lo de antes no se borra."""

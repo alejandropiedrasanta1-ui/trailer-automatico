@@ -3,8 +3,8 @@
 
 VISTO en la boda 62: con más de MAX_FOTOS_IA fotos la IA grande no las mira, y 728 fotos decían «Maquillaje · foto» o «Fiesta
 · foto de los novios · corona y vestido». De cada una sí queda la descripción de Florence-2, en inglés y con una gramática
-muy fija («The image shows a bride walking down the aisle of a church, holding a bouquet…»: 25 acciones cubren 1.561
-fotos de tres eventos), quién sale (las caras), lo que dijo CLIP y el capítulo del video de esa hora. Aquí se juntan:
+muy fija («The image shows a bride walking down the aisle of a church, holding a bouquet…»: sale una frase en 1.535 de las
+1.536 fotos de tres eventos; contra la imagen solo se miraron las de esta boda), quién sale (las caras), lo que dijo CLIP y el capítulo del video de esa hora. Aquí se juntan:
 
     QUIÉN (las caras mandan sobre lo que cree Florence) + QUÉ HACE + CON QUIÉN o CON QUÉ + DÓNDE
 
