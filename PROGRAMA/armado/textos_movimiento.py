@@ -32,6 +32,7 @@ FUERTES = {"recién casados": ("Recién", "Casados", ""), "que la fiesta nunca t
            "un momento para siempre": ("Un momento para", "Siempre", ""), "lista para brillar": ("Lista para", "Brillar", ""), "mi primer vals": ("Mi primer", "Vals", ""),
            "mis xv años": ("Mis", "XV", "años"), "por fin, esposos": ("Por fin,", "Esposos", "")}
 _YA = {"grandes": 0, "sitio": None}
+PUESTOS = []                         # [(segundo, segundos, ¿a mano?, lo que tarda en escribirse)] de este video (sonido_visto le pone su lápiz)
 
 
 def _chico(W, H):
@@ -40,6 +41,7 @@ def _chico(W, H):
 
 
 def reiniciar(vertical=False):
+    del PUESTOS[:]
     _YA.update(grandes=0, sitio=None, puestos=[], vertical=bool(vertical))
 
 
@@ -544,14 +546,6 @@ def _memoria(clave=None, r=None):
 
 
 GENTE = re.compile(r"\b(novi[oa]|mujer|hombre|persona|niñ|invitad|gente|pareja|festejad|quinceañer|maquillador|madre|padre|mam[aá]|pap[aá]|abuel|señor|joven|jóven|dama|chambel|"
-                   r"sacerdote|pastor|cura|amig|famili|grupo|banda|cantante|músic|music|bail|manos?|alguien|cortejo|oficiante)")
-
-
-GENTE = re.compile(r"\b(novi[oa]|mujer|hombre|persona|niñ|invitad|gente|pareja|festejad|quinceañer|maquillador|madre|padre|mam[aá]|pap[aá]|abuel|señor|joven|jóven|dama|chambel|"
-                   r"sacerdote|pastor|cura|amig|famili|grupo|banda|cantante|músic|music|bail|manos?|alguien|cortejo|oficiante|meser|camarer|fot[oó]gr|animador)")
-
-
-GENTE = re.compile(r"\b(novi[oa]|mujer|hombre|persona|niñ|invitad|gente|pareja|festejad|quinceañer|maquillador|madre|padre|mam[aá]|pap[aá]|abuel|señor|joven|jóven|dama|chambel|"
                    r"sacerdote|pastor|cura|amig|famili|grupo|banda|cantante|músic|music|bail|manos?|alguien|cortejo|oficiante|meser|camarer|fot[oó]gr|animador)")
 
 
@@ -607,6 +601,7 @@ def con(como_siempre, root, carpeta_de, con_toma, fps, log=print, vertical=False
             if not y:
                 raise RuntimeError("DaVinci no puso el clip")
             log("  plantilla: «%s» %s a los %.1f s (%s)." % (p1, r["estilo"], r["a"] / float(fps), r["dice"]))
+            PUESTOS.append((r["a"] / float(fps), r["n"] / float(fps), r["estilo"] == "a mano", min(2.4, 0.9 + 0.8 * (len(en_lineas(p1)) - 1) + 0.012 * len(p1))))
             return True
         except Exception as ex:
             log("  Aviso: «%s» sale con el texto de siempre (%s)." % (p1, str(ex)[:140]))

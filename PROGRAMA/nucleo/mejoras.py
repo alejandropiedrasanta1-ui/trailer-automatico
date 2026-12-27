@@ -1291,6 +1291,24 @@ registrar(3102, "Textos en movimiento en todas las plantillas", True,
           "(27-dic, la persona: «agrega motion graphics a las plantillas») las frases escritas a mano y la palabra grande detrás de la gente, también en las "
           "demás horizontales, en las verticales (dos como mucho en un reel) y en los videos del programa. Se apagan plantilla por plantilla con «Poner "
           "captions». Apagada, solo en la Horizontal 2")
+registrar(3103, "La canción de fiesta entra con la fiesta", True,
+          "(27-dic, la persona: «mejora la edición de las plantillas») en las horizontales automáticas, donde la canción cambia o sube entran los novios (o la "
+          "festejada) al salón; la bendición en la casa y las fotos de antes se cuentan antes. Y lo que tapa el cierre de fotos no gasta tomas")
+registrar(3104, "La fiesta, al ritmo", True,
+          "(27-dic) en esa parte, un plano por compás y algunos de medio, con los instantes que la IA vio mejor (los brazos arriba, las risas) y solo si están "
+          "nítidos; cada escena (brindis, ramo, pastel, baile, hora loca) tiene su rato y ninguna se lo come todo")
+registrar(3105, "Ni la misma escena una y otra vez, ni objetos para abrir", True,
+          "(27-dic) una escena grabada en un solo sitio llena como mucho su parte del video, el avance del principio lleva cada plano de otra escena, y un reel "
+          "vertical abre con lo más bonito de ella o de los novios, no con la mesa de los zapatos")
+registrar(3106, "Los sonidos de lo que se ve, en todas las plantillas", True,
+          "(27-dic, la persona: «mejora los SFX») campanas, gente que celebra y aplausos de verdad donde se ven, también en las demás automáticas; un lápiz "
+          "bajito cuando una frase se escribe, y un aire cuando entra un gráfico. Sin golpes graves en las cámaras lentas")
+registrar(3107, "Tres imágenes a la vez en la fiesta", True,
+          "(27-dic, la persona: «agrega más motion graphics») en las horizontales automáticas, tres instantes de la fiesta entran uno tras otro al golpe de la "
+          "canción, en tres columnas que siguen la cara de los novios. Ahí caben enteras las tomas verticales")
+registrar(3108, "Un marco fino que se dibuja solo", True,
+          "(27-dic) una línea blanca rodea la imagen y se va, con un icono de línea en medio: anillos en los votos, copas en el brindis, un corazón o una corona "
+          "en los preparativos. Uno por capítulo (en un reel, uno), nunca sobre un texto")
 registrar(3101, "Horizontal 2: los textos en movimiento", True,
           "(26-dic, la persona eligió «el 3 con el 2, variado, que se lea bien») las frases se escriben solas, como a mano, y en los momentos grandes la palabra "
           "fuerte sale enorme detrás de la gente. Cada una mira lo que tiene debajo y va donde mejor se lee; la grande solo entra si la gente tapa "
