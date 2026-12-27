@@ -282,7 +282,7 @@ def poner(est):
                 _una(ia, av, p._al_registro)
                 p._estrenar(ia, types.SimpleNamespace(cuenta=cuenta, est=est))      # un motor, abierto una vez: lo mira el antivirus ahora, y si no anda se dice
             except (p.Cancelado, ia_propia.Cancelado):
-                raise p.Fallo("cancelado", cuenta.hechos, red, "Las IA se quedaron a medias. Al abrir otra vez el instalador, siguen donde iban.")
+                raise p.Fallo("cancelado", cuenta.hechos, red, "Las IA se quedaron a medias. Al abrir el programa, siguen donde iban.")
             except Exception as ex:
                 p._al_registro("La IA %s no se pudo bajar de %s: %s" % (ia["nombre"], ia["origen"], ex))
                 pendientes.append(ia)

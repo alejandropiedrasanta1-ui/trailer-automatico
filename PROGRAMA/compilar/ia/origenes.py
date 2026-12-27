@@ -229,8 +229,8 @@ if __name__ == "__main__":
         with open(SALE, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"formato": 1, "ias": ias}, f, ensure_ascii=False, indent=1)
         print("escrito", SALE)
-        # y al instalador, cuántas son y cuánto ocupan en cada equipo: lo dice en su primera pantalla, antes de copiar nada
-        dice = ";".join("%s=%d,%d" % (n, len(v), sum(ia_origen.ocupa(i) for i in v)) for n in ("w0", "w4", "w6", "w10", "w12") for v in [[i for i in ias if n in i["en"] and not i.get("cerrado")]])
+        # y al instalador: así su primera pantalla dice cuántas faltan en ese equipo y cuánto se baja, antes de copiar nada
+        dice = ";".join("%s|%s|%d|%d|%s" % (i["id"], i["carpeta"], ia_origen._pesa(i), ia_origen.ocupa(i), ",".join(i["en"])) for i in ias if not i.get("cerrado"))
         cs = os.path.join(PROG, "compilar", "windows", "Instalador.cs")
         with open(cs, encoding="utf-8-sig", newline="") as f:
             t = f.read()
@@ -238,4 +238,4 @@ if __name__ == "__main__":
         if t2 != t:
             with open(cs, "w", encoding="utf-8-sig" if open(cs, "rb").read(3) == b"\xef\xbb\xbf" else "utf-8", newline="") as f:
                 f.write(t2)
-        print("al instalador:", dice)
+        print("al instalador:", len(dice.split(";")), "IA")

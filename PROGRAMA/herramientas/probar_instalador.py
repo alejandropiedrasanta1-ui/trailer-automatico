@@ -1066,6 +1066,26 @@ def nuevas(u, base, lejos, toca):
         ver(c == 0 and instalado(una) and not os.path.isjunction(os.path.join(una, "Datos")), "termina bien, en %.0f s" % (pm.time.time() - t), (c, registro(una)[-600:]))
         pm.todo_en(v, una)
 
+    if toca("JU", "UNO DE LOS DE ANTES, REPARTIDO, ABIERTO CON VENTANA: PROPONE JUNTARLO TODO EN UNA CARPETA DE SU DISCO, Y LO JUNTA"):
+        # (27-dic, la persona: «de verdad instale solo una carpeta») antes proponía «se actualiza donde está» y todo seguía repartido
+        zona = os.path.join(base, "JU mismo disco")          # (en otro disco lo de antes se queda hasta «Liberar»: sección J)
+        os.makedirs(zona)
+        v = Equipo(base, "Junta", piezas)
+        antes = sorted(os.listdir(v.datos))
+        c = v.abrir([], v.viejo, True, TRAILER_INSTALADOR_JUNTA=zona).wait(timeout=1500)
+        nueva = os.path.join(zona, "TrailerAutomatico")
+        hay = sorted(os.listdir(os.path.join(nueva, "Datos"))) if os.path.isdir(os.path.join(nueva, "Datos")) else []
+        def de_verdad(d, raiz):
+            """Sus archivos, sin pasar por los enlaces que deja la mudanza (los proyectos de DaVinci siguen encontrando lo suyo por el camino de antes)."""
+            if os.path.isjunction(d) or not os.path.isdir(d):
+                return []
+            return [y for e in os.scandir(d) for y in (de_verdad(e.path, raiz) if e.is_dir(follow_symlinks=False) or e.is_junction() else [os.path.relpath(e.path, raiz)])]
+        queda = {k: sorted(de_verdad(d, d)) for k, d in (("programa", v.viejo), ("datos", v.datos))}
+        ver(c == 0 and programa_en(nueva) and not programa_en(os.path.dirname(v.viejo)) and not queda["programa"], "queda en la carpeta propuesta, y el programa de antes ya no está", (c, queda))
+        ver(antes and set(antes) - {"actualizacion"} <= set(hay), "con todo lo que tenía (menos el instalador que se bajó)", (antes, hay))
+        ver(not [x for x in queda["datos"] if not x.startswith("actualizacion")], "y donde estaba no queda nada suyo", queda["datos"][:12])
+        ver(sorted(x for x in os.listdir(zona)) == ["TrailerAutomatico"], "y nada más en ese disco", os.listdir(zona))
+
     if toca("T", "SI TODO YA LLEGÓ A ESE DISCO, NO PIDE OTRA VEZ EL SITIO"):
         zona, viejo = os.path.join(lejos, "T"), os.path.join(base, "T viejo")
         casa, llego = os.path.join(zona, "lleno", "TrailerAutomatico"), 50 * 10 ** 9
