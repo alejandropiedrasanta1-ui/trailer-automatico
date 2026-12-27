@@ -2807,15 +2807,15 @@ def altura_de_pie(cuadros, parte, vista=0.5):
     return mejor if bien(mejor) > bien(0.5) and abs(mejor - 0.5) >= PIE_POCO else 0.5
 
 
-def de_pie(trozos, items=(), tipo="xv", log=None):
+def de_pie(trozos, items=(), tipo="xv", log=None, sin_saber=0.5):
     """(mejora 2608) Para el armado de una línea HORIZONTAL que se llena con tomas de pie: el centro de lo que se ve de
-    cada trozo [(it, a, l)], el mismo que miró el juez (su memoria; si no lo tiene, se mide). 0,5 donde no se sabe."""
+    cada trozo [(it, a, l)], el mismo que miró el juez (su memoria; si no lo tiene, se mide). sin_saber donde no se sabe."""
     f = _Fresco(log)
     f.sin_ligera = True                              # aquí no se juzga nada: la vista ligera no hace falta
     f.se_ve(False, items, tipo)
     try:
         f._medir_de_pie([(it, a, l) for it, a, l in trozos if f._pie(it, a, l, False) is None])
-        return [f._pie(it, a, l, False) or 0.5 for it, a, l in trozos]
+        return [f._pie(it, a, l, False) or sin_saber for it, a, l in trozos]
     finally:
         f.cerrar()
 

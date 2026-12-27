@@ -14296,6 +14296,23 @@ def enderezar(p, x):
         return False
 
 
+def _de_pie(p):
+    """¿Es una toma de video grabada de pie, con puntos de sobra para llenar la pantalla horizontal? (mejora 3150)"""
+    it = p["item"]
+    return p["tipo"] != "foto" and not it.get("horizontal", True) and not it.get("ladeada") and min(
+        float(it.get("ancho") or 0), float(it.get("alto") or 0)) >= DE_PIE_LLENA_MIN
+
+
+def alturas_de_pie(plan_ps, fps, items):
+    """(mejora 3150) Las tomas de pie de un plan ya firme: dónde está la cabeza en cada una, con la IA todavía encendida (después, con DaVinci abierto, la
+    tarjeta es suya). Queda en la memoria del juez: de_pie_llenas la encuentra hecha."""
+    van = [p for p in plan_ps if _de_pie(p)]
+    if van:
+        import juez_plan
+        juez_plan.de_pie([(p["item"], _se_ve(p, fps)[0], max(0.2, _se_ve(p, fps)[1] - _se_ve(p, fps)[0])) for p in van], items or (), TIPO_EVENTO, print)
+    return len(van)
+
+
 def de_pie_llenas(puestos, fps, items):
     """(27-dic, mejora 3150; la persona: «mejora la calidad del video»; VISTO en los de 15, 30 y 45 min de la boda 62: el «Relleno» de DaVinci
     estiraba a los lados los brazos y las piernas de quien sale en la toma de pie, 9 planos en el de 15) Lo grabado de pie LLENA la pantalla, a la altura de
@@ -14303,20 +14320,21 @@ def de_pie_llenas(puestos, fps, items):
     más que los 1920 x 1080 del video. Devuelve cuántas; lo que no se pueda sigue como antes (vestir_verticales)."""
     if VERTICAL or not _mejora(3150):
         return 0
-    van = [(p, x) for p, x in puestos if p["tipo"] != "foto" and not p["item"].get("horizontal", True) and not p["item"].get("ladeada")
-           and not p.get("vestido") and min(float(p["item"].get("ancho") or 0), float(p["item"].get("alto") or 0)) >= DE_PIE_LLENA_MIN]
+    van = [(p, x) for p, x in puestos if _de_pie(p) and not p.get("vestido")]
     if not van:
         return 0
     try:
         import armar_ref
         import juez_plan
         trozos = [(p["item"], _se_ve(p, fps)[0], max(0.2, _se_ve(p, fps)[1] - _se_ve(p, fps)[0])) for p, _x in van]
-        centros = juez_plan.de_pie(trozos, items or (), TIPO_EVENTO, print)
+        centros = juez_plan.de_pie(trozos, items or (), TIPO_EVENTO, print, None)
     except Exception as ex:
         aviso("las tomas de pie van enteras, con los lados llenos (%s)" % ex)
         return 0
     n = 0
     for (p, x), c in zip(van, centros):
+        if c is None:                                # no se sabe dónde está la cabeza: entera, antes que sin ella (VISTO: la novia, del cuello para abajo)
+            continue
         try:
             if not x.SetProperty("Scaling", resolve.SCALE_FILL) and not x.SetProperties({"Scaling": resolve.SCALE_FILL}):
                 continue
@@ -20195,6 +20213,11 @@ def main():
                                       + "; ".join(n_uv[2]) if n_uv[2] else ""))
                 except Exception as ex:
                     aviso("%s: sin la segunda revisión del juez (%s)" % (ver["sufijo"], ex))
+            if not VERTICAL and _mejora(3150):
+                try:
+                    alturas_de_pie([p for _n, _a, _b, piezas in zonas for p in piezas], fps, plan.items)
+                except Exception as ex:
+                    aviso("%s: las tomas de pie, sin medir su cabeza (%s)" % (ver["sufijo"], ex))
             if plan.es_largo() and _mejora(2535):    # (22-dic, mejora 2535) red final: ninguna foto fija larga
                 try:
                     n_ff, q_ff = fotos_fijas_partidas(zonas, plan, fps)
@@ -21107,7 +21130,9 @@ def main():
             info["overlays"] = _modulo("overlays").poner(resolve, tl, mp, dir_ov, fps, TIPO_EVENTO, VERTICAL,
                                                          cambios_ov, print, ocupar=ocupar_ov)
             pk = _packs()
-            if pk is not None and pk.instalado() and not VERTICAL:
+            # (27-dic, 3151, VISTO) la luz del pack lleva dentro un video de 1080: con la línea en 4K encogía la toma entera a una esquina. En 4K, el destello
+            # propio de arriba y ya (sus transiciones sí se adaptan: miradas una a una)
+            if pk is not None and pk.instalado() and not VERTICAL and not _modulo("preajuste").en_4k():
                 # (1.9.39, «aprovecha los efectos de mWedding») la primera toma de cada capitulo, con una luz del pack
                 st_ = tl.GetStartFrame()
                 v1 = {x.GetStart() - st_: x for x in tl.GetItemListInTrack("video", 1) or [] if x.GetMediaPoolItem()}
