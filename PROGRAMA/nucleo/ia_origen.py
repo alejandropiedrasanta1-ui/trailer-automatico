@@ -217,8 +217,32 @@ def _ruedas(ia, obra, tmp, av, log):
         os.remove(arch)
 
 
+class _Callado:
+    """Para bajar varios a la vez: lo que llega se cuenta después, al ponerlos en su sitio."""
+    hechos, texto, parar = 0, "", None
+
+    def sumar(self, *_):
+        pass
+
+
+def _chicos(archivos, obra, tmp, av):
+    """Los archivos pequeños, de ocho en ocho: el oído son 230 y uno por uno tardaban 3 minutos (MEDIDO), casi todo esperando la respuesta."""
+    import ia_propia
+    from concurrent.futures import ThreadPoolExecutor
+    q = [a for a in archivos if 0 < a["tam"] < 1 << 20 and not os.path.isfile(os.path.join(_larga(obra), *a["nombre"].split("/")))]
+    if len(q) < 9:
+        return
+    ex = ThreadPoolExecutor(8)
+    try:
+        for _ in ex.map(lambda a: ia_propia._bajar_archivo(a, os.path.join(tmp, a["sha256"][:20]), "", _Callado(), None), {a["sha256"]: a for a in q}.values()):
+            av.sumar(0)                              # sigue dando señales de vida, y atiende el «parar»
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
+
+
 def _sueltos(ia, obra, tmp, av, log):
     import ia_propia
+    _chicos(ia.get("archivos") or [], obra, tmp, av)
     for a in ia.get("archivos") or []:
         # (a medias, con un nombre corto: con el suyo entero dentro de «bajando», una carpeta elegida algo larga se pasaría de 260 letras)
         dest, ya = os.path.join(tmp, a["sha256"][:20]), os.path.join(_larga(obra), *a["nombre"].split("/"))
