@@ -92,8 +92,13 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
     fps = float(a_) / float(b_ or 1)
     ow, oh = (h, w) if s["giro"] in (90, 270) else (w, h)
     ini = float(T[0]) - paso * 0.4
-    color = sum((["-" + k, v] for k, v in (("color_primaries", s["primarios"]), ("color_trc", s["curva"]), ("colorspace", s["matriz"]),
-                                          ("color_range", s["rango"])) if v and v not in ("unknown", "reserved")), [])
+    # las etiquetas de color van en lo que ENTRA y puestas en cada cuadro: dichas solo a la salida, ffmpeg convertia los valores (el rojo
+    # bajaba 3 niveles en las del telefono) y perdia la curva y los primarios
+    sabe = [(k, v) for k, v in (("primaries", s["primarios"]), ("trc", s["curva"]), ("space", s["matriz"]), ("range", s["rango"]))
+            if v and v not in ("unknown", "reserved")]
+    color = sum((["-color" + ("" if k == "space" else "_") + k, v] for k, v in sabe), [])
+    pinta = "setparams=" + ":".join("%s=%s" % ({"primaries": "color_primaries", "trc": "color_trc", "space": "colorspace"}.get(k, k), v)
+                                    for k, v in sabe) if sabe else "null"
     cod, ca = codificador()
     tc = _tc_mas(s["tc"], desde, fps) if s["tc"] else ""
     tmp = os.path.splitext(salida)[0] + ".haciendo.mov"
@@ -101,9 +106,9 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         "-noautorotate", "-ss", "%.4f" % max(0.0, ini + s["ini"]), "-i", ruta, "-map", "0:v:0", "-frames:v", str(n), "-fps_mode",
         "passthrough", "-enc_time_base", "1:90000", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"]
     dur = float(sum(repite) if repite is not None else n) / fps
-    sal = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", "%dx%d" % (ow, oh), "-r", ritmo, "-i", "-",
-           "-ss", "%.4f" % max(0.0, float(T[0]) + s["ini"]), "-t", "%.4f" % dur, "-i", ruta, "-map", "0:v:0", "-map", "1:a:0?",
-           "-c:v", cod, "-profile:v", "main10", "-pix_fmt", "p010le" if cod != "libx265" else "yuv420p10le"] + list(ca) + [
+    sal = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", "%dx%d" % (ow, oh), "-r", ritmo] + color + [
+           "-i", "-", "-ss", "%.4f" % max(0.0, float(T[0]) + s["ini"]), "-t", "%.4f" % dur, "-i", ruta, "-map", "0:v:0", "-map", "1:a:0?",
+           "-vf", pinta, "-c:v", cod, "-profile:v", "main10", "-pix_fmt", "p010le" if cod != "libx265" else "yuv420p10le"] + list(ca) + [
            "-bf", "0", "-g", str(max(8, int(round(fps / 2)))), "-tag:v", "hvc1"] + color + ["-c:a", "pcm_s16le"] + (
                ["-timecode", tc] if tc else []) + ["-movflags", "+faststart", "-video_track_timescale", a_ if len(a_) > 3 else "30000",
                                                    tmp]

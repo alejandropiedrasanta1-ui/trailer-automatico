@@ -230,22 +230,22 @@ def medir(ruta, ini, dur, dur_toma=None, tarjeta=(), hilos=4, mascaras=None, col
     return med
 
 
-def recorrer(med, fondo, suya=False):
-    """El recorrido de la camara con esos puntos (los del fondo, o todos si fondo es None). suya: con la lectura que mide esta toma y
-    no con la de su camara."""
+def recorrer(med, fondo, cual=None):
+    """El recorrido de la camara con esos puntos (los del fondo, o todos si fondo es None). cual: con que lectura: la que mide esta toma
+    ("suya"), la de su camara ("camara") o ninguna ("nada": el telefono que ya la corrige por dentro). None: la que toca primero."""
     T, alto, s = med["T"], med["alto"], med["s"]
     r = None
     if "costes" not in med:                      # lo que dice esta toma, una vez
-        r = firme.recorrido(T, med["pares"], alto, fondo=fondo)
+        # un telefono lleva varias lentes (y ya corrige algo por dentro): primero la que mide la toma
+        med["suya_antes"] = abs(s["fps"] - s["r"]) > 1e-3 or s["r_txt"].endswith("/1")
+        r = firme.recorrido(T, med["pares"], alto, fondo=fondo, al_reves=med["suya_antes"])
         med["costes"] = r["lecturas"]
         gana = r["lecturas"][0.0] - min(r["lecturas"].values())
         previa, fiar = _lectura_de(s, r["lecturas"], med.get("idt") or "?")
-        # un telefono lleva varias lentes (y ya corrige algo por dentro): primero la que mide la toma
-        med["suya_antes"] = abs(s["fps"] - s["r"]) > 1e-3 or s["r_txt"].endswith("/1")
         propia = r["lectura"] if gana > 60.0 or previa is None or med["suya_antes"] else previa
-        med["lect"] = {True: propia, False: previa if fiar else propia}
-        suya = med["suya_antes"]
-    x = med["lect"][bool(suya)]
+        med["lect"] = {"suya": propia, "camara": previa if fiar else propia, "nada": 0.0}
+        med["orden"] = ["suya", "nada", "camara"] if med["suya_antes"] else ["camara", "suya"]
+    x = med["lect"][cual or med["orden"][0]]
     if r is None or abs(x - r["lectura"]) > 2e-4:
         r = firme.recorrido(T, med["pares"], alto, lectura=x, fondo=fondo)
     med.update(curva=r["curva"], lectura=r["lectura"], votan=float(np.mean(r["votan"][med["k0"]:med["k1"]])), gente=None)
@@ -289,7 +289,8 @@ def _vale(med, z, S, extra=0.0):
     if extra:
         T = med["T"]
         ks = range(max(0, med["k0"] - 2), min(len(T), med["k1"] + 2))
-        plan, (costura, hueco) = firme.plan_relleno(med["G"], T, med["curva"], med["lectura"], med["alto"], S, z, ks)
+        plan, (costura, hueco) = firme.plan_relleno(med["G"], T, med["curva"], med["lectura"], med["alto"], S, z, ks,
+                                                      topes=(COSTURA_MAX, HUECO_MAX))
         if costura > COSTURA_MAX or hueco > HUECO_MAX:
             return False, {"antes": firme.resumen(antes), "costura": costura, "hueco": hueco}, "el relleno del borde se notaria (costura %.0f, sin tapar %.1f%%)" % (
                 costura, 100 * hueco)
@@ -319,11 +320,14 @@ def _vale(med, z, S, extra=0.0):
         porque = "se balancea mas"
     elif not quieta and nd > 0.8 * na:
         porque = "casi no mejora"
-    elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1:
+    elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1 and abs(gd[2]) > 0.2:      # (sin relacion clara con la camara, es ruido)
         porque = "queda mas gelatina"
     elif d["estira"] > 1.5 * a["estira"] + 0.5:     # (esta se ensucia con la gente y la profundidad: solo lo gordo)
         porque = "se estira"
     return not porque, num, porque
+
+
+DECIDE_S = 45.0                  # una toma que no sale no se lleva el armado: pasado esto, no se prueban mas caminos
 
 
 def decidir(med):
@@ -331,12 +335,17 @@ def decidir(med):
     a = firme.resumen(_antes(med))
     if a["tiembla"] < QUIETA[0] and a["balancea"] < QUIETA[1] and a.get("p_balancea", 0.0) < 2 * QUIETA[1]:
         return {"modo": "NADA", "por": "ya esta firme", "numeros": {"antes": a}}
-    ultimo = {"modo": "NADA", "por": "no se pudo medir la camara", "numeros": {"antes": a}}
+    ultimo, t0 = {"modo": "NADA", "por": "no se pudo medir la camara", "numeros": {"antes": a}}, time.time()
     fondo, intentos = med["per"]["fondo"] if med["per"] else None, []
-    s1 = med["suya_antes"]
-    vueltas = [(fondo, s1)] + ([(fondo, not s1)] if abs(med["lect"][True] - med["lect"][False]) > 0.003 else []) + (
-        [(None, s1)] if med["per"] else [])      # con todos los puntos, si con el fondo solo no sale (la gente llena el cuadro)
+    vueltas = []
+    for q in med["orden"]:                       # cada lectura que de verdad cambie algo
+        if all(abs(med["lect"][q] - med["lect"][w]) > 0.003 for _f, w in vueltas):
+            vueltas.append((fondo, q))
+    if med["per"]:                               # con todos los puntos, si con el fondo solo no sale (la gente llena el cuadro)
+        vueltas.append((None, med["orden"][0]))
     for n, (fo, su) in enumerate(vueltas):
+        if n and time.time() - t0 > DECIDE_S:
+            break
         if n:
             recorrer(med, fo, su)
         if med["votan"] < 0.25:

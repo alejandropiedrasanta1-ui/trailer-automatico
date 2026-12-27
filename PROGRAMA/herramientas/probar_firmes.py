@@ -82,6 +82,15 @@ def medida(G, T, r="30000/1001"):
     return med
 
 
+def media(f, t):
+    """Y, U y V medios (10 bits) del centro de ese cuadro."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-noautorotate", "-ss", "%.4f" % t, "-i", f, "-frames:v", "1", "-vf",
+                        "crop=iw/2:ih/2", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"], capture_output=True).stdout
+    a = np.frombuffer(r, np.uint16)
+    n = len(a) * 2 // 3
+    return [round(float(x.mean()), 1) for x in (a[:n], a[n:n * 5 // 4], a[n * 5 // 4:])]
+
+
 def main():
     t0, rng = time.time(), np.random.default_rng(5)
     im, T = escena(rng), np.arange(84) / 29.97
@@ -122,18 +131,24 @@ def main():
     for nom, (giro, ritmo, tc) in tomas.items():
         base, r1 = os.path.join(TMP, "a.mp4"), os.path.join(TMP, "%s.mov" % nom)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=%s:d=3" % ritmo, "-f", "lavfi", "-i",
-                        "sine=440:d=3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", base], check=True)
+                        "sine=440:d=3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-vf",
+                        "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+                        "-c:a", "aac", base], check=True)
         subprocess.run(["ffmpeg", "-v", "error", "-y"] + giro + ["-i", base, "-c", "copy"] + (["-timecode", tc] if tc else []) + [r1], check=True)
         s = F.sonda(r1)
         G, t = F.leer(r1, 0.5, 2.0)
         ks = np.arange(10, 40)
         q, S = F.Curva(t[0] - 0.05, 1 / 60.0, np.zeros((200, 6))), np.zeros((len(ks), 6))
-        S[:, 0] = 4.0
+        S[:, 0] = 0.5
         sal = os.path.join(TMP, nom + " FIRME.mov")
-        ok = A.hacer(r1, sal, t[ks], q, 0.0, S, 1.05, G.shape[1], ritmo=s["r_txt"], desde=int(round(t[ks[0]] * s["r"])))
+        ok = A.hacer(r1, sal, t[ks], q, 0.0, S, 1.0, G.shape[1], ritmo=s["r_txt"], desde=int(round(t[ks[0]] * s["r"])))
         z = F.sonda(sal) if ok else {}
         di(ok and z["n"] == 30 and z["r_txt"] == s["r_txt"] and (z["w"], z["h"]) == ((360, 640) if giro else (640, 360)),
            "archivo de una toma (%s): cuadros, ritmo y tamaño" % nom, "%s cuadros a %s, %sx%s" % (z.get("n"), z.get("r_txt"), z.get("w"), z.get("h")))
+        if ok:                                     # el mismo color: los valores y las etiquetas (27-dic: ffmpeg los convertía por su cuenta)
+            v = [media(r1, t[ks[4]] - 0.004), media(sal, (ks[4] - ks[0]) / s["r"] - 0.004)]
+            di(max(abs(a - b) for a, b in zip(*v)) < 1.5 and (z["matriz"], z["curva"], z["primarios"], z["rango"]) == (
+                "bt709", "bt709", "bt709", "tv"), "   con su mismo color", "%s y %s" % tuple(v))
         if tc:
             di(z.get("tc", "").replace(";", ":") == A._tc_mas(tc, int(round(t[ks[0]] * s["r"])), s["r"]).replace(";", ":"),
                "con el código de tiempo de su sitio", z.get("tc"))

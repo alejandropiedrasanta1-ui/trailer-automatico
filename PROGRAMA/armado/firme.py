@@ -26,7 +26,6 @@ Todo en numpy y OpenCV (scipy no viaja en el instalador). La decisión por toma,
 """
 import json
 import math
-import os
 import re
 import subprocess
 
@@ -254,7 +253,7 @@ class _Pares:
             Jx, Jy = _J((x0 + x1) / 2, (y0 + y1) / 2)
             self.P.append((k, Jx, Jy, b - a, (a[:, 1] + 0.5) / alto, (b[:, 1] + 0.5) / alto))
         self.h = float(np.median(np.diff(self.T))) / KN
-        self.t0 = self.T[0] - self.h
+        self.t0 = self.T[0] - self.h * (1 + 1.2 * KN)          # (sitio para una lectura al reves)
 
     def nk(self, lect):
         return int(math.ceil((self.T[-1] + max(lect, 0.0) - self.t0) / self.h)) + 4
@@ -324,7 +323,7 @@ def _ajusta(D, nk, reg, w, escalas):
     return C, w, coste
 
 
-def recorrido(T, pares, alto, lectura=None, previa=None, fondo=None):
+def recorrido(T, pares, alto, lectura=None, previa=None, fondo=None, al_reves=False):
     """El recorrido de la camara: {"curva", "lectura" (s), "votan" (0-1 por pareja), "lecturas" (coste por lectura probada)}.
     lectura: la que se sabe (s); si no, se busca la que mejor explica los puntos (con previa = (s, cuanto se cree) si se conoce la
     camara). fondo: por pareja, que puntos son del fondo (sin gente)."""
@@ -338,7 +337,8 @@ def recorrido(T, pares, alto, lectura=None, previa=None, fondo=None):
         # media muestra: basta para la lectura, que es UN numero para toda la toma
         M = _Pares(T, [(a[::2], b[::2]) for a, b in pares], alto)
         wm = [x[::2] for x in w0]
-        cand = [f * pas for f in (0.0, 0.16, 0.32, 0.48, 0.64, 0.8)]
+        # negativa: hay lentes de telefono puestas al reves, que leen de abajo arriba
+        cand = [f * pas for f in ((-0.48, -0.32, -0.16) if al_reves else ()) + (0.0, 0.16, 0.32, 0.48, 0.64, 0.8)]
 
         def coste(l_):
             nk, D = M.disenio(l_)
@@ -538,8 +538,6 @@ def alisar(T, borde, z, S0, gente=None, wp=(0.0, 0.0), pesos=PESOS, holgura=0.4,
         G[i, i] = 1.0
     D0 = np.stack([G[i * m:(i + 1) * m, i * m:(i + 1) * m] for i in range(nb)])
     E0 = np.stack([G[i * m:(i + 1) * m, (i + 1) * m:(i + 2) * m] for i in range(nb - 1)]) if nb > 1 else np.zeros((0, m, m))
-    Qb = [np.diagonal(Q, o) for o in range(4)]
-
     a, v = borde.limites(z, extra, vecinos)
     v = v + holgura
     S = S0.copy()
@@ -653,12 +651,17 @@ def _cuales(curva, T, lect, alto, S, z, k, vecinos):
     return out, float(queda.sum()) / d.size
 
 
-def plan_relleno(G, T, curva, lect, alto, S, z, ks, vecinos=VECINOS):
+def plan_relleno(G, T, curva, lect, alto, S, z, ks, vecinos=VECINOS, topes=None):
     """{cuadro: [(vecino, zona en px de salida / tamaño, ajuste 2 x 3, ganancia, error)]} para los cuadros ks, y lo peor: (error de las
-    costuras en niveles de gris, percentil 90; parte del cuadro que nadie tapa)."""
+    costuras en niveles de gris, percentil 90; parte del cuadro que nadie tapa). topes: (error, hueco) de los que no vale: se mira
+    primero uno de cada cuatro cuadros y, si ya se pasan, no se sigue."""
     w, plan, errores, hueco = ANCHO, {}, [], 0.0
     hh = alto / 2.0 / L
-    for k in ks:
+    ks = list(ks)
+    muestra = ks[::4] if topes else []
+    for n, k in enumerate(muestra + [k for k in ks if k not in set(muestra)]):
+        if topes and n == len(muestra) and (hueco > topes[1] or (len(errores) > 4 and np.percentile(errores, 75) > topes[0])):
+            return plan, (float(np.percentile(errores, 90)) if errores else 0.0, hueco)
         js, queda = _cuales(curva, T, lect, alto, S[k], z, k, vecinos)
         hueco = max(hueco, queda)
         if not js:
