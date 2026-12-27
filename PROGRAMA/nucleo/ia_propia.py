@@ -297,7 +297,8 @@ def _del_paquete():
     """Los nombres de config/ia.json que ya puso el instalador (alguno, aligerado: su huella es otra): no se vuelven a bajar."""
     try:
         import paquete_ia
-        ya = set(paquete_ia._registro())
+        import ia_origen
+        ya = set(paquete_ia._registro()) | set(ia_origen._registro())
     except Exception:
         return set()
     return ya | {n for n, x in (("motor", "motor_cuda"), ("motor", "motor_cpu"), ("motor", "motor_mac"), ("motor_voz", "motor_voz_mac"),
@@ -311,7 +312,10 @@ def _plan_paquete():
     try:
         import paquete_ia
         if not paquete_ia.PUBLICADAS:
-            return None
+            import ia_origen                          # (27-dic) el instalador las trae de la página de cada una: si quedó a medias, se sigue por ahí
+            if not (ia_origen.empezado() and paquete_ia.de_su_pagina()):
+                return None
+            return [(dict(ia, que=ia["nombre"]), {"paquete": True}, ia_origen._pesa(ia)) for ia in ia_origen.falta()]
         ind = paquete_ia.indice()
         if ind is None or not paquete_ia.nivel():
             return None

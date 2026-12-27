@@ -596,14 +596,16 @@ def nuevas(u, base, lejos, toca):
         if si:
             pm.poner(os.path.join(base, "IA", "resumen.txt"), "formato=1\nias=3\nwindows=1000\n")
 
-    if toca("M", "LAS IA: DESPUÉS DE LO DE ANTES, Y SI FALLAN NO SE DESHACE NADA; SIN SU CARPETA AL LADO, NI SE NOMBRAN"):
+    if toca("M", "LAS IA: DESPUÉS DE LO DE ANTES, Y SI FALLAN NO SE DESHACE NADA; SIN SU CARPETA AL LADO, DE INTERNET"):
         con_las_ia(False)
         for i, ventana in enumerate((True, False)):
             v = Equipo(base, "Sol %d" % i, piezas)
             nueva = os.path.join(lejos, "Sol%d" % i, "TrailerAutomatico")
             c = v.abrir(["/casa=" + os.path.dirname(nueva)], v.viejo, ventana, TRAILER_INSTALADOR_IAS="1", PRUEBA_IAS="bajar", TRAILER_INSTALADOR_BAJAR="1").wait(timeout=1500)
             log = leer(nueva, "Datos", "registro", "instalador.log")
-            ver(c == 0 and programa_en(nueva) and not v.apuntes() and " IA" not in log, "sin la carpeta IA%s: instalado, y de las IA ni una palabra" % ("" if ventana else ", en silencio"), (c, v.apuntes(), log[-300:]))
+            # (27-dic) antes, ni una palabra, y nadie las ponía: con ventana se bajan de su página; en silencio (una actualización), solo dice que faltan
+            ver(c == 0 and programa_en(nueva) and (" IA listas" in log) == ventana and ("Faltan IA por bajar" in log) != ventana,
+                "sin la carpeta IA: instalado, y las IA, de internet" if ventana else "sin la carpeta IA, en silencio: instalado, y dice que faltan", (c, log[-300:]))
         con_las_ia()
         for i, (que, modo, ventana, mas, pide) in enumerate((
                 ("el programa aún no sabe ponerlas: se salta", None, True, {}, ["cuanto_ias"]), ("las piezas van con el instalador", "piezas", True, {}, ["cuanto_ias", "poner_ias"]),

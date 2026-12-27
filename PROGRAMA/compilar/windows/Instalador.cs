@@ -439,7 +439,7 @@ static class Instalador
     // ------------------------------------------------------------------ las IA (compilar/CONTRATO_IAS.md)
     /// <summary>(27-dic, la persona: «que el instalador de verdad descargue las IA locales») Sin su carpeta al lado, el instalador las baja de su página oficial
     /// (nucleo/ia_origen.py). Cuántas son y cuánto ocupan en cada equipo: «nivel=cuántas,bytes»; lo escribe compilar/ia/origenes.py, no se toca a mano.</summary>
-    static readonly string IAS_DE_INTERNET = "w0=10,9128248548;w4=10,14983139724;w6=18,26691151335;w10=24,42678647978;w12=26,53398055511";
+    static readonly string IAS_DE_INTERNET = "w0=11,9542911242;w4=11,12423189842;w6=19,24131201453;w10=25,40118698096;w12=27,50838105629";
     public static bool IAsDeInternet = false;                                         // no hay carpeta IA: salen de internet, durante la instalación
     /// <summary>¿Van las IA? Con su carpeta al lado o, si no, de internet.</summary>
     public static bool ConIAs { get { return (!PRUEBA || Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_IAS") == "1") && ResumenIAs() != null; } }

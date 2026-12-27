@@ -7,11 +7,14 @@ su sha256, es config/ia_origen.json (la hace compilar/ia/origenes.py desde la mi
   - Cada archivo se baja a DATOS/ia/bajando, se comprueba y pasa a su sitio; lo bajado a medias sigue donde iba la próxima vez.
   - Lo que ya está en este equipo en la caché de Hugging Face, idéntico, se COPIA (no se baja otra vez), y la copia queda dentro de la carpeta elegida: nada
     de lo que use el programa vive fuera de ella.
+  - Los motores (Python con PyTorch, y el de la voz) se arman aquí con sus piezas oficiales, una por una, sin instalar nada en el equipo ni abrir consolas:
+    una «rueda» de Python es un zip. Se arman aparte y entran enteros; si se corta, sigue con la pieza que tocaba.
   - Las que piden una cuenta («cerrado») no se bajan; el programa funciona sin ellas y lo dice.
 """
 import json
 import os
 import shutil
+import types
 
 import rutas
 
@@ -25,14 +28,18 @@ def lista():
     try:
         with open(os.environ.get("TRAILER_IA_ORIGEN") or os.path.join(rutas.CONFIG_PROG, "ia_origen.json"), encoding="utf-8") as f:
             d = json.load(f)
-        lista.base = d.get("base") or ""
         return d["ias"] if d.get("formato") == 1 else []
     except (OSError, ValueError, KeyError):
         return []
 
 
+def _piezas(ia):
+    return (ia.get("ruedas") or []) + (ia.get("archivos") or []) + (ia.get("zips") or [])
+
+
 def _huella(ia):
-    return "|".join(sorted((a.get("sha256") or str(a["tam"]))[:16] for a in ia.get("archivos") or ia.get("zips") or []))
+    import hashlib
+    return hashlib.sha256("|".join(sorted(a.get("sha256") or str(a["tam"]) for a in _piezas(ia))).encode()).hexdigest()[:24]
 
 
 def _registro():
@@ -43,13 +50,19 @@ def _registro():
         return {}
 
 
+def empezado():
+    """¿Las está trayendo esto? (la persona dijo que sí en el instalador): entonces el programa sigue con lo que falte (ia_propia._plan_paquete)."""
+    return os.path.isfile(REGISTRO)
+
+
 def _pesa(ia):
-    return sum(a["tam"] for a in ia.get("archivos") or ia.get("zips") or [])
+    return sum(a["tam"] for a in _piezas(ia))
 
 
 def ocupa(ia):
-    """Lo que ocupa ya puesta: un motor viene empacado, y mientras se abre están las dos cosas a la vez."""
-    return _pesa(ia) * (3 if ia["id"].startswith("motor_c") else 2 if ia.get("zips") else 1)
+    """El sitio que pide: lo que ocupa ya abierta y, mientras se arma, la pieza más grande todavía empacada."""
+    r = ia.get("ruedas") or []
+    return sum(x["abierto"] for x in r) + max([x["tam"] for x in r] or [0]) + sum(a["tam"] for a in ia.get("archivos") or []) + 2 * sum(z["tam"] for z in ia.get("zips") or [])
 
 
 def _sitio(ia):
@@ -61,17 +74,18 @@ def puesta(ia, reg=None, paquete=()):
     d = _sitio(ia)
     if ia["id"] in paquete and os.path.isdir(d):
         return True
-    if ia.get("zips"):
-        import ia_propia
-        ya = ia_propia._instalado().get(ia["carpeta"]) or {}
-        return os.path.isdir(d) and ((_registro() if reg is None else reg).get(ia["id"]) == _huella(ia) or
-                                     ya.get("huella") == ia_propia._huella(ia["zips"][0]) if len(ia["zips"]) == 1 else
-                                     (_registro() if reg is None else reg).get(ia["id"]) == _huella(ia))
+    reg = _registro() if reg is None else reg
+    if ia["id"].startswith("motor"):                 # entra entero, pero puede ser el de antes (el de ia-1, sin torchvision ni scipy): ese se cambia
+        return os.path.isdir(d) and reg.get(ia["id"]) == _huella(ia)
+    if ia.get("zips"):                               # (lleva la versión en su carpeta, y entra entero)
+        return os.path.isfile(os.path.join(d, "llama-server.exe"))
+    if ia.get("ruedas") and not (reg.get(ia["id"]) == _huella(ia) or os.path.isdir(os.path.join(d, "libs")) or os.path.isdir(os.path.join(CARPETA, "libs_da3"))):
+        return False
     if all(os.path.isfile(os.path.join(d, *a["nombre"].split("/"))) and os.path.getsize(os.path.join(d, *a["nombre"].split("/"))) == a["tam"] for a in ia["archivos"]):
         return True
     # en un equipo que ya las tenía (la PC de la persona, 67 GB) muchas están aligeradas, con sus pesos a 16 bits: no se bajan otra vez. En su sitio solo
     # hay carpetas enteras: lo que está a medias vive en «bajando» (lo de aquí, archivo a archivo, lleva su cuenta en REGISTRO)
-    if (_registro() if reg is None else reg).get(ia["id"]) or os.path.isdir(os.path.join(BAJANDO, ia["id"])):
+    if reg.get(ia["id"]) or os.path.isdir(os.path.join(BAJANDO, ia["id"])):
         return False
     hay = sum(os.path.getsize(os.path.join(r, f)) for r, _d, fs in os.walk(d) for f in fs) if os.path.isdir(d) else 0
     return hay >= 0.45 * _pesa(ia) > 0
@@ -81,7 +95,7 @@ def de_aqui():
     """Las que van en este equipo (su nivel) y se bajan sin cuenta."""
     import paquete_ia
     n = paquete_ia.nivel()
-    return [ia for ia in lista() if n in ia["en"] and not ia.get("cerrado") and (ia.get("archivos") or ia.get("zips"))] if n else []
+    return [ia for ia in lista() if n in ia["en"] and not ia.get("cerrado") and _piezas(ia)] if n else []
 
 
 def falta():
@@ -105,7 +119,7 @@ def _de_la_cache(ia, a):
     if not a.get("sha256") or not str(ia.get("origen") or "").startswith("https://huggingface.co/"):
         return None
     repo = ia["origen"][len("https://huggingface.co/"):].replace("/", "--")
-    for hub in (os.environ.get("HF_HUB_CACHE"), os.path.join(rutas.CASA_DE_LA_PERSONA if hasattr(rutas, "CASA_DE_LA_PERSONA") else os.path.expanduser("~"), ".cache", "huggingface", "hub")):
+    for hub in (os.environ.get("HF_HUB_CACHE"), os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")):
         f = os.path.join(hub, "models--" + repo, "blobs", a["sha256"]) if hub else None
         if f and os.path.isfile(f) and os.path.getsize(f) == a["tam"]:
             return f
@@ -131,52 +145,115 @@ class _Av:
             raise ia_propia.Cancelado()
 
 
+def _abrir(archivo, raiz, en, fuera, av):
+    """Una pieza de Python (una rueda es un zip): sus paquetes, a «en»; lo de «.data», donde lo pondría pip. Con rutas largas: algunas pasan de 260 letras."""
+    import zipfile
+    base = "\\\\?\\" + os.path.abspath(raiz) if os.name == "nt" else raiz
+    hechas = set()
+    with zipfile.ZipFile(archivo) as z:
+        for k, i in enumerate(z.infolist()):
+            p = i.filename.split("/")
+            if i.is_dir() or not p[-1]:
+                continue
+            if ".." in p or "" in p or ":" in i.filename or "\\" in i.filename:
+                raise IOError("trae un nombre que no vale: %s" % i.filename[:80])
+            if p[0].endswith(".data") and len(p) > 2:
+                donde = {"purelib": en, "platlib": en, "data": "python", "scripts": "python/Scripts"}.get(p[1])
+                if not donde or not en.startswith("python"):
+                    continue
+                p = p[2:]
+            else:
+                donde = en
+            rel = donde + "/" + "/".join(p)
+            if rel.startswith(tuple(fuera) or ("\0",)):
+                continue
+            d = os.path.join(base, *rel.split("/"))
+            if os.path.dirname(d) not in hechas:
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                hechas.add(os.path.dirname(d))
+            with z.open(i) as a, open(d, "wb") as b:
+                shutil.copyfileobj(a, b, 1 << 20)
+            if k % 100 == 0:
+                av.sumar(0)                          # sigue dando señales de vida, y atiende el «parar»
+
+
+def _ruedas(ia, obra, tmp, av, log):
+    """Baja y abre cada pieza en su orden (el Python, primero), y la quita ya abierta: nunca están todas dos veces en el disco."""
+    import ia_propia
+    apunte = os.path.join(tmp, "abiertas.txt")
+    abiertas = set()
+    if os.path.isdir(obra) and os.path.isfile(apunte):
+        with open(apunte, encoding="utf-8") as f:
+            abiertas = set(f.read().split("\n"))
+    elif os.path.isfile(apunte):
+        os.remove(apunte)
+    for r in ia["ruedas"]:
+        if r["sha256"] in abiertas:
+            av.sumar(r["tam"])
+            continue
+        arch = os.path.join(tmp, r["archivo"])
+        ia_propia._bajar_archivo(r, arch, "", av, log)
+        _abrir(arch, obra, r["en"], ia.get("fuera") or [], av)
+        if r.get("python"):                          # el oficial viene cerrado a otras librerías: se le dice dónde están (como preparar_ia._armar)
+            py = os.path.join(obra, "python")
+            pth = next(f for f in os.listdir(py) if f.endswith("._pth"))
+            with open(os.path.join(py, pth), "w", encoding="ascii") as f:
+                f.write(pth[:-5] + ".zip\n.\nLib\\site-packages\nimport site\n")
+        with open(apunte, "a", encoding="utf-8") as f:
+            f.write(r["sha256"] + "\n")
+        os.remove(arch)
+
+
+def _sueltos(ia, obra, tmp, av, log):
+    import ia_propia
+    for a in ia.get("archivos") or []:
+        dest, ya = os.path.join(tmp, *a["nombre"].split("/")), os.path.join(obra, *a["nombre"].split("/"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        os.makedirs(os.path.dirname(ya), exist_ok=True)
+        if os.path.isfile(ya) and os.path.getsize(ya) == a["tam"]:
+            av.sumar(a["tam"])
+            continue
+        c = _de_la_cache(ia, a)
+        if c and not os.path.exists(dest):
+            shutil.copyfile(c, dest + ".copia")
+            os.replace(dest + ".copia", dest)
+        ia_propia._bajar_archivo(a, dest, "", av, log)          # (si ya está entero, solo lo comprueba)
+        os.replace(dest, ya)
+
+
 def _una(ia, av, log):
     import ia_propia
-    final = _sitio(ia)
-    tmp = os.path.join(BAJANDO, ia["id"])
+    import paquete_ia
+    final, tmp = _sitio(ia), os.path.join(BAJANDO, ia["id"])
     os.makedirs(tmp, exist_ok=True)
-    if ia.get("zips"):
-        nuevo = final + ".nuevo"
+    if ia.get("zips"):                               # llama.cpp y sus bibliotecas de NVIDIA: a la misma carpeta
+        nuevo, parte = final + ".nuevo", final + ".parte"
         shutil.rmtree(nuevo, ignore_errors=True)
         for z in ia["zips"]:
             arch = os.path.join(tmp, z["archivo"])
-            ia_propia._bajar_archivo(z, arch, lista.base, av, log)
-            if len(ia["zips"]) == 1:
-                ia_propia._desempacar(arch, z.get("formato") or "zip", nuevo, None)
-            else:                                    # llama.cpp y sus bibliotecas de NVIDIA: a la misma carpeta
-                parte = nuevo + ".parte"
-                shutil.rmtree(parte, ignore_errors=True)
-                ia_propia._desempacar(arch, "zip", parte, None)
-                for raiz, _d, fs in os.walk(parte):
-                    for f in fs:
-                        d = os.path.join(nuevo, os.path.relpath(os.path.join(raiz, f), parte))
-                        os.makedirs(os.path.dirname(d), exist_ok=True)
-                        os.replace(os.path.join(raiz, f), d)
-                shutil.rmtree(parte, ignore_errors=True)
-        ia_propia._cambiar(nuevo, final)
-        if ia["id"].startswith("motor"):             # el programa lo da por suyo (ia_propia.plan no lo baja otra vez)
-            h = ia_propia._instalado()
-            h[ia["carpeta"]] = {"huella": ia_propia._huella(ia["zips"][0]), "bytes": _pesa(ia), "archivo": ia["zips"][0]["archivo"]}
-            ia_propia._guardar_instalado(h)
+            ia_propia._bajar_archivo(z, arch, "", av, log)
+            ia_propia._desempacar(arch, "zip", parte, None)
+            for raiz, _d, fs in os.walk(parte):
+                for f in fs:
+                    d = os.path.join(nuevo, os.path.relpath(os.path.join(raiz, f), parte))
+                    os.makedirs(os.path.dirname(d), exist_ok=True)
+                    os.replace(os.path.join(raiz, f), d)
+            shutil.rmtree(parte, ignore_errors=True)
     else:
-        for a in ia["archivos"]:
-            dest, ya = os.path.join(tmp, *a["nombre"].split("/")), os.path.join(final, *a["nombre"].split("/"))
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            os.makedirs(os.path.dirname(ya), exist_ok=True)
-            if os.path.isfile(ya) and os.path.getsize(ya) == a["tam"]:
-                av.sumar(a["tam"])
-                continue
-            c = _de_la_cache(ia, a)
-            if c and not os.path.exists(dest):
-                shutil.copyfile(c, dest + ".copia")
-                os.replace(dest + ".copia", dest)
-            ia_propia._bajar_archivo(a, dest, "", av, log)      # (si ya está entero, solo lo comprueba)
-            os.replace(dest, ya)
+        nuevo = final + ".nuevo" if ia["id"].startswith("motor") else final      # un motor entra entero, de una vez; un modelo, archivo a archivo
+        if ia.get("ruedas"):
+            _ruedas(ia, nuevo, tmp, av, log)
+        _sueltos(ia, nuevo, tmp, av, log)
+        for n, texto in (ia.get("escribe") or {}).items():
+            d = os.path.join(nuevo, *n.split("/"))
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            with open(d, "w", encoding="utf-8", newline="\n") as f:
+                f.write(texto)
+    if nuevo != final and not ia_propia._cambiar(nuevo, final):
+        raise IOError("la de antes está en uso: se cambia al abrir otra vez el programa")
     shutil.rmtree(tmp, ignore_errors=True)
     reg = _registro()
     reg[ia["id"]] = _huella(ia)
-    import paquete_ia
     paquete_ia._escribir_json(REGISTRO, reg)
 
 
@@ -190,6 +267,9 @@ def poner(est):
     ocupan, _l, _a, red, _f, _v, mal = cuanto()
     if mal:
         raise p.Fallo("sin_sitio", mal, p._disco(CARPETA), "Faltan %s GB libres en %s para las IA." % (p._gb(mal), p._disco(CARPETA)))
+    os.makedirs(CARPETA, exist_ok=True)
+    if not empezado():                               # desde aquí, si se corta, el programa sigue solo al abrirse
+        p._escribir_json(REGISTRO, {})
     est.linea("FUENTE", "internet", "")
     cuenta, pendientes = p._Cuenta(est, red), []
     av = _Av(cuenta)
@@ -200,6 +280,7 @@ def poner(est):
             cuenta.sumar(0, True)
             try:
                 _una(ia, av, p._al_registro)
+                p._estrenar(ia, types.SimpleNamespace(cuenta=cuenta, est=est))      # un motor, abierto una vez: lo mira el antivirus ahora, y si no anda se dice
             except (p.Cancelado, ia_propia.Cancelado):
                 raise p.Fallo("cancelado", cuenta.hechos, red, "Las IA se quedaron a medias. Al abrir otra vez el instalador, siguen donde iban.")
             except Exception as ex:
