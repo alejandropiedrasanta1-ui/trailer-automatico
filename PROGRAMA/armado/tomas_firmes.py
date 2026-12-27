@@ -437,20 +437,23 @@ def _vale(med, z, S, extra=0.0):
     # (27-dic, VISTO en un paneo por las mesas: el fondo temblaba 61 % menos y los que pasaban andando tapaban la mejora) si el fondo
     # mejora de verdad en las dos cosas, basta con que la gente no salga perdiendo (su propio tope va aparte)
     claro = mitad and d["balancea"] <= 0.75 * a["balancea"]
+    # (27-dic, VISTO en un retrato de cuerpo entero) lo que se mira es a ella: si queda clavada y el fondo no paga, es una mejora
+    ella = bool(med["per"]) and med["per"]["area"] > 0.2 and d.get("p_tiembla", 9.0) <= 0.45 * a.get("p_tiembla", 0.0) and \
+        d.get("p_balancea", 99.0) <= 0.85 * a.get("p_balancea", 0.0) and d["tiembla"] <= 1.15 * a["tiembla"] + 0.05 and d["balancea"] <= 1.05 * a["balancea"]
     if sale > (100.0 * firme.EXTRA + 1.0 if extra else SALE_LARGA if med.get("larga") else 0.02):
         porque = "se veria el borde"
     elif z > firme.ZOOM_MAX + 1e-6:
         porque = "acerca demasiado"
-    elif d["tiembla"] > 0.8 * a["tiembla"] + 0.05:
+    elif d["tiembla"] > 0.8 * a["tiembla"] + 0.05 and not ella:
         porque = "el fondo no tiembla menos"
     elif d.get("p_tiembla", 0.0) > (1.3 if quieta else 1.2 if mitad else 1.05) * a.get("p_tiembla", 0.0) + 0.3:
         porque = "la persona tiembla mas"
     elif d["balancea"] > 1.15 * a["balancea"] + 2.5 or d.get("p_balancea", 0.0) > 1.4 * a.get("p_balancea", 0.0) + 4.0:
         porque = "se balancea mas"
-    elif not quieta and nd > (1.05 if claro else 0.95 if mitad else 0.8) * na:
+    elif not quieta and nd > (1.05 if claro else 0.95 if mitad or ella else 0.8) * na:
         porque = "casi no mejora"
-    elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1 and abs(gd[2]) > 0.2:      # (sin relacion clara con la camara, es ruido)
-        porque = "queda mas gelatina"
+    elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1 + min(0.6, 0.5 * max(0.0, a["tiembla"] - d["tiembla"])) and abs(gd[2]) > 0.2:
+        porque = "queda mas gelatina"        # (sin relacion clara con la camara, es ruido; y medio pixel mas de gelatina no se ve si el temblor baja uno: 27-dic, en un vuelo)
     elif d["estira"] > 1.5 * a["estira"] + 0.5:     # (esta se ensucia con la gente y la profundidad: solo lo gordo)
         porque = "se estira"
     if porque in ("el fondo no tiembla menos", "casi no mejora", "se balancea mas") and a["tiembla"] > 1.0:
@@ -493,11 +496,15 @@ def decidir(med):
             vueltas.append((fondo, q))
     if med["per"]:                               # con todos los puntos, si con el fondo solo no sale (la gente llena el cuadro)
         vueltas.append((None, med["orden"][0]))
-    for n, (fo, su) in enumerate(vueltas):
+    n, hechas = -1, []
+    while vueltas:
+        fo, su = vueltas.pop(0)
+        n += 1
         if n and time.time() - t0 > DECIDE_S:
             break
         if n:
             recorrer(med, fo, su)
+        hechas.append((fo is None, med["lectura"]))
         if med["votan"] < 0.25:
             continue
         justo, (t, b) = planes(med)
@@ -529,6 +536,13 @@ def decidir(med):
                 return d
             intentos.append("%s %d%s: %s" % (modo, n + 1, " con relleno" if extra else "", porque))
             ultimo = {"modo": "NADA", "por": porque, "numeros": num, "intentos": intentos}
+            if porque == "queda mas gelatina":   # con esta lectura, ningun camino: antes que las demas, la que la quitaria (regla de tres)
+                g0, g1 = num["gel"]
+                x = med["lectura"] * g0 / (g0 - g1) if abs(g0 - g1) > 0.3 else None
+                if x is not None and -0.02 < x < 0.03 and all(abs(x - l_) > 0.002 for f_, l_ in hechas if f_ == (fo is None)):
+                    med["lect"]["t%d" % n] = x
+                    vueltas.insert(0, (fo, "t%d" % n))
+                break
     return ultimo
 
 
