@@ -596,14 +596,16 @@ def nuevas(u, base, lejos, toca):
         if si:
             pm.poner(os.path.join(base, "IA", "resumen.txt"), "formato=1\nias=3\nwindows=1000\n")
 
-    if toca("M", "LAS IA: DESPUÉS DE LO DE ANTES, Y SI FALLAN NO SE DESHACE NADA; SIN SU CARPETA AL LADO, NI SE NOMBRAN"):
+    if toca("M", "LAS IA: DESPUÉS DE LO DE ANTES, Y SI FALLAN NO SE DESHACE NADA; SIN SU CARPETA AL LADO, DE INTERNET"):
         con_las_ia(False)
         for i, ventana in enumerate((True, False)):
             v = Equipo(base, "Sol %d" % i, piezas)
             nueva = os.path.join(lejos, "Sol%d" % i, "TrailerAutomatico")
             c = v.abrir(["/casa=" + os.path.dirname(nueva)], v.viejo, ventana, TRAILER_INSTALADOR_IAS="1", PRUEBA_IAS="bajar", TRAILER_INSTALADOR_BAJAR="1").wait(timeout=1500)
             log = leer(nueva, "Datos", "registro", "instalador.log")
-            ver(c == 0 and programa_en(nueva) and not v.apuntes() and " IA" not in log, "sin la carpeta IA%s: instalado, y de las IA ni una palabra" % ("" if ventana else ", en silencio"), (c, v.apuntes(), log[-300:]))
+            # (27-dic) antes, ni una palabra, y nadie las ponía: con ventana se bajan de su página; en silencio (una actualización), solo dice que faltan
+            ver(c == 0 and programa_en(nueva) and (" IA listas" in log) == ventana and ("Faltan IA por bajar" in log) != ventana,
+                "sin la carpeta IA: instalado, y las IA, de internet" if ventana else "sin la carpeta IA, en silencio: instalado, y dice que faltan", (c, log[-300:]))
         con_las_ia()
         for i, (que, modo, ventana, mas, pide) in enumerate((
                 ("el programa aún no sabe ponerlas: se salta", None, True, {}, ["cuanto_ias"]), ("las piezas van con el instalador", "piezas", True, {}, ["cuanto_ias", "poner_ias"]),
@@ -855,7 +857,11 @@ def nuevas(u, base, lejos, toca):
         pm.poner(os.path.join(ias, "resumen.txt"), "formato=1\nias=31\nwindows=27600000000\n")
         ver(ventana(TRAILER_IA_NIVEL="w0")[2] == "31 27600000000", "con un paquete de antes de los niveles, el de siempre")
         shutil.rmtree(ias)
-        ver(ventana()[2] == "sin IA", "sin la carpeta IA, no dice nada")
+        # (27-dic, la persona: «que de verdad descargue las IA locales») antes no decía nada y nadie las ponía: ahora cuenta las que bajará de su página oficial
+        import ia_origen
+        toca_ = {n: [ia for ia in ia_origen.lista() if n in ia["en"] and not ia.get("cerrado")] for n in ("w0", "w4", "w6", "w10", "w12")}
+        ver([ventana(TRAILER_IA_NIVEL=n)[2] for n in toca_] == ["%d %d" % (len(v), sum(ia_origen.ocupa(ia) for ia in v)) for v in toca_.values()],
+            "sin la carpeta IA, las que bajará de internet para ese equipo")
 
     if toca("X", "UN PROCESO QUE NO SE SUELTA, Y DOS ACTUALIZACIONES SEGUIDAS: QUEDA LA NUEVA, ENTERA"):
         import mudanza
@@ -1059,6 +1065,26 @@ def nuevas(u, base, lejos, toca):
         c = v.instalar(["/casa=" + os.path.dirname(una)], v.viejo)
         ver(c == 0 and instalado(una) and not os.path.isjunction(os.path.join(una, "Datos")), "termina bien, en %.0f s" % (pm.time.time() - t), (c, registro(una)[-600:]))
         pm.todo_en(v, una)
+
+    if toca("JU", "UNO DE LOS DE ANTES, REPARTIDO, ABIERTO CON VENTANA: PROPONE JUNTARLO TODO EN UNA CARPETA DE SU DISCO, Y LO JUNTA"):
+        # (27-dic, la persona: «de verdad instale solo una carpeta») antes proponía «se actualiza donde está» y todo seguía repartido
+        zona = os.path.join(base, "JU mismo disco")          # (en otro disco lo de antes se queda hasta «Liberar»: sección J)
+        os.makedirs(zona)
+        v = Equipo(base, "Junta", piezas)
+        antes = sorted(os.listdir(v.datos))
+        c = v.abrir([], v.viejo, True, TRAILER_INSTALADOR_JUNTA=zona).wait(timeout=1500)
+        nueva = os.path.join(zona, "TrailerAutomatico")
+        hay = sorted(os.listdir(os.path.join(nueva, "Datos"))) if os.path.isdir(os.path.join(nueva, "Datos")) else []
+        def de_verdad(d, raiz):
+            """Sus archivos, sin pasar por los enlaces que deja la mudanza (los proyectos de DaVinci siguen encontrando lo suyo por el camino de antes)."""
+            if os.path.isjunction(d) or not os.path.isdir(d):
+                return []
+            return [y for e in os.scandir(d) for y in (de_verdad(e.path, raiz) if e.is_dir(follow_symlinks=False) or e.is_junction() else [os.path.relpath(e.path, raiz)])]
+        queda = {k: sorted(de_verdad(d, d)) for k, d in (("programa", v.viejo), ("datos", v.datos))}
+        ver(c == 0 and programa_en(nueva) and not programa_en(os.path.dirname(v.viejo)) and not queda["programa"], "queda en la carpeta propuesta, y el programa de antes ya no está", (c, queda))
+        ver(antes and set(antes) - {"actualizacion"} <= set(hay), "con todo lo que tenía (menos el instalador que se bajó)", (antes, hay))
+        ver(not [x for x in queda["datos"] if not x.startswith("actualizacion")], "y donde estaba no queda nada suyo", queda["datos"][:12])
+        ver(sorted(x for x in os.listdir(zona)) == ["TrailerAutomatico"], "y nada más en ese disco", os.listdir(zona))
 
     if toca("T", "SI TODO YA LLEGÓ A ESE DISCO, NO PIDE OTRA VEZ EL SITIO"):
         zona, viejo = os.path.join(lejos, "T"), os.path.join(base, "T viejo")

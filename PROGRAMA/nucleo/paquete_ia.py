@@ -274,6 +274,11 @@ def _base(ind):
     return b if not b or b.endswith("/") else b + "/"
 
 
+def de_su_pagina():
+    """¿Se pueden bajar de su página oficial (ia_origen.py)? Solo Windows por ahora, y no si se pidió no salir a internet."""
+    return not rutas.ES_MAC and os.environ.get("TRAILER_IA_DESCARGA") != "0" and os.path.isfile(os.path.join(rutas.CONFIG_PROG, "ia_origen.json"))
+
+
 def apagadas(extra=None):
     """¿No hay que hacer nada con ellas? Aún sin publicar y sin carpeta IA a mano (la del instalador, con su índice). En Mac ni se mira: leer
     Descargas haría que macOS preguntara. Las pruebas mandan con sus variables."""
@@ -588,6 +593,9 @@ def _cuentas(ias, donde, base):
 
 def cuanto(extra=None):
     """Lo que contesta «cuanto_ias» (compilar/CONTRATO_IAS.md, 3)."""
+    if apagadas(extra) and de_su_pagina():               # (27-dic) sin piezas al lado: de la página oficial de cada una
+        import ia_origen
+        return ia_origen.cuanto()
     ind = None if apagadas(extra) else indice()
     if ind is None or not nivel():
         return (0, _libres(), 0, 0, 0, 0, 0)
@@ -753,6 +761,9 @@ def _una(ia, sitios):
 
 def poner(est, extra=None):
     """Pone todas las que falten. Devuelve el texto final; Cancelado o Fallo si no se pudo."""
+    if apagadas(extra) and de_su_pagina():
+        import ia_origen
+        return ia_origen.poner(est)
     if apagadas(extra):
         return "Las IA, como estaban."
     if not nivel():

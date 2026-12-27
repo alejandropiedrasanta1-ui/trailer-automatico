@@ -97,7 +97,7 @@ RECETA = [
     dict(id="clip", nombre="CLIP", para="puntúa lo bonito de cada cuadro", licencia="MIT", de_quien="OpenAI",
          origen=HF + "openai/clip-vit-large-patch14", rev="32bd64288804", en=TODOS, carpeta="modelos/clip", fp16=True),
     dict(id="videoprism_lvt", nombre="VideoPrism", para="entiende lo que hacen", licencia="Apache-2.0", de_quien="Google DeepMind",
-         origen=HF + "google/videoprism-lvt-large-f8r288", rev="1eda021e2bae", en=GRANDE, carpeta="modelos/videoprism_lvt", fp16=True),
+         origen=HF + "google/videoprism-lvt-large-f8r288", rev="03900b4ecc0b278b30abdc5953c575bb5f083865", en=GRANDE, carpeta="modelos/videoprism_lvt", fp16=True),
     dict(id="xclip_grande", nombre="X-CLIP grande", para="reconoce cada acción", licencia="MIT", de_quien="Microsoft",
          origen=HF + "microsoft/xclip-large-patch14", rev="a9dd1429a16c", en=NORMAL, carpeta="modelos/xclip_grande", fp16=True),
     dict(id="dinov3_grande", nombre="DINOv3", para="ve si es el mismo sitio y ángulo", licencia="DINOv3 License", de_quien="Meta",

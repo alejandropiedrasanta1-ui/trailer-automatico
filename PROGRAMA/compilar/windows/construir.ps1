@@ -6,7 +6,9 @@
 #   Windows lo revisaba entero antes de dejarlo arrancar (8 s o mas sin ver nada). Los dos archivos van juntos.
 #   La actualizacion publica (datos\publicar) sigue siendo un solo .exe con el zip pegado: se instala sola.
 # Uso:  pwsh -File PROGRAMA\compilar\windows\construir.ps1
-param([switch]$SoloInstalador)      # -SoloInstalador: reutiliza el programa ya compilado y solo rehace el instalador
+# -SoloInstalador: reutiliza el programa ya compilado y solo rehace el instalador · -ParaProbar <carpeta>: deja el instalador AHÍ (para instalarlo en otra
+# carpeta y mirar qué hace) y no toca los de INSTALADORES ni la actualización pública
+param([switch]$SoloInstalador, [string]$ParaProbar = "")
 $ErrorActionPreference = "Stop"
 $win = $PSScriptRoot                        # PROGRAMA\compilar\windows
 $compilar = Split-Path $win -Parent
@@ -20,7 +22,7 @@ $dist = Join-Path $trabajo "dist"
 # iba con él al quitarlo
 $comun = git -C $base rev-parse --path-format=absolute --git-common-dir 2>$null
 $principal = if ($comun -and (Split-Path $comun -Leaf) -eq ".git") { Split-Path $comun -Parent } else { $base }
-$salida = Join-Path $principal "INSTALADORES\Windows"
+$salida = if ($ParaProbar) { $ParaProbar } else { Join-Path $principal "INSTALADORES\Windows" }
 $t0 = Get-Date
 function Paso($m) { Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $t0), $m) }
 
@@ -152,7 +154,7 @@ Paso ("Listo: {0} ({1:N1} MB) + {2} ({3:N0} MB)" -f $final, ((Get-Item $final).L
 $pub_dir = Join-Path $prog "datos\publicar"
 New-Item -ItemType Directory -Force $pub_dir | Out-Null
 $publico = Join-Path $pub_dir ("Actualizar_Trailer_automatico_{0}.exe" -f $ver)
-if (Test-Path $zip_pub) {
+if ((Test-Path $zip_pub) -and -not $ParaProbar) {
     Unir $publico $zip_pub
     Get-ChildItem $pub_dir -Filter "Actualizar_Trailer_automatico_*.exe" | Where-Object { $_.FullName -ne $publico } | Remove-Item -Force
     Paso ("Actualizacion publica (sin musica): {0} ({1:N0} MB)" -f $publico, ((Get-Item $publico).Length / 1MB))

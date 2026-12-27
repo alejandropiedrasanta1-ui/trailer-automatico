@@ -256,7 +256,10 @@ static class Instalador
         // (24-dic) con ventana y sin ser una actualización: se pregunta dónde
         if (!silencioso && !desinstalar && !Vista && !Actualizando) Elegir = true;
         if (Elegir && !dicha && !Vista) { AMedias = QuedoAMedias(); if (AMedias != null) PonerCasa(AMedias); }
+        // (27-dic, la persona: «que de verdad instale solo en una carpeta») uno de los de antes, repartido por la carpeta del usuario: se propone juntarlo todo en
+        // <su disco>\TrailerAutomatico (en el mismo disco solo cambia de sitio: ni se copia ni pide espacio); «donde estaba» sigue a un toque
         if (Elegir && Antes == null && Casa == null) PonerCasa(Sugerida());
+        if (Elegir && Casa == null && Junta() != null) PonerCasa(CarpetaPara(Junta()));
         if (!Vista)
             Anotar("=== " + (desinstalar ? "Desinstalar" : "Instalar") + " " + VERSION + (silencioso ? " en silencio" : " con ventana") + " en " + Destino);
         // (24-dic) uno a la vez: dos instaladores abiertos se pisaban los archivos y la carpeta se quedaba sin programa
@@ -369,6 +372,8 @@ static class Instalador
         return File.Exists(Path.Combine(siempre, EXE)) ? siempre : null;
     }
 
+    /// <summary>Dónde se propone juntar uno de los de antes: su mismo disco. En las pruebas, solo donde se diga: la raíz de verdad ni se toca.</summary>
+    static string Junta() { return PRUEBA ? Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_JUNTA") : Path.GetPathRoot(DatosViejos() ?? Antes); }
     public static void PonerCasa(string casa) { Casa = casa.TrimEnd('\\'); Destino = Path.Combine(Casa, "Programa"); }
 
     /// <summary>La casa para lo que eligió la persona: D:\ -> D:\TrailerAutomatico; si ya es una casa (o se llama así), esa.</summary>
@@ -437,7 +442,11 @@ static class Instalador
     public static void DondeEstaba() { Destino = Antes; Casa = CasaAntes; }
 
     // ------------------------------------------------------------------ las IA (compilar/CONTRATO_IAS.md)
-    /// <summary>¿Trae las IA? Solo si su carpeta está al lado: si no, ni se nombran, ni se ofrecen, ni se bajan (son 43 GB).</summary>
+    /// <summary>(27-dic, la persona: «que el instalador de verdad descargue las IA locales») Sin su carpeta al lado, el instalador las baja de su página oficial
+    /// (nucleo/ia_origen.py). Cada una: «id|carpeta|lo que se baja|lo que ocupa|en qué equipos»; lo escribe compilar/ia/origenes.py, no se toca a mano.</summary>
+    static readonly string IAS_DE_INTERNET = "motor_cuda|motor|2275648184|4046190902|w4,w6,w10,w12;motor_cpu|motor|330969626|1165912302|w0;motor_voz|motor_voz|76911558|240236895|w0,w4,w6,w10,w12;llama_cpp|llama_cpp/b13435|656421109|1312842218|w6,w10,w12;gemma_12b_qat|gguf/gemma_12b_qat|7145181440|7145181440|w12;siglip_grande|modelos/siglip_grande|4582799248|4582799248|w10,w12;siglip|modelos/siglip|1539456768|1539456768|w0,w4,w6,w10,w12;clip|modelos/clip|1714264421|1714264421|w0,w4,w6,w10,w12;videoprism_lvt|modelos/videoprism_lvt|2323099394|2323099394|w12;xclip_grande|modelos/xclip_grande|2306633278|2306633278|w10,w12;florence_grande|modelos/florence_grande|1558929750|1558929750|w12;florence|modelos/florence|468567567|468567567|w0,w4,w6,w10,w12;da3_mono_large|modelos/da3_mono_large|1337427536|1339364441|w0,w4,w6,w10,w12;dfine_x|modelos/dfine_x|251629665|251629665|w6,w10,w12;vitpose_large|modelos/vitpose_large|1737719833|1737719833|w6,w10,w12;sam21_tiny|modelos/sam21_tiny|311947528|311947528|w6,w10,w12;lr_asd|modelos/lr_asd|3530265|3530265|w0,w4,w6,w10,w12;cohere_transcribe_2|modelos/cohere_transcribe_2|4314422299|4314422299|w10,w12;whisper_grande|modelos/whisper_grande|3090837754|3090837754|w10,w12;whisper|modelos/whisper|1621667428|1621667428|w0,w4,w6,w10,w12;nemotron3_diarization|modelos/nemotron3_diarization|702716989|702716989|w0,w4,w6,w10,w12;wavlm|modelos/wavlm|404609959|404609959|w0,w4,w6,w10,w12;voz_isolator_v15|modelos/voz_isolator_v15|523752190|523752190|w6,w10,w12;voz_reuse|modelos/voz_reuse|38608922|38608922|w6,w10,w12;melbandroformer|modelos/melbandroformer|913106920|913106920|w10,w12;oido_ast|earshot/hf/models--MIT--ast-finetuned-audioset-10-10-0.4593|346433173|346433173|w0,w4,w6,w10,w12;oido_clap|earshot/hf/models--laion--larger_clap_general|779697144|779697144|w10,w12;d3_flash|gguf/d3_flash|7227254688|7227254688|w12;d3_mini|gguf/d3_mini|4074418304|4074418304|w6,w10;qwen3_17b|modelos/qwen3_17b|3457092951|3457092951|w6,w10";
+    public static bool IAsDeInternet = false;                                         // no hay carpeta IA: salen de internet, durante la instalación
+    /// <summary>¿Van las IA? Con su carpeta al lado o, si no, de internet.</summary>
     public static bool ConIAs { get { return (!PRUEBA || Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_IAS") == "1") && ResumenIAs() != null; } }
 
     /// <summary>(25-dic) No todas van en todos: las que este equipo puede mover. Tiene que dar SIEMPRE lo mismo que paquete_ia.nivel(), que es quien las pone (si no,
@@ -553,9 +562,46 @@ static class Instalador
                 if (!dice.TryGetValue("ias_" + nivel, out n)) dice.TryGetValue("ias", out n);
                 if (b > 0) return resumenIAs = new long[] { n, b };
             }
+            long cuantas = 0, ocupan = 0;
+            foreach (string[] p in IAsDeAqui()) { cuantas++; ocupan += long.Parse(p[3]); }
+            if (cuantas > 0) { IAsDeInternet = true; return resumenIAs = new long[] { cuantas, ocupan }; }
         }
         catch { }
         return null;
+    }
+
+    /// <summary>Las de internet que van en este equipo: {id, carpeta, lo que se baja, lo que ocupa, equipos}.</summary>
+    static List<string[]> IAsDeAqui()
+    {
+        List<string[]> l = new List<string[]>();
+        foreach (string x in IAS_DE_INTERNET.Split(';'))
+        {
+            string[] p = x.Split('|');
+            if (p.Length == 5 && Array.IndexOf(p[4].Split(','), NivelIAs()) >= 0) l.Add(p);
+        }
+        return l;
+    }
+
+    /// <summary>De las de internet, las que todavía no están en sus datos: {cuántas, lo que se baja, lo que ocupan}. Como ia_origen.puesta: un motor de antes no vale.</summary>
+    static long[] IAsQueFaltan(string casa)
+    {
+        List<string> donde = new List<string>();
+        foreach (string d in new string[] { casa == null ? null : Path.Combine(casa, "Datos"), CasaAntes == null ? null : Path.Combine(CasaAntes, "Datos"), DatosViejos() })
+            if (d != null && Directory.Exists(Path.Combine(d, "ia"))) donde.Add(Path.Combine(d, "ia"));
+        long[] r = new long[] { 0, 0, 0 };
+        foreach (string[] p in IAsDeAqui())
+        {
+            bool esta = false;
+            foreach (string d in donde)
+                try
+                {
+                    string dice = Path.Combine(d, "origen.json");
+                    if (Directory.Exists(Path.Combine(d, p[1].Replace('/', '\\'))) && (!p[0].StartsWith("motor") || File.Exists(dice) && File.ReadAllText(dice).Contains("\"" + p[0] + "\""))) esta = true;
+                }
+                catch { }
+            if (!esta) { r[0]++; r[1] += long.Parse(p[2]); r[2] += long.Parse(p[3]); }
+        }
+        return r;
     }
 
     /// <summary>« Faltan 8 IA: siguen donde iban.», si se dejaron para después; vacío si están todas, si no se empezó, o si no se sabe (no hay carpeta IA al lado).</summary>
@@ -564,6 +610,7 @@ static class Instalador
         try
         {
             long[] r = ConIAs ? ResumenIAs() : null;
+            if (r != null && IAsDeInternet) return BajaIAs(casa);
             string puestas = Path.Combine(casa, "Datos", "ia", "paquete.json");
             if (r == null || !File.Exists(puestas)) return "";
             long faltan = r[0] - System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(puestas), "\"huella\"").Count;      // (una por IA: paquete_ia._apuntar)
@@ -577,9 +624,17 @@ static class Instalador
     {
         long[] r = ConIAs ? ResumenIAs() : null;
         if (r == null) return 0;
+        if (IAsDeInternet) { long[] f = IAsQueFaltan(casa); return f[0] == 0 ? 0 : f[2] + 3 * GB; }
         foreach (string d in new string[] { casa == null ? null : Path.Combine(casa, "Datos"), CasaAntes == null ? null : Path.Combine(CasaAntes, "Datos"), DatosViejos() })
             if (d != null && File.Exists(Path.Combine(d, "ia", "paquete.json"))) return 0;
         return Math.Max(0, r[1] - iasAntes) + 3 * GB;
+    }
+
+    /// <summary>« Baja sus 27 IA: 48 GB.», o las que falten; vacío si están todas.</summary>
+    static string BajaIAs(string casa)
+    {
+        long[] f = IAsQueFaltan(casa);
+        return f[0] == 0 ? "" : f[0] == ResumenIAs()[0] ? " Baja sus " + f[0] + " IA: " + Gigas(f[1]) + " GB." : f[0] == 1 ? " Baja la IA que falta: " + Gigas(f[1]) + " GB." : " Baja las " + f[0] + " IA que faltan: " + Gigas(f[1]) + " GB.";
     }
 
     static bool HayQuePasar() { return Casa != null && !MismaRuta(Casa, CasaAntes) && DatosAntes > 0; }
@@ -759,13 +814,13 @@ static class Instalador
     {
         bool yaEsCasa = casa != null && File.Exists(Path.Combine(casa, MARCA_CASA));       // (25-dic) el disco está, con otra letra: su trabajo es este
         if (SinDisco != null && !yaEsCasa) return "Tu trabajo está en " + SinDisco + ", que no está conectado. Conéctalo y vuelve a abrirme.";
-        if (casa == null) return DatosAntes < 0 ? "Midiendo lo que ya tienes…" : "Se actualiza donde está. Con CAMBIAR, todo junto en otra carpeta o disco.";
+        if (casa == null) return DatosAntes < 0 ? "Midiendo lo que ya tienes…" : "Se actualiza donde está." + (ConIAs && IAsDeInternet ? BajaIAs(null) : " Con CAMBIAR, todo junto en otra carpeta o disco.");
         if (MismaRuta(casa, CasaAntes)) return "Se actualiza aquí mismo." + IAsPendientes(casa);
         if (AMedias != null && MismaRuta(casa, AMedias)) return YaLlego(casa) > 0 ? "Sigo donde iba: ya hay " + Gigas(YaLlego(casa)) + " GB aquí." : "Sigo donde iba.";
         if (DatosAntes < 0 && Antes != null) return "Midiendo lo que ya tienes…";
         if (DatosAntes <= 0 && yaEsCasa) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
         long[] ia = ConIAs ? ResumenIAs() : null;
-        string y = ia == null || IAsPorPoner(casa) == 0 ? "" : " Con sus " + ia[0] + " IA.";      // (si no están junto al instalador, se pregunta al final)
+        string y = ia == null || IAsPorPoner(casa) == 0 ? "" : IAsDeInternet ? BajaIAs(casa) : " Con sus " + ia[0] + " IA.";      // (si no están junto al instalador, se pregunta al final)
         return (DatosAntes > 0 ? "Lo que ya tienes pasa aquí, sin perder nada." : "") + y;
     }
 
@@ -1534,6 +1589,7 @@ static class Instalador
         FalloIA = null;
         P(v, paso, EstadoPaso.EnCurso, 0);
         if (dejarlo) { FalloIA = new string[] { "cancelado", "0", "" }; P(v, paso, EstadoPaso.Omitido, -1); return; }      // (cerró la ventana antes de llegar aquí)
+        if (IAsDeInternet && v != null) DeInternetSi = true;      // (27-dic) lo dijo la primera pantalla, con su tamaño: se bajan ahora. En silencio, no: nadie se queda horas sin programa
         if (!DeInternetSi)                                       // ¿están todas junto al instalador (o en otro disco)? Bajar decenas de GB no se hace sin preguntar
         {
             string c = Tarea(exe, "cuanto_ias", 120, null, paso, aqui);
