@@ -8468,6 +8468,12 @@ def app():
             def ver():
                 mudanza.terminar_pendiente(registro.info)
                 limpieza.temporales_viejos()
+                try:                                 # (27-dic) se mudó: Claude, si estaba conectado, lo buscaba donde estaba antes
+                    import api_local
+                    for donde in api_local.reapuntar_claude():
+                        registro.info("Conexión con %s: apuntada a la carpeta nueva del programa" % donde)
+                except Exception as ex:
+                    registro.info("Aviso: no se pudo mirar la conexión con Claude (%s)" % ex)
                 return mudanza.quedo_atras()
 
             def listo(atras, e):

@@ -138,7 +138,8 @@ class _Av:
     """Lo que ia_propia._bajar_archivo espera para contar, dicho a la ventana del instalador."""
 
     def __init__(self, cuenta):
-        self.cuenta, self.texto, self.parar = cuenta, "", None
+        self.cuenta, self.texto = cuenta, ""
+        self.parar = types.SimpleNamespace(is_set=cuenta.est.parar)      # (mientras espera a que vuelva internet, «MÁS TARDE» también se atiende)
 
     @property
     def hechos(self):
@@ -297,6 +298,21 @@ def _una(ia, av, log):
     paquete_ia._escribir_json(REGISTRO, reg)
 
 
+def _hay_internet():
+    """¿Contesta alguna de las páginas de donde salen? (las tres a la vez no se caen: si no contesta ninguna, no hay internet)."""
+    import urllib.request
+    for url in ("https://huggingface.co", "https://pypi.org", "https://github.com"):
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "TrailerAutomatico"}), timeout=8,
+                                   context=rutas.contexto_ssl()).close()
+            return True
+        except urllib.error.HTTPError:
+            return True                              # contestó, aunque no quiera
+        except Exception:
+            continue
+    return False
+
+
 def poner(est):
     """Baja y pone todas las que faltan, con las líneas del contrato. Devuelve el texto final; paquete_ia.Fallo si no se pudo."""
     import ia_propia
@@ -311,6 +327,8 @@ def poner(est):
     if not empezado():                               # desde aquí, si se corta, el programa sigue solo al abrirse
         p._escribir_json(REGISTRO, {})
     est.linea("FUENTE", "internet", "")
+    if not _hay_internet():                          # sin esto, cada IA esperaba minuto y medio a que volviera: media hora parada
+        raise p.Fallo("sin_internet", red, len(ias), "No hay internet: las IA se bajan solas al abrir el programa.")
     cuenta, pendientes = p._Cuenta(est, red), []
     av = _Av(cuenta)
     with p._Turno(), p._Despierto():
@@ -327,8 +345,10 @@ def poner(est):
                 p._al_registro("La IA %s no se pudo bajar de %s: %s" % (ia["nombre"], ia["origen"], ex))
                 pendientes.append(ia)
                 cuenta.hechos = antes + _pesa(ia)
+                if not _hay_internet():              # se fue a mitad: lo bajado queda, y no se prueba una por una
+                    raise p.Fallo("sin_internet", sum(_pesa(x) for x in falta()), len(falta()), "Se fue internet: las IA que faltan se bajan solas al abrir el programa.")
     if pendientes:
-        raise p.Fallo("faltan_piezas", sum(_pesa(ia) for ia in pendientes), len(pendientes), "Falta%s %d IA por bajar: %s. Al abrir el programa sigue con ellas." % (
+        raise p.Fallo("siguen", sum(_pesa(ia) for ia in pendientes), len(pendientes), "Falta%s %d IA por bajar: %s. Al abrir el programa sigue con ellas." % (
             "n" if len(pendientes) > 1 else "", len(pendientes), ", ".join(ia["nombre"] for ia in pendientes[:4])))
     shutil.rmtree(BAJANDO, ignore_errors=True)
     return "%d IA listas" % van
