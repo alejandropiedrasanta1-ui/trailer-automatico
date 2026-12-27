@@ -209,6 +209,11 @@ def hacer():
             q = {"cerrado": "sale de " + r["origen"]}
         if r["id"] == "da3_mono_large" and not q.get("cerrado"):      # su código, sin lo pesado que pide y no usa
             q["ruedas"] = ruedas(["depth-anything-3==0.1.1", "addict==2.4.0", "omegaconf==2.4.0", "PyYAML==6.0.5"], "libs", deps=False)
+        if r["carpeta"].startswith("earshot/hf/") and q.get("archivos"):      # el oído los busca como los guarda la caché de Hugging Face
+            rev = q["archivos"][0]["fuentes"][0]["url"].split("/resolve/")[1].split("/")[0]
+            for x in q["archivos"]:
+                x["nombre"] = "snapshots/%s/%s" % (rev, x["nombre"])
+            q["escribe"] = {"refs/main": rev}
         arranca = empaquetar.ARRANCA.get(r["carpeta"])
         if arranca:
             q["arranca"] = ["python/python.exe" if r["carpeta"].startswith("motor") else "llama-server.exe"] + arranca
