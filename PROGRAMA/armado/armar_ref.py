@@ -7944,6 +7944,15 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     extra_hueco = []                              # (30-nov) la 2.a parte de un speed ramp tambien es de su hueco
     calc_set = getattr(elegir_tomas, "calcados", None) or set()
     rampas_c = dict(getattr(calcar, "rampa", None) or {}) if calc_set else {}
+    firmes = [None] * len(elegidas)
+    try:                                          # (26-dic, mejora 3120) sin temblor ni gelatina y con la persona quieta: la toma ya
+        import tomas_firmes                       # corregida, como archivo; la que no queda mejor va como se grabó
+        firmes = tomas_firmes.de_plantilla(elegidas, info, lentos, rampas_c, fps, LENTO_VEL, log)
+        tomas_firmes.importar(mp, evento, firmes, por_ruta, log)
+    except Exception as ex:
+        if type(ex).__name__ == "Detenido":
+            raise
+        log("  plantilla: sin tomas firmes (%s)" % ex)
     # (30-nov) el plano que no se calco (otra boda) lleva el speed ramp que midio la referencia (plantilla_ref.velocidades)
     vel_cc = getattr(calcar, "vel", None) or {}
     for k_r, ((it_r, _i, _d), h_r) in enumerate(zip(elegidas, info["planos"])):
@@ -8137,9 +8146,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             a1 = int(ini * sfps)
             b1 = a1 + int(round(d1 * sfps / fps))
             b2 = b1 + int(round(d2 * sfps / fps))
-            r1 = mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": a1, "endFrame": b1, "mediaType": 1,
+            cf, af, bf = tomas_firmes.usar(firmes[k], c, a1, b2, sfps) if firmes[k] else (c, a1, b2)
+            mf = af + (b1 - a1 if cf is c else int(round((b1 - a1) / sfps * firmes[k]["fps"])))
+            r1 = mp.AppendToTimeline([{"mediaPoolItem": cf, "startFrame": af, "endFrame": mf, "mediaType": 1,
                                        "trackIndex": PISTA_V, "recordFrame": st + pos_f}]) or []
-            r2 = mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": b1, "endFrame": b2, "mediaType": 1,
+            r2 = mp.AppendToTimeline([{"mediaPoolItem": cf, "startFrame": mf, "endFrame": bf, "mediaType": 1,
                                        "trackIndex": PISTA_V, "recordFrame": st + pos_f + d1}]) or [] if r1 else []
             if r1 and r2:
                 for x_ in (r1[0], r2[0]):
@@ -8181,7 +8192,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             # (18-nov, probado) endFrame NO entra: con «- 1» cada toma quedaba 1 cuadro corta y en cada corte habia un
             # cuadro negro (en los fundidos se veia oscuro)
             b = a + int(round(largo_f * sfps / fps))
-        r = mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": a, "endFrame": b, "mediaType": 1,
+        cf, af, bf = tomas_firmes.usar(firmes[k], c, a, b, sfps) if firmes[k] else (c, a, b)      # (3120) la ya corregida
+        r = mp.AppendToTimeline([{"mediaPoolItem": cf, "startFrame": af, "endFrame": bf, "mediaType": 1,
                                   "trackIndex": PISTA_V, "recordFrame": st + pos_f}]) or []
         if r:
             x, vel_d = r[0], 1.0
@@ -8221,7 +8233,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 n_centradas += 1
             # (30-nov) en lento se ve la MITAD de la fuente: el cuadro del medio (color, ruido) es el de esa mitad
             con_toma.append((x, item, a / sfps, (b - a) / sfps * (LENTO_VEL if lento else 1.0)))
-            zs = 1.0                              # lo que acerca el estabilizador (la franja se mide sin el)
+            zs = 1.0 if cf is c else float(firmes[k]["zoom"])      # lo que acerca el estabilizador (la franja se mide sin el)
             if lento and _poner_lento(resolve, x, item, fps):
                 n_lentos += 1
                 if x.GetDuration() != largo_f:          # el hueco exacto: ni se come el siguiente ni deja negro

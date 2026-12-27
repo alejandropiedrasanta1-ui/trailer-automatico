@@ -51,13 +51,14 @@ def sonda(ruta):
     """Lo que dice el archivo de su video (un ffprobe por archivo): ancho y alto GUARDADOS, giro, ritmos, color, codigo."""
     if ruta in _SONDA:
         return _SONDA[ruta]
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=codec_name,profile,width,height,avg_frame_rate,r_frame_rate,pix_fmt,color_range,color_space,"
-                        "color_transfer,color_primaries,start_time,nb_frames,bit_rate:stream_side_data=rotation:"
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                        "stream=codec_type,codec_name,profile,width,height,avg_frame_rate,r_frame_rate,pix_fmt,color_range,"
+                        "color_space,color_transfer,color_primaries,start_time,nb_frames,bit_rate:stream_side_data=rotation:"
                         "stream_tags=timecode:format=duration:format_tags=timecode", "-of", "json", ruta], capture_output=True,
                        timeout=60, creationflags=rutas.SIN_VENTANA)
     j = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
-    v = (j.get("streams") or [{}])[0]
+    v = next((x for x in j.get("streams") or [] if x.get("codec_type") == "video"), {})
+    tcs = [(x.get("tags") or {}).get("timecode") for x in (j.get("streams") or []) + [j.get("format") or {}]]
 
     def frac(x):
         a, _, b = str(x or "0/1").partition("/")
@@ -71,8 +72,7 @@ def sonda(ruta):
          "ini": float(v.get("start_time") or 0.0), "dur": float((j.get("format") or {}).get("duration") or 0.0),
          "pix": v.get("pix_fmt") or "", "rango": v.get("color_range"), "matriz": v.get("color_space"),
          "curva": v.get("color_transfer"), "primarios": v.get("color_primaries"), "codec": v.get("codec_name"),
-         "n": int(v.get("nb_frames") or 0), "tc": (v.get("tags") or {}).get("timecode") or
-         ((j.get("format") or {}).get("tags") or {}).get("timecode") or ""}
+         "n": int(v.get("nb_frames") or 0), "tc": next((t for t in tcs if t), "")}
     if s["w"] and s["h"]:
         _SONDA[ruta] = s
     return s
@@ -490,15 +490,21 @@ class Borde:
         f = (self.y + hh) / (2 * hh)
         self.c = curva(np.asarray(T)[:, None] + lect * f[None, :])                   # cuadros x borde x 6
 
-    def limites(self, z):
-        """a (borde x 6) y v (cuadros x borde): hace falta a . S >= v."""
+    def limites(self, z, extra=0.0, vecinos=0):
+        """a (borde x 6) y v (cuadros x borde): hace falta a . S >= v. extra: cuanto se deja pasar el borde (parte del ancho) donde un
+        cuadro de los `vecinos` de cada lado tiene lo que falta (relleno)."""
         Jx, Jy = _J(self.x / z, self.y / z)
         a = np.where(self.eje[:, None] == 0, Jx, Jy) * self.lado[:, None]
         m = np.where(self.eje == 0, 1.0, self.hh) * L * (1.0 - 1.0 / z)
-        return a, np.einsum("kbc,bc->kb", self.c, a) - m
+        v = np.einsum("kbc,bc->kb", self.c, a) - m
+        if np.any(extra) and vecinos:
+            n = len(v)
+            u = np.stack([v[max(0, k - vecinos):k + vecinos + 1].min(0) for k in range(n)]) + 3.0
+            v = np.minimum(v, np.maximum(u, v - np.broadcast_to(np.asarray(extra, float).reshape(-1, 1), (n, 1)) * 2 * L))
+        return a, v
 
 
-def alisar(T, borde, z, S0, gente=None, wp=(0.0, 0.0), pesos=PESOS, holgura=0.4, cuadros=None):
+def alisar(T, borde, z, S0, gente=None, wp=(0.0, 0.0), pesos=PESOS, holgura=0.4, cuadros=None, extra=0.0, vecinos=0):
     """El recorrido S (cuadros x 6) mas liso que cabe con el acercamiento z. gente = (q, J): donde sale la persona en la salida
     es q + J . S; wp, lo que cuesta que se mueva y que acelere. cuadros: cuanto importa cada uno (lo que no se ve, menos). Devuelve
     (S, cuanto se sale del borde en px, si algo no cabe)."""
@@ -534,7 +540,7 @@ def alisar(T, borde, z, S0, gente=None, wp=(0.0, 0.0), pesos=PESOS, holgura=0.4,
     E0 = np.stack([G[i * m:(i + 1) * m, (i + 1) * m:(i + 2) * m] for i in range(nb - 1)]) if nb > 1 else np.zeros((0, m, m))
     Qb = [np.diagonal(Q, o) for o in range(4)]
 
-    a, v = borde.limites(z)
+    a, v = borde.limites(z, extra, vecinos)
     v = v + holgura
     S = S0.copy()
     s = S @ a.T - v
@@ -587,15 +593,148 @@ def _campo(curva, T, lect, alto, S, z, x, y):
     return X + a - r * Y + s * X + e * X * X + g * X * Y, Y + b + r * X + s * Y + e * X * Y + g * Y * Y
 
 
-def mapa(curva, T, lect, alto, S, z, ow, oh, sw=None, sh=None):
-    """Los dos mapas de cv2.remap (salida ow x oh) sobre una toma de sw x sh."""
+def mapa(curva, T, lect, alto, S, z, ow, oh, sw=None, sh=None, zona=None, ajuste=None):
+    """Los dos mapas de cv2.remap (salida ow x oh) sobre una toma de sw x sh. zona: solo ese trozo de la salida (x0, y0, x1, y1).
+    ajuste: 2 x 3 (en px / L), lo que hay que correr ademas segun la posicion en la salida (relleno)."""
     sw, sh = sw or ow, sh or oh
+    x0, y0, x1, y1 = zona or (0, 0, ow, oh)
+    zw, zh = x1 - x0, y1 - y0
     hh = alto / 2.0 / L
-    nx, ny = -(-ow // PM) + 2, -(-oh // PM) + 2       # una casilla de mas a cada lado: el borde tambien sale exacto
-    X, Y = _campo(curva, T, lect, alto, S, z, (np.arange(nx) - 0.5) * PM / ow * 2 - 1, ((np.arange(ny) - 0.5) * PM / oh * 2 - 1) * hh)
+    nx, ny = -(-zw // PM) + 2, -(-zh // PM) + 2       # una casilla de mas a cada lado: el borde tambien sale exacto
+    x, y = ((np.arange(nx) - 0.5) * PM + x0) / ow * 2 - 1, (((np.arange(ny) - 0.5) * PM + y0) / oh * 2 - 1) * hh
+    X, Y = _campo(curva, T, lect, alto, S, z, x, y)
+    if ajuste is not None:
+        X = X + ajuste[0][0] * x[None, :] + ajuste[0][1] * y[:, None] + ajuste[0][2]
+        Y = Y + ajuste[1][0] * x[None, :] + ajuste[1][1] * y[:, None] + ajuste[1][2]
     X, Y = ((X + 1) * (sw / 2.0) - 0.5).astype(np.float32), ((Y / hh + 1) * (sh / 2.0) - 0.5).astype(np.float32)
-    q = (slice(PM, PM + oh), slice(PM, PM + ow))
+    q = (slice(PM, PM + zh), slice(PM, PM + zw))
     return tuple(cv2.resize(m, (nx * PM, ny * PM), interpolation=cv2.INTER_LINEAR)[q] for m in (X, Y))
+
+
+# ------------------------------------------------------------------------------------------------------------- relleno
+# En las tomas muy movidas el recorte no alcanza. En vez de acercar mas, lo que falta en el borde se saca de los cuadros vecinos
+# (la camara tembló: un instante antes o despues SI lo grabo), puesto en su sitio con el mismo recorrido y acabado de casar con
+# flujo optico contra lo que se ve al lado
+VECINOS = 12
+EXTRA = 0.035                                      # cuanto borde se puede rellenar, a cada lado (parte del ancho)
+PLUMA = 0.012                                      # lo que se funde con el cuadro (parte del ancho)
+
+
+def _dentro(X, Y, w, h):
+    """A cuantos px del borde de la toma cae cada punto (negativo: fuera)."""
+    return np.minimum(np.minimum(X, w - 1 - X), np.minimum(Y, h - 1 - Y))
+
+
+def _cuales(curva, T, lect, alto, S, z, k, vecinos):
+    """Los cuadros vecinos que tienen lo que le falta al k, del mas cercano al mas lejano: ([(j, zona)], cuanto queda sin tapar)."""
+    hh = alto / 2.0 / L
+    x, y = np.linspace(-1, 1, 65), np.linspace(-hh, hh, 37)
+
+    def dentro(j):
+        X, Y = _campo(curva, T[j], lect, alto, S, z, x, y)
+        return np.minimum(1 - np.abs(X), hh - np.abs(Y)) * L
+    d = dentro(k)
+    falta = d < 1.0
+    if not falta.any():
+        return [], 0.0
+    out, queda = [], falta.copy()
+    # primero los que tapan un buen trozo; en la segunda vuelta, lo que haya quedado suelto
+    for paso, minimo in [(p, max(1, 0.05 * falta.sum())) for p in range(1, vecinos + 1)] + [(p, 1) for p in range(1, 2 * vecinos)]:
+        for j in (k - paso, k + paso):
+            if not 0 <= j < len(T):
+                continue
+            tapa = queda & (dentro(j) > 0.3)
+            if tapa.sum() >= minimo:
+                f, c = np.where(tapa)
+                out.append((j, (x[c.min()], y[f.min()], x[c.max()], y[f.max()])))
+                queda &= ~tapa
+            if not queda.any():
+                return out, 0.0
+    return out, float(queda.sum()) / d.size
+
+
+def plan_relleno(G, T, curva, lect, alto, S, z, ks, vecinos=VECINOS):
+    """{cuadro: [(vecino, zona en px de salida / tamaño, ajuste 2 x 3, ganancia, error)]} para los cuadros ks, y lo peor: (error de las
+    costuras en niveles de gris, percentil 90; parte del cuadro que nadie tapa)."""
+    w, plan, errores, hueco = ANCHO, {}, [], 0.0
+    hh = alto / 2.0 / L
+    for k in ks:
+        js, queda = _cuales(curva, T, lect, alto, S[k], z, k, vecinos)
+        hueco = max(hueco, queda)
+        if not js:
+            continue
+        Xk, Yk = mapa(curva, T[k], lect, alto, S[k], z, w, alto)
+        base = cv2.remap(G[k], Xk, Yk, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        dk = _dentro(Xk, Yk, w, alto)
+        for j, (x0, y0, x1, y1) in js:
+            # la zona que tapa, con sitio de sobra hacia dentro para casarla
+            m = 0.17
+            zx0, zx1 = int(max(0, (x0 - m + 1) / 2 * w)), int(min(w, (x1 + m + 1) / 2 * w) + 0.999)
+            zy0, zy1 = int(max(0, (y0 - m + hh) / (2 * hh) * alto)), int(min(alto, (y1 + m + hh) / (2 * hh) * alto) + 0.999)
+            zona = (zx0, zy0, zx1, zy1)
+            q = (slice(zy0, zy1), slice(zx0, zx1))
+            Xj, Yj = mapa(curva, T[j], lect, alto, S[k], z, w, alto, zona=zona)
+            otro = cv2.remap(G[j], Xj, Yj, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            comun = (dk[q] > 2) & (_dentro(Xj, Yj, w, alto) > 2) & (dk[q] < 0.075 * w)
+            aj, gan, err = np.zeros((2, 3)), 1.0, 99.0
+            if comun.sum() > 400:
+                a, b = np.ascontiguousarray(base[q]), np.ascontiguousarray(otro)
+                f = _dis().calc(a, b, None)
+                yy, xx = np.where(comun)
+                paso = max(1, len(yy) // 3000)
+                yy, xx = yy[::paso], xx[::paso]
+                nx, ny = (xx + zx0 + 0.5) / w * 2 - 1, ((yy + zy0 + 0.5) / alto * 2 - 1) * hh
+                tex = (np.abs(cv2.Sobel(a, cv2.CV_32F, 1, 0)) + np.abs(cv2.Sobel(a, cv2.CV_32F, 0, 1)))[yy, xx]
+                d = f[yy, xx].astype(float)
+                cx, cy = nx.mean(), ny.mean()
+                A = np.stack([nx - cx, ny - cy, np.ones_like(nx)], 1)
+                p = np.minimum(tex, 60.0) + 1.0
+                ww = p.copy()
+                R = np.diag([0.02, 0.02, 1e-6]) * p.sum()
+                for e in (3.0, 1.5, 1.0, 0.7):
+                    c = np.linalg.solve(A.T @ (ww[:, None] * A) + R, A.T @ (ww[:, None] * d))
+                    ww = p / (1 + (np.hypot(*(d - A @ c).T) / e) ** 2) ** 2
+                # el flujo va de la base al vecino en px de la salida: en la toma es casi lo mismo (entre z)
+                aj = np.array([[c[0, i], c[1, i], c[2, i] - c[0, i] * cx - c[1, i] * cy] for i in (0, 1)]) / L / z
+                Xj, Yj = mapa(curva, T[j], lect, alto, S[k], z, w, alto, zona=zona, ajuste=aj)
+                otro = cv2.remap(G[j], Xj, Yj, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                cerca = comun & (dk[q] < 0.03 * w)
+                if cerca.sum() < 100:
+                    cerca = comun
+                u, v = a[cerca].astype(float), otro[cerca].astype(float)
+                gan = float(np.clip((u.mean() + 4) / (v.mean() + 4), 0.75, 1.33))
+                err = float(np.abs(cv2.blur(a.astype(np.float32) - otro.astype(np.float32) * gan, (5, 5)))[cerca].mean())
+            errores.append(err)
+            plan.setdefault(int(k), []).append((int(j), (zx0 / w, zy0 / alto, zx1 / w, zy1 / alto), aj, gan, err))
+    return plan, (float(np.percentile(errores, 90)) if errores else 0.0, hueco)
+
+
+def cuadro(toma, k, T, curva, lect, alto, S, z, parches=(), interpola=cv2.INTER_CUBIC, cero=0.0, tope=None):
+    """El cuadro k ya corregido (un plano de imagen, del tamaño que tenga): toma(j) da el plano del cuadro j. parches: lo que le toca
+    en el plan de relleno. cero: el valor que no cambia al igualar la luz del vecino (el negro, o el gris en los planos de color)."""
+    im = toma(k)
+    h, w = im.shape[:2]
+    X, Y = mapa(curva, T[k], lect, alto, S, z, w, h)
+    out = cv2.remap(im, X, Y, interpola, borderMode=cv2.BORDER_REPLICATE)
+    if parches:
+        pl = max(2.0, PLUMA * w)
+        suma, peso, zonas = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32), []
+        for j, (x0, y0, x1, y1), aj, gan, _e in parches:
+            zona = (int(x0 * w), int(y0 * h), min(w, int(math.ceil(x1 * w - 1e-6))), min(h, int(math.ceil(y1 * h - 1e-6))))
+            q = (slice(zona[1], zona[3]), slice(zona[0], zona[2]))
+            Xj, Yj = mapa(curva, T[j], lect, alto, S, z, w, h, zona=zona, ajuste=aj)
+            b = np.clip((_dentro(Xj, Yj, w, h) + 1.0) / pl, 0, 1) * (1.0 - peso[q])
+            v = cv2.remap(toma(j), Xj, Yj, interpola, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+            suma[q] += b * ((v - np.float32(cero)) * np.float32(gan) + np.float32(cero))
+            peso[q] += b
+            zonas.append(q)
+        for q in zonas:                            # solo donde hay parche: el resto del cuadro ni se toca
+            p = peso[q]
+            ve = (1.0 - np.clip((_dentro(X[q], Y[q], w, h) - 0.5) / pl, 0, 1)) * np.minimum(1.0, p * 50.0)
+            m = out[q].astype(np.float32) * (1 - ve) + suma[q] / np.maximum(p, 1e-3) * ve
+            out[q] = np.where(ve > 0, np.clip(m + 0.5, 0, 255 if out.dtype == np.uint8 else 65535).astype(out.dtype), out[q])
+            peso[q] = 0.0                          # (dos zonas que se pisan: una sola vez)
+    return out if tope is None else np.minimum(out, tope)
 
 
 def se_sale(curva, T, lect, alto, S, z):
@@ -687,14 +826,22 @@ def _rms(X):
     return float(np.sqrt((np.asarray(X) ** 2).sum(-1).mean()))
 
 
+def rapido(X, s):
+    """Lo que se mueve mas rapido que `s` cuadros, sin contar lo que acelera o frena parejo (un vuelo que arranca no es un temblor): el
+    suavizado se aplica dos veces."""
+    r = X - gauss(X, s)
+    return r - gauss(r, s)
+
+
 def resumen(r, desde=0, hasta=None):
     """{"tiembla", "balancea", "p_tiembla", "p_balancea", "estira"} en px de 1920, en el trozo que se ve."""
     f = 1.0 / float(np.median(np.diff(r["T"])))
     q = slice(desde, hasta)
     alta = lambda X, s: _rms((X - gauss(X, s * f))[q])            # noqa: E731
-    out = {"tiembla": alta(r["xy"], 0.15), "balancea": alta(r["xy"], 0.9), "estira": alta(r["estira"], 0.3)}
+    tiembla = lambda X: _rms(rapido(X, 0.15 * f)[q])               # noqa: E731
+    out = {"tiembla": tiembla(r["xy"]), "balancea": alta(r["xy"], 0.9), "estira": alta(r["estira"], 0.3)}
     if r["persona"] is not None:
-        out.update(p_tiembla=alta(r["persona"], 0.15), p_balancea=alta(r["persona"], 0.9))
+        out.update(p_tiembla=tiembla(r["persona"]), p_balancea=alta(r["persona"], 0.9))
     return out
 
 

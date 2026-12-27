@@ -1015,7 +1015,7 @@ def _ordenar_pool(mp, mapa):
                 props = c.GetClipProperty() or {}
                 if (props.get("Type") or "").strip().lower() in LINEA_TIPOS:
                     continue                              # la linea de tiempo se queda en la raiz
-                r = props.get("File Path") or ""
+                r = rutas.toma_original(props.get("File Path") or "")[0]      # (3120) una toma firme, con la suya
         except Exception:
             continue
         camino, color = mapa.get(os.path.normcase(r), ((), ""))

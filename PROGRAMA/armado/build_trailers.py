@@ -13761,6 +13761,13 @@ def colocar(mp, secuencia, pool, fps):
                     c, s = c2, s - a_r
                     p["rescatada"] = True
                     base_toma = a_r
+            fi = p.get("firme")                  # (mejora 3120) la toma ya firme: el mismo trozo, en su archivo
+            if fi and not p.get("rescatada"):
+                c2, s2, e2 = _modulo("tomas_firmes").usar(fi, c, s, s + n, vf)
+                if c2 is not c:
+                    c, s, n, vf, base_toma = c2, s2, e2 - s2, float(fi["fps"]), int(fi["desde"])
+                else:
+                    fi = None
             # (30-nov, VISTO en el de 30 min de la boda: «pantallazos negros»: un hueco de 4 cuadros en 13:39) si el
             # plano pide cuadros despues del final de la toma, DaVinci lo corta y queda negro: se corre hacia atras lo
             # justo (hasta medio segundo; nunca donde se le ve hablar: perderia la sincronia con su voz)
@@ -13777,7 +13784,7 @@ def colocar(mp, secuencia, pool, fps):
             # de la toma se corre hacia atrás. Lo que sigue cuadro a cuadro (estabilizador, franja 9:16) usaba p["ini"] y
             # quedaba 0,2-1,5 s corrido: la corrección no quitaba el temblor, sumaba otro. Aquí queda el segundo REAL.
             p["ini_visto"] = (s + base_toma) / float(vf)
-            partes = _partir_para_estabilizar(p, c, s, base_toma, vf, vel, pista, pos, fps)
+            partes = None if fi else _partir_para_estabilizar(p, c, s, base_toma, vf, vel, pista, pos, fps)
             if partes:
                 lote.extend(partes)
             else:
@@ -20588,6 +20595,13 @@ def main():
                 vista_previa.anotar_plan(nombre, fps, st, secuencia, print, aud_p)
             except Exception:
                 pass
+        try:                                     # (26-dic, mejora 3120) las tomas que tiemblan, ya firmes, como archivo
+            fase("dejando firmes las tomas")
+            _modulo("tomas_firmes").de_secuencia(secuencia, fps, mp, evento, pool, fps_de, CONFORMAR_30_A_24, print)
+        except Exception as ex:
+            if type(ex).__name__ == "Detenido":
+                raise
+            aviso("%s: sin tomas firmes (%s); van como se grabaron." % (nombre, ex))
         puestos = colocar(mp, secuencia, pool, fps)
         info["clips"] = len(puestos)
         if len(puestos) < len(secuencia):

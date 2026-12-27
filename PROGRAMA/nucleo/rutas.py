@@ -285,6 +285,18 @@ def clip_al_dia(c, ruta):
         return False
 
 
+def toma_original(ruta):
+    """(26-dic, mejora 3120) (la toma, segundo de ella en que empieza) si `ruta` es una toma ya firme (armado/tomas_firmes.py): lo que se
+    sabe de ella está a nombre de la original. Si no, (ruta, 0.0)."""
+    if " - FIRME " not in os.path.basename(ruta or ""):
+        return ruta, 0.0
+    try:
+        import tomas_firmes
+        return tomas_firmes.original(ruta)
+    except Exception:
+        return ruta, 0.0
+
+
 def olvidar_guardado():
     """(26-nov, MEDIDO en un armado con los metadatos encendidos: 1062 s; dos pasadas del analisis de 238 y 177 s con
     todo «ya analizado») Al renombrar los archivos o escribirles metadatos cambia su clave «nombre|tamaño» y los .json

@@ -2660,3 +2660,11 @@ registrar(3093, "Si se pierde la carpeta oculta, vuelve desde METADATOS", True,
           "se busca solo en la oculta y en el programa")
 registrar(3094, "El catálogo del material, con la imagen de cada archivo", True,
           "(26-dic) una página que se abre sin internet; cada imagen se saca una vez, de fondo mientras se arma. Apagada, sin catálogo")
+registrar(3120, "Tomas firmes: sin temblor, sin gelatina y la persona quieta", True,
+          "(26-dic, la persona: «sin que tambaleen, pura gelatina», «si metelo pero pulelo mas»; 27-dic: «horizontales, verticales como "
+          "drone», «Optical Flow») cada toma que tiembla entra ya corregida (armado/tomas_firmes.py): el recorrido de la cámara, línea a "
+          "línea, y el fondo quieto o la persona en su sitio, sin acercar más de 1,12. La que no queda mejor, como se grabó. Reemplaza al "
+          "estabilizador que la 2503 dejó apagado. Apagada, todas van como se grabaron")
+registrar(3121, "Tomas firmes: el borde se rellena con los cuadros vecinos", True,
+          "(27-dic, la persona: «utiliza Optical Flow también para lograr resultados perfectos») en una toma muy movida, lo que falta en el "
+          "borde sale de un instante antes o después, casado con flujo óptico, en vez de acercar más. Apagada, solo el recorte de 1,12")

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """firme_archivo.py - (26-dic) El trozo de una toma ya corregido (firme.py), como archivo de video para la línea.
 
-Lleva TODO lo de la toma para que en DaVinci sea ella misma: su tamaño (ya girada), su ritmo exacto, su color (los mismos
+Lleva TODO lo de la toma para que en DaVinci sea ella misma: su tamaño (la de pie, ya girada; la grabada de cabeza, igual que ella:
+DaVinci no gira esas y el armado ya las pone derechas), su ritmo exacto, su color (los mismos
 valores: se mueve cada plano Y, U y V por su cuenta, sin pasar por RGB), sus etiquetas de color, su audio y su código de tiempo.
 En 10 bits, con la tarjeta si se puede. Un cuadro de la toma = un cuadro del archivo: lo que la línea pide en el cuadro a de la
 toma está en el a - `desde` del archivo.
@@ -76,10 +77,12 @@ def _tc_mas(tc, cuadros, fps):
     return "%02d:%02d:%02d%s%02d" % (n // (base * 3600) % 24, n // (base * 60) % 60, n // base % 60, ";" if salta else ":", n % base)
 
 
-def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, desde=0, tarjeta=(), hilos=0, probar=None):
+def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, desde=0, tarjeta=(), hilos=0, probar=None,
+          plan=None):
     """Escribe `salida` con los cuadros de la toma en los segundos T (los de verdad, uno por fila de S), corregidos. repite: cuantas
     veces va cada cuadro (las tomas del telefono, que no van parejas). ritmo: «30000/1001». desde: el cuadro de la toma en que
-    empieza (para su codigo de tiempo). True si quedo entero. probar: carpeta de codificacion nula (medir el tiempo)."""
+    empieza (para su codigo de tiempo). plan: el relleno del borde (firme.plan_relleno), con los cuadros contados desde el primero de
+    T. True si quedo entero. probar: sin codificar (medir el tiempo)."""
     s = firme.sonda(ruta)
     w, h = s["w"], s["h"]
     n = len(T)
@@ -128,26 +131,42 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         finally:
             cola.put(None)
 
+    plan = plan or {}
+    # hasta que cuadro hace falta tener cada uno (los que rellenan a otro se guardan un rato), y cual es el ultimo que necesita cada k
+    vive = list(range(n))
+    espera = list(range(n))
+    for k, ps in plan.items():
+        for x in ps:
+            vive[x[0]] = max(vive[x[0]], k)
+            espera[k] = max(espera[k], x[0])
+
+    def separa(q):
+        p = np.frombuffer(q, np.uint16)
+        return (p[:w * h].reshape(h, w), p[w * h:w * h * 5 // 4].reshape(h // 2, w // 2), p[w * h * 5 // 4:].reshape(h // 2, w // 2))
+
     def corregir():
+        hay, sig, fin = {}, 0, False
         try:
-            while True:
-                x = cola.get()
-                if x is None:
+            while sig < n:
+                while not fin and espera[sig] not in hay:
+                    x = cola.get()
+                    if x is None:
+                        fin = True
+                    else:
+                        hay[x[0]] = separa(x[1])
+                if espera[sig] not in hay or sig not in hay:
                     return
-                k, q = x
-                p = np.frombuffer(q, np.uint16)
-                Y = p[:w * h].reshape(h, w)
-                U = p[w * h:w * h * 5 // 4].reshape(h // 2, w // 2)
-                V = p[w * h * 5 // 4:].reshape(h // 2, w // 2)
-                m = firme.mapa(curva, T[k], lectura, alto, S[k], z, w, h)
-                m2 = firme.mapa(curva, T[k], lectura, alto, S[k], z, w // 2, h // 2)
-                op = dict(borderMode=cv2.BORDER_REPLICATE)
-                Y = np.minimum(cv2.remap(Y, m[0], m[1], cv2.INTER_CUBIC, **op), 1023)
-                U = np.minimum(cv2.remap(U, m2[0], m2[1], cv2.INTER_CUBIC, **op), 1023)
-                V = np.minimum(cv2.remap(V, m2[0], m2[1], cv2.INTER_CUBIC, **op), 1023)
-                listos.put((k, [np.ascontiguousarray(girada(c, s["giro"])) for c in (Y, U, V)]))
+                k = sig
+                planos = [firme.cuadro(lambda j, c=c: hay[j][c], k, T, curva, lectura, alto, S[k], z, plan.get(k, ()),
+                                       cero=(64.0, 512.0, 512.0)[c], tope=1023) for c in range(3)]
+                listos.put((k, [np.ascontiguousarray(girada(c, s["giro"] if s["giro"] != 180 else 0)) for c in planos]))
+                sig += 1
+                for j in [j for j in hay if vive[j] < sig and j < sig]:
+                    del hay[j]
         finally:
             listos.put(None)
+            while not fin:                       # si se corto a medias, que el que lee no se quede esperando
+                fin = cola.get() is None
     hs = [threading.Thread(target=f, daemon=True) for f in (leer, corregir)]
     for t in hs:
         t.start()
