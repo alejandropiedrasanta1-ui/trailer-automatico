@@ -7,10 +7,13 @@ sin una palabra más: el texto cansa, el movimiento no.
                    fiesta, un corazón o una corona en los preparativos), y se va como vino. Uno por capítulo, en un plano tranquilo y sin texto.
   TRES A LA VEZ (3107)  en la fiesta de un video horizontal, tres instantes distintos entran uno tras otro al golpe de la canción, en tres columnas.
                    Ahí caben ENTERAS las tomas verticales, que en un video horizontal se veían cortadas a un tercio.
+  EN LOS LARGOS    (27-dic; la persona: «Falta el 15 y 30 y 45 minutos que tenga todo esto verdad») lo mismo en los videos de 15, 30 y 45 min que arma
+                   build_trailers (de_largo): solo donde manda la música, nunca sobre lo que va en vivo, un baile, un vals o alguien hablando.
 
 Todo se dibuja aquí (numpy y OpenCV) en un clip con transparencia (ProRes 4444), como los textos en movimiento, y va en su pista encima de las tomas.
 """
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -35,7 +38,22 @@ NOTA_TRES = 7                         # la nota que la IA le puso al instante de
 SEPARA_S = 1.5                        # de lo que ya sale de esa toma
 MIRADAS = 6                           # las veces que se busca la cara en el trozo de una columna
 CARA_MIN = 0.075                      # …y lo alta que tiene que ser (parte del alto de la toma)
+ELLA_SUMA = 1.5                       # que la de la columna sea ella (la novia), si se sabe cuál de los dos es
 AIRE_ZOOM = 1.06                      # el acercamiento lento de cada columna
+# los videos largos
+LARGO_MARCO_S = (2.7, 5.2)            # lo que dura un marco
+LARGO_CADA_S = 170.0                  # y de uno a otro, al menos esto (uno cada tres o cuatro minutos, como mucho)
+LARGO_ANTES_S = 100.0                 # si su escena va en vivo (los votos), en el plano que la presenta: el más cercano, hasta esto antes
+LARGO_TRES_S = (2.9, 5.6)             # lo que duran las tres columnas: ahí los planos son más largos
+LARGO_TRES_CADA = 900.0               # una vez por cada tanto de video (15 min, una; 30, dos; 45, tres)…
+LARGO_TRES_LEJOS_S = 60.0             # …y nunca más cerca que esto
+LARGO_RITMO = 1.5                     # lo que suma que lo de debajo vaya cortado al ritmo (el final de la fiesta), que es donde más lucen
+LARGO_MIRA = (150, 12)                # los instantes en los que se busca la cara: cuántos y de cada toma (hay que llenar hasta tres veces)
+LARGO_GUSTA = 10.0                    # (VISTO en el de 45: una invitada a contraluz y un cantante quemado por el foco) lo que vale una columna, como poco: la nota de su
+#                                       instante más lo que se les ve la cara a los novios. Mejor una vez menos que con cualquiera
+LARGO_OTRA_VEZ_S = 150.0              # sin tres instantes sin estrenar, vale uno que se vio hace más de esto
+LARGO_ESCENA = {"MAQUILLAJE": ("preparativos",), "IGLESIA": ("votos y anillos", "ceremonia"), "FIESTA": ("brindis",)}      # la de cada icono
+BAILES = re.compile(r"baile|vals|coreograf|hora loca", re.I)      # sobre un baile no va un marco
 
 
 def _mejora(n):
@@ -196,9 +214,9 @@ def _columna(vertical, ancho, alto):
     return min(1.0, (ancho / float(alto)) / (9 / 16.0 if vertical else 16 / 9.0))
 
 
-def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
+def _seguir(v, a, dur, ancho, alto, vt, ps, tipo, suya=False):
     """([x], cuánto gusta) por dónde va la columna (centro 0-1 en MIRADAS momentos del trozo) siguiendo a los novios o a la festejada, con lo que ya usa el
-    video vertical (vertical.medir y vertical.camino: su cara reconocida, sin partir ninguna). (None, 0) si no se le ve la cara casi todo el trozo."""
+    video vertical (vertical.medir y vertical.camino: su cara reconocida, sin partir ninguna). (None, 0) si no se le ve la cara casi todo el trozo. suya: solo vale la de ps."""
     import numpy as np
     ver = v.get("horizontal") is False
     m = vt.medir(v, a, dur, ps, tipo, ia=False)
@@ -210,7 +228,7 @@ def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
     n = float(len(filas))
     es_de_ella = sum(1 for x in suyas if x >= CARA_MIN) / n
     grande = sum(1 for x in todas if x >= 1.7 * CARA_MIN) / n
-    if es_de_ella < 0.6 and grande < 0.8:
+    if es_de_ella < 0.6 and (suya or grande < 0.8):
         return None, 0.0
     cam = None if ver else vt.camino(m, _columna(ver, ancho, alto), dur)
     if cam is None:
@@ -225,7 +243,7 @@ def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
     parte, ts = _columna(ver, ancho, alto), [float(t) for t in m.get("t") or []]
     ts = [t - (a if ts[0] >= a - 0.01 else 0.0) for t in ts]
     cx = np.interp(ts, [(k + 0.5) * dur / MIRADAS for k in range(MIRADAS)], xs)
-    dentro = [any((c[5] or c[4] >= 1.7 * CARA_MIN) and c[4] >= 0.8 * CARA_MIN and c[1] >= x - parte / 2 - 0.012 and c[2] <= x + parte / 2 + 0.012 for c in q) for q, x in zip(filas, cx)]
+    dentro = [any((c[5] or not suya and c[4] >= 1.7 * CARA_MIN) and c[4] >= 0.8 * CARA_MIN and c[1] >= x - parte / 2 - 0.012 and c[2] <= x + parte / 2 + 0.012 for c in q) for q, x in zip(filas, cx)]
     if sum(dentro) < 0.8 * len(dentro) or not any(dentro[-2:]) or not any(dentro[:2]):
         return None, 0.0
     return xs, 2.5 * es_de_ella + min(3.0, 14.0 * sorted(todas)[len(todas) // 2])
@@ -235,6 +253,32 @@ def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=108
     """[(toma, segundo, [centros])] tres instantes de la fiesta que no salen ya, de tomas distintas, con la cara dentro de la columna de principio a fin, o
     None. items: las tomas de la fiesta de verdad; puestos: [(ruta, a, b)] lo que ya se ve; sirve(v, a, b): ¿está nítido ese trozo?; todos: el
     material entero (de ahí sale cómo son los novios)."""
+    buenos = caben_en_columna(items, puestos, dur, sirve, tipo, todos, W, H)
+    elegir_tres.vistos = [(round(c[0], 1), c[1].get("nombre"), round(c[2], 1)) for c in buenos]
+    out = _tres_de(buenos, dur)
+    if len(out) < 3:
+        if log:
+            log("  plantilla: sin las tres imágenes a la vez: solo hay %d instantes de fiesta que quepan en una columna." % len(out))
+        return None
+    return [out[1], out[0], out[2]]                  # la mejor, en medio
+
+
+def _cual_es_ella(todos):
+    """(boda) 0 o 1: cuál de los dos que más salen es la novia: a la que más se ve en los preparativos. None si no está claro, o si solo hay una."""
+    cuenta, antes = {}, {}
+    for it in todos:
+        for n in set(it.get("caras") or ()):
+            cuenta[n] = cuenta.get(n, 0) + 1
+            antes[n] = antes.get(n, 0) + (it.get("momento") == "MAQUILLAJE")
+    dos = sorted(cuenta, key=lambda n: -cuenta[n])[:2]
+    a, b = ([antes[n] for n in dos] + [0, 0])[:2]
+    return None if len(dos) < 2 or max(a, b) < 5 or max(a, b) < 1.5 * min(a, b) else int(b > a)
+
+
+def caben_en_columna(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=1080, cuantos=36, por_toma=3, ella=None):
+    """[(cuánto gusta, toma, segundo, [centros], ¿es ella?)] los instantes de NOTA_TRES o más, nítidos y sin estrenar, en los que la cara cabe en una columna de
+    principio a fin, el mejor primero. Mira los `cuantos` de más nota, hasta `por_toma` de cada toma. ella: cuál de los dos es la novia (_cual_es_ella): si se
+    sabe, primero se la busca a ella, y ¿es ella? lo dice su cara; si no, None (lo dirá lo que la IA escribió)."""
     from concurrent.futures import ThreadPoolExecutor
     import vertical as vt
     ps = vt.protas(todos or items, tipo)
@@ -253,37 +297,45 @@ def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=108
             cand.append((nota + (1.0 if v.get("horizontal") is False else 0.0) + 0.5 * bool(v.get("prota")), v, a))
     vistos, mirar = {}, []
     for nota, v, a in sorted(cand, key=lambda c: -c[0]):
-        if vistos.get(v["ruta"], 0) < 3 and len(mirar) < 36:
+        if vistos.get(v["ruta"], 0) < por_toma and len(mirar) < cuantos:
             vistos[v["ruta"]] = vistos.get(v["ruta"], 0) + 1
             mirar.append((nota, v, a))
 
     def uno(c):
         try:
-            return _seguir(c[1], c[2], dur, an, H, vt, ps, tipo)
+            if ella is not None and len(ps) > 1:
+                xs, gusta = _seguir(c[1], c[2], dur, an, H, vt, [ps[ella]], tipo, True)
+                if xs:
+                    return xs, gusta + ELLA_SUMA, True
+            return _seguir(c[1], c[2], dur, an, H, vt, ps, tipo) + ((False if ella is not None and len(ps) > 1 else None),)
         except Exception:
-            return None, 0.0
+            return None, 0.0, None
     with ThreadPoolExecutor(4) as ex:
         hecho = list(ex.map(uno, mirar))
-    buenos = sorted(((nota + gusta, v, a, xs) for (nota, v, a), (xs, gusta) in zip(mirar, hecho) if xs), key=lambda c: -c[0])
-    elegir_tres.vistos = [(round(q, 1), v.get("nombre"), round(a, 1)) for q, v, a, _x in buenos]
+    return sorted(((nota + gusta, v, a, xs, suya) for (nota, v, a), (xs, gusta, suya) in zip(mirar, hecho) if xs), key=lambda c: -c[0])
+
+
+def _tres_de(buenos, dur, sin_ella=3):
+    """[(toma, segundo, [centros])] hasta tres de los que caben: de tomas distintas y, si se puede, de escenas distintas; ella, en dos como poco (si no hay con
+    qué, hasta `sin_ella` columnas sin ella)."""
+    sabe = {(c[1]["ruta"], c[2]): c[4] for c in buenos if len(c) > 4 and c[4] is not None}
+
     def con_ella(v, a):
-        """¿Sale ella (o los dos)? Lo dice el instante; si no, la escena."""
+        """¿Sale ella (o los dos)? Lo dice su cara en la columna; si no se sabe cuál es, el instante; si no, la escena."""
+        if (v["ruta"], a) in sabe:
+            return sabe[(v["ruta"], a)]
         dicho = [str(x[1]) for q, x in ((v.get("ia") or {}).get("instantes_dicho") or {}).items() if a - 0.5 <= float(q) <= a + dur + 0.5 and len(x) > 1]
         return bool(re.search(r"novia|novios|pareja|quincea|festejad", " ".join(dicho or [str((v.get("ia") or {}).get("escena") or "")]), re.I))
     out = []
-    for escena_distinta, solos in ((True, 0), (True, 1), (False, 1), (False, 3)):      # (VISTO: el novio solo en las tres) ella, en dos como poco
-        for _n, v, a, xs in buenos:
+    for escena_distinta, solos in ((True, 0), (True, 1), (False, 1), (False, sin_ella)):      # (VISTO: el novio solo en las tres) ella, en dos como poco
+        for v, a, xs in (c[1:4] for c in buenos):
             n_e = ((v.get("der") or {}).get("escena") or {}).get("n")
             if not con_ella(v, a) and sum(1 for o in out if not con_ella(o[0], o[1])) >= solos:
                 continue
             if len(out) < 3 and v["ruta"] not in [o[0]["ruta"] for o in out] and not (
                     escena_distinta and n_e is not None and n_e in [((o[0].get("der") or {}).get("escena") or {}).get("n") for o in out]):
                 out.append((v, a, xs))
-    if len(out) < 3:
-        if log:
-            log("  plantilla: sin las tres imágenes a la vez: solo hay %d instantes de fiesta que quepan en una columna." % len(out))
-        return None
-    return [out[1], out[0], out[2]]                  # la mejor, en medio
+    return out
 
 
 def dibujar_tres(tres, n, fps, W, H, sale, golpes=(0.0, 0.5, 1.0)):
@@ -478,20 +530,19 @@ def donde_marcos(planos, libre, fps, vertical, total):
     return sorted(out[:tope])
 
 
-def poner(tl, mp, carpeta, fps, planos, W, H, tipo, libre, tres=None, log=print):
-    """Pone los marcos y las tres columnas en su pista. planos: [{a, b, mom, limpio, lento, prota}] en cuadros; tres: {"desde", "n", "tomas", "golpes"}.
-    Devuelve [(que, segundo, segundos)] de lo puesto."""
-    cola, vertical = [], H > W
-    total = max([q["b"] for q in planos] or [0]) / float(fps)
-    if tres:
-        cola.append(("tres a la vez", tres["desde"], tres["n"], _hecho(
-            ["tres", W, H, fps, tres["n"], [round(g, 3) for g in tres["golpes"]], [[v.get("ruta"), round(a, 2), [round(y, 3) for y in x]] for v, a, x in tres["tomas"]]],
-            lambda f: dibujar_tres(tres["tomas"], tres["n"], fps, W, H, f, tres["golpes"]))))
-    if _mejora(3108):
-        ocupa = [(c[1], c[1] + c[2]) for c in cola]
-        for a, n, m in donde_marcos(planos, lambda x, y: libre(x, y) and all(y <= p or x >= q for p, q in ocupa), fps, vertical, total):
-            ic = icono_de(m, tipo)
-            cola.append(("marco con %s" % ic, a, n, _hecho(["marco", W, H, fps, n, ic], lambda f, n=n, ic=ic: dibujar_marco(n, fps, W, H, f, ic))))
+def _dibujados(tres, marcos, fps, W, H, tipo):
+    """[(qué, cuadro, cuadros, clip, [golpes])] cada gráfico, ya dibujado."""
+    cola = [("tres a la vez", t["desde"], t["n"], _hecho(
+        ["tres", W, H, fps, t["n"], [round(g, 3) for g in t["golpes"]], [[v.get("ruta"), round(a, 2), [round(y, 3) for y in x]] for v, a, x in t["tomas"]]],
+        lambda f, t=t: dibujar_tres(t["tomas"], t["n"], fps, W, H, f, t["golpes"])), list(t["golpes"])) for t in tres]
+    for a, n, m in marcos:
+        ic = icono_de(m, tipo)
+        cola.append(("marco con %s" % ic, a, n, _hecho(["marco", W, H, fps, n, ic], lambda f, n=n, ic=ic: dibujar_marco(n, fps, W, H, f, ic)), []))
+    return cola
+
+
+def _a_la_linea(tl, mp, carpeta, fps, cola, log=print):
+    """Los clips dibujados, en su pista. [(que, segundo, segundos, [golpes])] de lo puesto."""
     if not cola:
         return []
     tl.AddTrack("video")
@@ -500,14 +551,210 @@ def poner(tl, mp, carpeta, fps, planos, W, H, tipo, libre, tres=None, log=print)
     st, out, antes = tl.GetStartFrame(), [], mp.GetCurrentFolder()
     mp.SetCurrentFolder(carpeta)
     try:
-        for que, a, n, f in cola:
+        for que, a, n, f, gs in cola:
             c = (mp.ImportMedia([f]) or [None])[0]
             y = c and mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": 0, "endFrame": n - 1, "mediaType": 1, "trackIndex": pt, "recordFrame": st + a}])
             if y:
-                out.append((que, a / float(fps), n / float(fps), list(tres["golpes"]) if que.startswith("tres") else []))
+                out.append((que, a / float(fps), n / float(fps), gs))
     finally:
         if antes:
             mp.SetCurrentFolder(antes)
     if out:
         log("  plantilla: gráficos en movimiento (%s)." % ", ".join("%s a los %.1f s" % (q, t) for q, t, _d, _g in out))
     return out
+
+
+def poner(tl, mp, carpeta, fps, planos, W, H, tipo, libre, tres=None, log=print):
+    """Pone los marcos y las tres columnas en su pista. planos: [{a, b, mom, limpio, lento, prota}] en cuadros; tres: {"desde", "n", "tomas", "golpes"}.
+    Devuelve [(que, segundo, segundos)] de lo puesto."""
+    vertical, marcos = H > W, []
+    total = max([q["b"] for q in planos] or [0]) / float(fps)
+    if _mejora(3108):
+        ocupa = [(tres["desde"], tres["desde"] + tres["n"])] if tres else []
+        marcos = donde_marcos(planos, lambda x, y: libre(x, y) and all(y <= p or x >= q for p, q in ocupa), fps, vertical, total)
+    return _a_la_linea(tl, mp, carpeta, fps, _dibujados([tres] if tres else [], marcos, fps, W, H, tipo), log)
+
+
+# ---------------------------------------------------------------- en los videos largos (build_trailers)
+def planos_de_largo(zonas, fps):
+    """Los planos de un video largo, como los quiere lo de aquí abajo: [{a, b (cuadros), zona, mom, escena, ruta, s0, dur, it, nota, vivo, foto, baile}]. vivo: suena
+    el evento, alguien habla, es un bloque de fotos de un momento o el cierre: ahí encima no va nada."""
+    import largos_vivos
+    import reparto
+    out = []
+    for zona, z0, _z1, ps in zonas:
+        x = int(z0)
+        for p in ps:
+            it, n = p.get("item") or {}, int(p.get("dur_f") or 0)
+            s0, dur, foto = float(p.get("ini") or 0.0), n / float(fps), p.get("tipo") == "foto"
+            vivo = bool(p.get("en_vivo") and not p.get("apoyo_largo")) or any(p.get(k) for k in ("show", "votos", "sincro", "habla", "bloque_clave", "heroe", "final", "coreografia", "mensaje"))
+            out.append({"a": x, "b": x + n, "zona": zona, "mom": "CASA" if it.get("momento") == "FIESTA" and largos_vivos.de_antes(it) else it.get("momento"),
+                        "escena": largos_vivos.escena(it), "ruta": it.get("ruta"), "s0": s0, "dur": dur, "it": it, "foto": foto, "vivo": vivo,
+                        "votos": bool(p.get("votos")), "cosas": largos_vivos.solo_cosas(it), "baile": bool(BAILES.search(largos_vivos.escena(it))),
+                        "ritmo": bool(p.get("fiesta_ritmo")), "nota": 0.0 if foto else reparto._dicho(it, s0 + dur / 2.0 - 0.5)})
+            x += n
+    return out
+
+
+def donde_marcos_largo(planos, libre, fps, tipo="boda"):
+    """[(cuadro, cuadros, momento)] Un marco al entrar la escena de su icono: el corazón al empezar los preparativos, los anillos en los votos (que van en vivo y
+    enteros: en el plano que los presenta) y las copas en el brindis. De corte en adelante, sin nada encima ni debajo que sea en vivo o un baile."""
+    out = []
+    for m in ("IGLESIA", "FIESTA", "MAQUILLAJE"):         # si dos quedan cerca, manda el de los votos
+        suyos = [q for q in planos if q["zona"] == m]
+        nombres = LARGO_ESCENA[m] + (() if str(tipo or "").lower().startswith("boda") or m != "FIESTA" else ("pastel",))
+        de_ella = next(([q for q in suyos if q["escena"] == e] for e in nombres if any(q["escena"] == e for q in suyos)), [])
+        if not de_ella:
+            continue
+        entra = next((q["a"] for q in de_ella if q["votos"]), de_ella[0]["a"])
+        mejor = None
+        for k, q in enumerate(suyos):
+            if q["vivo"] or q["baile"] or q["mom"] == "CASA":
+                continue
+            fin = q["b"]
+            for p in suyos[k + 1:]:                       # si el plano es corto, sigue sobre los de su misma escena
+                if fin - q["a"] >= LARGO_MARCO_S[0] * fps or p["vivo"] or p["baile"] or p["escena"] != q["escena"] or p["a"] > fin + 1:
+                    break
+                fin = p["b"]
+            n, menos = int(min(fin - q["a"], LARGO_MARCO_S[1] * fps)), max(1, int(0.25 * fps))
+            while n >= LARGO_MARCO_S[0] * fps and not libre(q["a"], q["a"] + n):         # si detrás viene un texto, se va antes
+                n -= menos
+            lejos = (q["a"] - entra) / float(fps)
+            suya = q["escena"] == de_ella[0]["escena"]
+            if n < LARGO_MARCO_S[0] * fps or any(abs(q["a"] - a) < LARGO_CADA_S * fps for a, _n, _m in out) or \
+                    not (-LARGO_ANTES_S <= lejos <= (45.0 if suya else 0.0)) or (m == "FIESTA" and not suya):
+                continue
+            v = -abs(lejos) - 25.0 * (not suya) - 12.0 * q["cosas"]
+            if mejor is None or v > mejor[0]:
+                mejor = (v, q["a"], n)
+        if mejor:
+            out.append((mejor[1], mejor[2], m))
+    return sorted(out)
+
+
+def donde_tres_largo(planos, libre, fps, desde, hasta, cuantas):
+    """[(cuadro, cuadros, {los planos que tapa})] Dónde van las tres columnas en un largo: de corte a corte, entre `desde` y `hasta` (lo que va con la canción de
+    fiesta), donde lo de debajo es más flojo —una foto antes que un buen plano— y repartidas."""
+    cand = []
+    for i, q in enumerate(planos):
+        if q["a"] < desde or q["zona"] != "FIESTA":
+            continue
+        for j in range(i, len(planos)):
+            p = planos[j]
+            n = p["b"] - q["a"]
+            if p["vivo"] or p["mom"] != "FIESTA" or (j > i and p["a"] > planos[j - 1]["b"] + 1) or n > LARGO_TRES_S[1] * fps or p["b"] > hasta:
+                break
+            if n < LARGO_TRES_S[0] * fps or not libre(q["a"], q["a"] + n):
+                continue
+            tapa = planos[i:j + 1]
+            v = -sum(max(0.0, 0.4 + p["nota"]) for p in tapa) - 1.6 * sum(1 for p in tapa if p["escena"] in ("ramo", "entrada a la recepción", "pastel") and not p["foto"]) - \
+                0.25 * abs(n / float(fps) - 4.2) + LARGO_RITMO * any(p["ritmo"] for p in tapa)
+            cand.append((v, q["a"], n, frozenset(p["a"] for p in tapa)))
+    out, desde = [], min([c[1] for c in cand] or [desde])      # (lo de antes, si va en vivo, no cuenta)
+    largo = max(1.0, float(hasta - desde))
+    for _k in range(int(cuantas)):
+        def vale(c):
+            """Lo flojo de debajo y, si ya hay otra, lo lejos que cae de ella (la noche entera, no todas juntas)."""
+            return c[0] + (2.5 * min(1.0, min(abs(c[1] - o[1]) for o in out) / (largo / max(1.0, float(cuantas)))) if out else -1.2 * abs((c[1] - desde) / largo - 0.45))
+        libres = [c for c in cand if all(abs(c[1] - o[1]) >= LARGO_TRES_LEJOS_S * fps for o in out)]
+        if not libres:
+            break
+        out.append(max(libres, key=vale))
+    return sorted((a, n, tapa) for _v, a, n, tapa in out)
+
+
+def _golpes_de(a, n, golpes, fps):
+    """[0, segundos, segundos] cuándo entra cada columna: la primera en el corte y las otras dos en los golpes que siguen."""
+    entra = [0.0]
+    for x in sorted(golpes or ()):
+        if len(entra) < 3 and (x - a) / float(fps) >= entra[-1] + 0.40 and (x - a) / float(fps) < n / float(fps) - 1.2:
+            entra.append((x - a) / float(fps))
+    while len(entra) < 3:
+        entra.append(entra[-1] + 0.5)
+    return entra
+
+
+def _mas_corta(c, largo, dura):
+    """La misma columna en un trozo más corto: por dónde va la cara, en sus mismos segundos."""
+    import numpy as np
+    v, a, xs = c
+    k = np.arange(len(xs)) + 0.5
+    return v, a, [float(x) for x in np.interp(k * dura / len(xs), k * largo / len(xs), xs)]
+
+
+def plan_de_largo(zonas, fps, ver, tipo, items, ocupa, golpes=(), reservado=None, W=1920, H=1080, log=print, buenos=None, colas=()):
+    """Todo lo que lleva un largo, sin tocar DaVinci: ({"desde", "n", "tomas", "golpes"} de cada «tres a la vez», [(cuadro, cuadros, momento)] de los marcos).
+    ocupa: [(a, b)] en cuadros lo que no se puede pisar (textos, voces); colas: donde aún suena el evento, aunque ya se vea otra cosa (las tres imágenes, ahí
+    tampoco; un marco, sí); reservado(toma): lo que solo va entero y en vivo. buenos: lo que daría caben_en_columna (las pruebas)."""
+    import largos_vivos
+    import reparto
+    planos, aire = planos_de_largo(zonas, fps), int(AIRE_S * fps)
+    # donde empieza un capítulo ya hay una luz que pasa y su aire
+    ocupa = list(ocupa) + [(int(z[1]) - int(1.0 * fps), int(z[1]) + int(0.7 * fps)) for z in zonas]
+    libre = lambda a, b: all(b <= p - aire or a >= q + aire for p, q in ocupa)      # noqa: E731
+    tres, marcos = [], []
+    k0 = next((q["a"] for q in planos if q["zona"] == "FIESTA" and q["mom"] == "FIESTA" and q["escena"]), None)
+    if _mejora(3107) and H < W and ver.get("fiesta_f") and ver.get("fiesta_modo") == "baile" and k0 is not None:
+        cierra = next((q["a"] for q in reversed(planos) if not q["vivo"]), planos[-1]["a"])
+        hasta = min(int(ver.get("cierre_f") or cierra), planos[-1]["a"] - int(2.0 * fps))
+        de_verdad = [v for v in items if v.get("tipo") == "video" and v.get("momento") == "FIESTA" and not v.get("descartar") and v.get("ruta") and
+                     not largos_vivos.de_antes(v) and os.path.isfile(v["ruta"])]
+
+        def sirve(v, x, y):
+            r = reparto._nitidos(v, [(x, y)])
+            return bool(r) and sum(q - p for p, q in r) >= 0.8 * (y - x)
+        reserva = [(v["ruta"], x, y) for v in de_verdad for x, y in reservado(v)] if reservado else []      # (un baile va entero: ni un trozo en una columna)
+        sin_colas = lambda a, b: libre(a, b) and all(b <= p or a >= q for p, q in colas)      # noqa: E731
+        sitios = donde_tres_largo(planos, sin_colas, fps, max(int(ver["fiesta_f"]), k0), hasta + int(1.0 * fps),
+                                  max(1, int(float(ver.get("seg") or 0) / LARGO_TRES_CADA + 0.5)))
+        largo = max([n for _a, n, _t in sitios] or [0]) / float(fps)       # se miran las caras una sola vez, con lo que dura la más larga
+        if sitios and buenos is None:
+            buenos = [c for c in caben_en_columna(de_verdad, reserva, largo, sirve, tipo, items, W, H, *LARGO_MIRA, _cual_es_ella(items)) if c[0] >= LARGO_GUSTA]
+        def reparte(orden):
+            """{sitio: sus tres} llenándolos en ese orden, siempre con otras tomas; y lo que valen."""
+            out, ya, vale = {}, set(), 0.0
+            for k in orden:
+                (a, _n, tapa), t = sitios[k], []
+                for cerca in (None, LARGO_OTRA_VEZ_S):    # lo que no sale en el video; si no alcanza, algo que se vio hace rato (el resumen no cuenta: es un asomo)
+                    puestos = [(q["ruta"], q["s0"], q["s0"] + q["dur"]) for q in planos if q["a"] not in tapa and not q["foto"] and q["zona"] != "APERTURA" and
+                               (cerca is None or abs(q["a"] - a) <= cerca * fps or q["a"] <= a <= q["b"])]
+                    if len(t) < 3:
+                        t = _tres_de([c for c in buenos if c[1]["ruta"] not in ya and not any(
+                            r == c[1]["ruta"] and c[2] < y + SEPARA_S and c[2] + largo > x - SEPARA_S for r, x, y in puestos)], largo, 2)
+                if len(t) == 3:
+                    out[k], ya = t, ya | {v["ruta"] for v, _a, _x in t}
+                    vale += sum(c[0] for c in buenos if any(c[1] is v and c[2] == x for v, x, _y in t))
+            return out, (len(out), vale)
+        # (VISTO en el de 45: las dos primeras veces se llevaban lo que la última necesitaba) en el orden que llena más sitios con lo mejor
+        llenos = max((reparte(o) for o in itertools.permutations(range(len(sitios)))), key=lambda r: r[1])[0] if sitios else {}
+        for k, t in sorted(llenos.items()):
+            a, n, _tapa = sitios[k]
+            tres.append({"desde": a, "n": n, "tomas": [_mas_corta(c, largo, n / float(fps)) for c in (t[1], t[0], t[2])], "golpes": _golpes_de(a, n, golpes, fps)})
+        if len(tres) < len(sitios):
+            log("  las tres imágenes a la vez: %d de %d (no hay más instantes de fiesta que quepan en una columna)." % (len(tres), len(sitios)))
+    if _mejora(3108):
+        puesto = [(t["desde"], t["desde"] + t["n"]) for t in tres]
+        marcos = donde_marcos_largo(planos, lambda a, b: libre(a, b) and all(b <= p or a >= q for p, q in puesto), fps, tipo)
+    return tres, marcos
+
+
+def _ocupado(tl, fps):
+    """[(a, b)] en cuadros lo que ya va encima de las tomas (textos, títulos, la intro). Lo apagado y sus fundidos, no."""
+    st, out = tl.GetStartFrame(), []
+    for t in range(2, int(tl.GetTrackCount("video") or 1) + 1):
+        for x in tl.GetItemListInTrack("video", t) or []:
+            try:
+                if x.GetClipEnabled() and "dissolve" not in str(x.GetName() or "").lower():
+                    out.append((x.GetStart() - st, x.GetEnd() - st))
+            except Exception:
+                continue
+    return out
+
+
+def de_largo(tl, mp, carpeta, zonas, fps, ver, tipo, items, voces=(), vivos=(), golpes=(), reservado=None, log=print):
+    """(27-dic; la persona: «Falta el 15 y 30 y 45 minutos que tenga todo esto verdad») Los gráficos de un video largo ya puesto en la línea, con sus textos: busca
+    su sitio y los pone en su pista. voces: [(a, b)] en cuadros, quien habla sobre la música; vivos: donde suena el evento. [(qué, segundo, segundos, [golpes])]."""
+    W, H = 1920, 1080
+    ocupa = _ocupado(tl, fps) + [(int(a) - int(0.5 * fps), int(b) + int(0.5 * fps)) for a, b in voces]
+    tres, marcos = plan_de_largo(zonas, fps, ver, tipo, items, ocupa, golpes, reservado, W, H, log, colas=vivos)
+    return _a_la_linea(tl, mp, carpeta, fps, _dibujados(tres, marcos, fps, W, H, tipo), log)
