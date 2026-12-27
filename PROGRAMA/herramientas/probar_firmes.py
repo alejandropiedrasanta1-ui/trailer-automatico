@@ -84,6 +84,13 @@ def medida(G, T, r="30000/1001"):
     return med
 
 
+def visto(f, t):
+    """Ese cuadro como lo enseña un reproductor (y DaVinci): con el giro que dice el archivo."""
+    q = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.4f" % t, "-i", f, "-frames:v", "1", "-vf", "scale=128:128", "-f", "rawvideo", "-pix_fmt", "gray",
+                        "-"], capture_output=True).stdout
+    return np.frombuffer(q, np.uint8).reshape(128, 128).astype(float)
+
+
 def larga(rng, im, seg=27.0, r=24):
     """Una toma de más de 24 s: se lee por trozos y sale de una pieza, sin tirones donde se juntan las ventanas."""
     f = os.path.join(TMP, "larga.mp4")
@@ -154,7 +161,8 @@ def main():
     else:
         di(False, "el paneo que tiembla se arregla", d["por"])
     # 5) el archivo: mismos cuadros, ritmo, código de tiempo y giro
-    tomas = {"cámara": ([], "30000/1001", "07:42:51:07"), "de pie": (["-display_rotation:v:0", "90"], "30/1", "")}
+    tomas = {"cámara": ([], "30000/1001", "07:42:51:07"), "de pie": (["-display_rotation:v:0", "90"], "30/1", ""),
+             "de lado": (["-display_rotation:v:0", "270"], "30/1", ""), "de cabeza": (["-display_rotation:v:0", "180"], "30/1", "")}
     for nom, (giro, ritmo, tc) in tomas.items():
         base, r1 = os.path.join(TMP, "a.mp4"), os.path.join(TMP, "%s.mov" % nom)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=%s:d=3" % ritmo, "-f", "lavfi", "-i",
@@ -170,8 +178,12 @@ def main():
         sal = os.path.join(TMP, nom + " FIRME.mov")
         ok = A.hacer(r1, sal, t[ks], q, 0.0, S, 1.0, G.shape[1], ritmo=s["r_txt"], desde=int(round(t[ks[0]] * s["r"])))
         z = F.sonda(sal) if ok else {}
-        di(ok and z["n"] == 30 and z["r_txt"] == s["r_txt"] and (z["w"], z["h"]) == ((360, 640) if giro else (640, 360)),
+        di(ok and z["n"] == 30 and z["r_txt"] == s["r_txt"] and (z["w"], z["h"]) == ((360, 640) if s["giro"] in (90, 270) else (640, 360)),
            "archivo de una toma (%s): cuadros, ritmo y tamaño" % nom, "%s cuadros a %s, %sx%s" % (z.get("n"), z.get("r_txt"), z.get("w"), z.get("h")))
+        if ok:                                     # se ve igual que la toma (con el giro que dice su archivo, como la enseña DaVinci)
+            x, y = visto(r1, t[ks[4]] - 0.004), visto(sal, (ks[4] - ks[0]) / s["r"] - 0.004)
+            n1 = lambda v: float(((x - x.mean()) * (v - v.mean())).mean() / (x.std() * v.std() + 1e-6))      # noqa: E731
+            di(n1(y) > 0.9 and n1(y) > n1(y[::-1, ::-1]) + 0.3, "   derecha o girada, igual que se ve la toma", "%.2f; al revés, %.2f" % (n1(y), n1(y[::-1, ::-1])))
         if ok:                                     # el mismo color: los valores y las etiquetas (27-dic: ffmpeg los convertía por su cuenta)
             v = [media(r1, t[ks[4]] - 0.004), media(sal, (ks[4] - ks[0]) / s["r"] - 0.004)]
             di(max(abs(a - b) for a, b in zip(*v)) < 1.5 and (z["matriz"], z["curva"], z["primarios"], z["rango"]) == (
