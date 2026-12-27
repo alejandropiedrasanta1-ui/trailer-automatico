@@ -2716,6 +2716,13 @@ registrar(3113, "El tiempo de limpiar las voces, en la cuenta", True,
 registrar(3115, "Quien habla, solo donde se ve bien", True,
           "(26-dic, VISTO: seis segundos de una cabeza tapando el cuadro mientras se oía una bendición) si el juez ya vio mal ese trozo, la voz sigue "
           "sobre la imagen que había. Apagada, se le ve aunque algo tape")
+registrar(3140, "El timbre de las voces", True,
+          "(27-dic, la persona: «mejora la calidad de audio de las voces») a la voz ya limpia de cada persona se le da lo que le falta o le sobra "
+          "frente al habla natural (retumbona, apagada, nasal, con eses que pinchan) y las sílabas que se pierden se acercan a las demás, sin tocar "
+          "los aplausos ni el volumen con que sale. Apagada, como la deja la IA")
+registrar(3141, "Sin el clic de la cámara de fotos en las voces", True,
+          "(27-dic, MEDIDO en 17 voces de una boda: en 10 había golpes secos más fuertes que quien hablaba, y una se quedaba 10 dB más baja por uno) "
+          "se baja el golpe, no lo que se dice, y la voz que él frenaba llega a su volumen. Va con la 3140. Apagada, se oyen")
 registrar(3120, "Tomas firmes: sin temblor, sin gelatina y la persona quieta", True,
           "(26-dic, la persona: «sin que tambaleen, pura gelatina», «si metelo pero pulelo mas»; 27-dic: «horizontales, verticales como "
           "drone», «Optical Flow») cada toma que tiembla entra ya corregida (armado/tomas_firmes.py): el recorrido de la cámara, línea a "
