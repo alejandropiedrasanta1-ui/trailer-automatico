@@ -199,7 +199,7 @@ def _un_cuadro(sale_de, s, W, H):
     return np.frombuffer(o, np.uint8).reshape(h, w, 3) if len(o) == w * h * 3 else None
 
 
-SITIOS_ANILLO = ((0.5, 0.46), (0.42, 0.46), (0.58, 0.46), (0.5, 0.60), (0.36, 0.42), (0.64, 0.42), (0.34, 0.58), (0.66, 0.58), (0.28, 0.40), (0.72, 0.40))
+SITIOS_ANILLO = ((0.5, 0.46), (0.42, 0.46), (0.58, 0.46), (0.5, 0.60), (0.36, 0.42), (0.64, 0.42), (0.34, 0.58), (0.66, 0.58), (0.27, 0.40), (0.73, 0.40), (0.20, 0.44), (0.80, 0.44))
 SITIOS_ANILLO_V = ((0.5, 0.42), (0.5, 0.50), (0.5, 0.34), (0.5, 0.60), (0.36, 0.42), (0.64, 0.42), (0.36, 0.56), (0.64, 0.56), (0.5, 0.68))
 
 
@@ -208,23 +208,30 @@ def centro_anillo(caras_a, caras_b, W, H):
     del que llega (caras_b), que es lo primero que se verá por dentro. None si no hay dónde."""
     c, mejor = float(min(W, H)), None
     R = ANILLO_R * c
+
+    def cruza(caja, cx, cy):
+        """¿La línea pasa por encima de esa caja (en píxeles)? Entera por dentro o entera por fuera, no."""
+        x0, y0, x1, y1 = caja
+        cerca = math.hypot(max(x0 - cx, 0, cx - x1), max(y0 - cy, 0, cy - y1))
+        return cerca < R + 0.012 * c and math.hypot(max(abs(x0 - cx), abs(x1 - cx)), max(abs(y0 - cy), abs(y1 - cy))) > R - 0.020 * c
     for i, (sx, sy) in enumerate(SITIOS_ANILLO if W >= H else SITIOS_ANILLO_V):
         cx, cy, pisa = sx * W, sy * H, False
         if not (R * 1.5 < cx < W - R * 1.5 and R * 1.6 < cy < H - R * 1.3):
             continue
+        pelo = 0.0
         for x0, y0, x1, y1 in caras_a:
-            m = 0.18 * (y1 - y0) * H
-            x0, x1, y0, y1 = x0 * W - m, x1 * W + m, y0 * H - m, y1 * H + m
-            cerca = math.hypot(max(x0 - cx, 0, cx - x1), max(y0 - cy, 0, cy - y1))
-            lejos = math.hypot(max(abs(x0 - cx), abs(x1 - cx)), max(abs(y0 - cy), abs(y1 - cy)))
-            arriba = x0 < cx + 0.05 * c and x1 > cx - 0.05 * c and y0 < cy - R + 0.01 * c and y1 > cy - R - 0.08 * c      # la piedra
-            if cerca < R + 0.012 * c and lejos > R - 0.020 * c or arriba:
+            x0, x1, y0, y1 = x0 * W, x1 * W, y0 * H, y1 * H
+            m, w, h = 0.18 * (y1 - y0), x1 - x0, y1 - y0
+            arriba = x0 - m < cx + 0.05 * c and x1 + m > cx - 0.05 * c and y0 - m < cy - R + 0.01 * c and y1 + m > cy - R - 0.08 * c      # la piedra
+            if cruza((x0 - m, y0 - m, x1 + m, y1 + m), cx, cy) or arriba:
                 pisa = True
                 break
+            # (VISTO: sin tocar la cara, el anillo iba sobre el pelo y la corona) mejor tampoco sobre su cabeza, si hay otro sitio
+            pelo = max(pelo, 0.6 * cruza((x0 - 0.9 * w, y0 - 0.8 * h, x1 + 0.9 * w, y1 + 0.5 * h), cx, cy) * min(1.0, h / (0.12 * H)))
         if pisa:
             continue
         b = min([math.hypot((x0 + x1) / 2 * W - cx, (y0 + y1) / 2 * H - cy) / c for x0, y0, x1, y1 in caras_b] or [0.3])
-        v = 0.05 * i + 0.8 * min(1.0, b)
+        v = 0.03 * i + 0.8 * min(1.0, b) + pelo
         if mejor is None or v < mejor[0]:
             mejor = (v, (sx, sy))
     return mejor and mejor[1]
@@ -241,17 +248,22 @@ def sitio_anillo(va, llega, W, H):
 ORDEN = {"MAQUILLAJE": 0, "IGLESIA": 1, "FIESTA": 2}
 
 
-def donde_anillo(planos, libre, fps, cuantos=1, vale=None, aparte=()):
+def donde_anillo(planos, libre, fps, cuantos=1, vale=None, aparte=(), fundidos=()):
     """[(cuadro donde empieza, cuadros antes, cuadros después, el plano que se va, el que llega)] En los cambios de capítulo —de los preparativos a la ceremonia, de la
     ceremonia a la fiesta—, de corte limpio, con los dos planos largos y sin nada encima. Primero, la entrada a la ceremonia. vale(plano): ¿se sabe cómo se ve
-    ese plano en la línea? (por fuera del anillo se dibuja él). aparte: [cuadros] de otros gráficos, para no ir pegado."""
+    ese plano en la línea? (por fuera del anillo se dibuja él). aparte: [cuadros] de otros gráficos, para no ir pegado. fundidos: [(a, b)] los que haya entre planos: con
+    uno cortito, el anillo se abre donde empieza; con uno largo, no va."""
     out, n0, n1 = [], int(round(ANILLO_ANTES_S * fps)), int(round(ANILLO_ABRE_S * fps))
     for a, b in zip(planos, planos[1:]):
         x, y = ORDEN.get(a.get("mom")), ORDEN.get(b.get("mom"))
         if x is None or y is None or y <= x or b["a"] > a["b"] + 1 or min(a["b"] - a["a"], b["b"] - b["a"]) < ANILLO_LADO_S * fps or a.get("vivo") or b.get("vivo") or \
-                a.get("foto") or b.get("foto") or not libre(b["a"] - n0, b["a"] + n1) or (vale is not None and not vale(a)):
+                a.get("foto") or b.get("foto"):
             continue
-        out.append((0 if y == 1 else 1, b["a"] - n0, n0, n1, a, b))
+        f = next((q for q in fundidos if q[0] <= b["a"] + 2 and q[1] >= b["a"] - 2), None)
+        c = b["a"] if f is None else min(b["a"], int(f[0]))
+        if (f is not None and f[1] - f[0] > 0.4 * fps) or not libre(c - n0, c + n1) or (vale is not None and not vale(a)):
+            continue
+        out.append((0 if y == 1 else 1, c - n0, n0, n1, a, b))
     out = [o for o in out if all(abs(o[1] - z) >= 6.0 * fps for z in aparte)]
     return sorted((o[1:] for o in sorted(out, key=lambda o: o[:2])[:cuantos]), key=lambda o: o[0])
 
@@ -349,34 +361,37 @@ def dibujar_mosaico(cuatro, n0, n1, fps, W, H, sale, golpes=(0.0, 0.5, 1.0, 1.5)
     gm._cerrar(p, sale)
 
 
-def donde_mosaico(planos, libre, fps, desde, hasta, cuantos=1, aparte=(), lejos_s=20.0, centro=None, gusta=0.55):
-    """[(cuadro, cuadros hasta el corte, {los planos que tapa}, el plano al que se abre)] Entre `desde` y `hasta` de la fiesta, de corte a corte y seguido de un plano que
-    dure. centro(plano): de 0 a 1, cuánto tiene a su gente en medio (lo único que se ve de él); None, no se sabe. aparte: [cuadros] de otros gráficos."""
-    n1, cand = int(round(MOS_ABRE_S * fps)), []
-    for i, q in enumerate(planos):
-        if q["a"] < desde:
+def donde_mosaico(planos, libre, fps, desde, hasta, cuantos=1, aparte=(), lejos_s=20.0, centro=None, gusta=0.55, golpes=()):
+    """[(cuadro, cuadros hasta el corte, {los planos que quedan en medio}, el plano al que se abre)] Entre `desde` y `hasta` de la fiesta. Se abre siempre en un corte,
+    a un plano que dure; empieza MOS_S antes, en un corte o en un golpe de la canción (en medio sigue el video: ahí no hace falta un corte). centro(plano): de 0 a 1,
+    cuánto tiene a su gente en medio, que es lo único que se ve de él; None, no se sabe. aparte: [cuadros] de otros gráficos."""
+    n1, cand, gs = int(round(MOS_ABRE_S * fps)), [], sorted(golpes or ())
+    cortes = {q["a"] for q in planos}
+    for j, (p, s) in enumerate(zip(planos, planos[1:])):
+        c = s["a"]
+        if s["mom"] != "FIESTA" or s.get("vivo") or s.get("foto") or c > p["b"] + 1 or s["b"] - c < n1 + 0.4 * fps or not desde + MOS_S[0] * fps <= c <= hasta - n1:
             continue
-        for j in range(i, len(planos) - 1):
-            p, s = planos[j], planos[j + 1]
-            n = p["b"] - q["a"]
-            if p.get("vivo") or p["mom"] != "FIESTA" or p.get("baile") and p.get("vivo") or (j > i and p["a"] > planos[j - 1]["b"] + 1) or n > MOS_S[1] * fps or s["a"] + n1 > hasta:
-                break
-            if n < MOS_S[0] * fps or s["mom"] != "FIESTA" or s.get("vivo") or s.get("foto") or s["a"] > p["b"] + 1 or s["b"] - s["a"] < n1 + 0.4 * fps or not libre(q["a"], s["a"] + n1):
+        i = j
+        while i > 0 and planos[i]["a"] > c - MOS_S[1] * fps and planos[i - 1]["b"] >= planos[i]["a"] - 1:
+            i -= 1
+        for a in {q["a"] for q in planos[i:j + 1]} | {int(round(g)) for g in gs if c - MOS_S[1] * fps <= g <= c - MOS_S[0] * fps} | {int(c - 3.3 * fps)}:
+            n = c - a
+            medio = [q for q in planos[i:j + 1] if q["b"] > a]
+            if a < desde or not MOS_S[0] * fps <= n <= MOS_S[1] * fps or not medio or medio[0]["a"] > a or any(q.get("vivo") or q["mom"] != "FIESTA" for q in medio) or not libre(a, c + n1):
                 continue
-            tapa = planos[i:j + 1]
-            v = -0.5 * sum(max(0.0, p["nota"]) for p in tapa if p["escena"] in ("ramo", "entrada a la recepción", "pastel")) - 0.3 * abs(n / float(fps) - 3.2) + 0.5 * (len(tapa) > 1)
-            cand.append((v, q["a"], n, tapa, s))
+            v = -0.5 * sum(max(0.0, q["nota"]) for q in medio if q["escena"] in ("ramo", "entrada a la recepción", "pastel")) - 0.3 * abs(n / float(fps) - 3.3) + 0.5 * (a in cortes) + \
+                0.2 * any(abs(a - g) <= 1 for g in gs) - 0.4 * any(q.get("foto") for q in medio)
+            cand.append((v, a, n, medio, s))
     out, visto = [], {}
     for _k in range(int(cuantos)):
         libres = sorted((c for c in cand if all(abs(c[1] - z) >= lejos_s * fps for z in list(aparte) + [o[0] for o in out])),
                         key=lambda c: -(c[0] - 1.0 * abs((c[1] - desde) / float(max(1, hasta - desde)) - (0.62 if not out else 0.35))))
-        for c in libres[:12]:
+        for c in libres[:16]:
             suyos = c[3] + [c[4]]
             for x in suyos:
                 if centro is not None and x["a"] not in visto:
-                    visto[x["a"]] = centro(x)
-            ve = [visto.get(x["a"]) for x in suyos]
-            if all(w is None or w >= gusta for w in ve):
+                    visto[x["a"]] = None if x.get("foto") else centro(x)
+            if all(visto.get(x["a"]) is None or visto[x["a"]] >= gusta for x in suyos):
                 out.append((c[1], c[2], frozenset(x["a"] for x in c[3]), c[4]))
                 break
         else:
@@ -424,7 +439,7 @@ def mosaicos(planos, libre, fps, desde, hasta, items, tipo, W, H, golpes, cuanto
     import vertical as vt
     import reparto
     ps = vt.protas(todos or items, tipo) if buenos is None else ()
-    sitios = donde_mosaico(planos, libre, fps, desde, hasta, cuantos, aparte, lejos_s, centro or ((lambda q: _en_medio(q, ps, tipo, W, H)) if buenos is None else None))
+    sitios = donde_mosaico(planos, libre, fps, desde, hasta, cuantos, aparte, lejos_s, centro or ((lambda q: _en_medio(q, ps, tipo, W, H)) if buenos is None else None), golpes=golpes)
     out, usadas = [], set()
     if not sitios:
         return []
@@ -434,10 +449,12 @@ def mosaicos(planos, libre, fps, desde, hasta, items, tipo, W, H, golpes, cuanto
         r = reparto._nitidos(v, [(x, y)])
         return bool(r) and sum(q - p for p, q in r) >= 0.8 * (y - x)
     (_x, _y, an, al) = celdas(W, H)[0][0]
-    for a, n, tapa, _sigue in sitios:
-        puestos = [(q["ruta"], q["s0"], q["s0"] + q["dur"]) for q in planos if q["a"] not in tapa and not q.get("foto") and q.get("zona") != "APERTURA"]
+    for a, n, _medio, _sigue in sitios:
+        puestos = [(q["ruta"], q["s0"], q["s0"] + q["dur"]) for q in planos if not q.get("foto") and q.get("zona") != "APERTURA"]
         bs = buenos if buenos is not None else gm.caben_en_columna(items, puestos, largo, sirve, tipo, todos or items, W, H, 40, 3, gm._cual_es_ella(todos or items), celda=(an, al))
-        c4 = cuatro_de([c for c in bs if c[1]["ruta"] not in usadas], largo)
+        c4 = gm._que_acaban_bien(lambda mal, n=n: {0: (cuatro_de([c for c in bs if c[1]["ruta"] not in usadas and (c[1]["ruta"], c[2], round(n / float(fps) + 0.2, 2)) not in mal], largo),
+                                                       n / float(fps) + 0.2)},
+                                 (lambda v, s, d, xs: gm._acaba_en_cara(v, s, d, xs, an, al)) if buenos is None else None)[0][0]
         if len(c4) < 4:
             log("  sin el mosaico de la fiesta a los %.0f s: solo %d instantes que quepan." % (a / float(fps), len({c[1]["ruta"] for c in bs})))
             continue
@@ -579,9 +596,13 @@ def es_del_lugar(it):
 def donde_monograma(planos, libre, fps, aparte=()):
     """[(cuadro, cuadros, el plano)] en qué plano del lugar va, el primero que dure lo suyo y no tenga nada encima; [] si no hay."""
     for q in planos:
-        n = int(min(q["b"] - q["a"] - 4, MONO_S[1] * fps))
-        if n >= MONO_S[0] * fps and not q.get("foto") and es_del_lugar(q.get("it") or {}) and libre(q["a"] + 2, q["a"] + 2 + n) and all(abs(q["a"] - z) >= 6.0 * fps for z in aparte):
-            return [(q["a"] + 2, n, q)]
+        if q.get("foto") or not es_del_lugar(q.get("it") or {}) or any(abs(q["a"] - z) < 6.0 * fps for z in aparte):
+            continue
+        for tarde in (0.07, 0.8, 1.4, 2.0, 2.6):         # al entrar el plano o, si ahí hay una luz o un texto que se va, un poco después
+            a = q["a"] + int(tarde * fps)
+            n = int(min(q["b"] - a - 2, MONO_S[1] * fps))
+            if n >= MONO_S[0] * fps and libre(a, a + n):
+                return [(a, n, q)]
     return []
 
 
@@ -612,17 +633,17 @@ SEPARA_S = 6.0                        # de un gráfico a otro, como poco
 
 
 def reparto_corto(vertical, total, turno, fiesta_s):
-    """Qué gráficos lleva un video corto, por orden: [nombres] y cuántos marcos como mucho. Cambia de una plantilla a otra (turno) para que dos del mismo evento no
-    lleven los mismos; en un reel, uno (dos desde los 40 s)."""
+    """(los gráficos que se prueban, por orden; cuántos caben; cuántos marcos y cuántos anillos, como mucho) en un video corto. Cambia de una plantilla a otra (turno)
+    para que dos del mismo evento no lleven los mismos: en la Horizontal 1, las tres imágenes a la vez; en la 2, el mosaico; en una fiesta larga, los dos. En un
+    reel, uno solo (dos desde los 40 s): el que toque o, si no hay dónde, el siguiente."""
     if vertical:
-        orden = (("anillo", "marco"), ("mosaico", "anillo"), ("marco", "mosaico"))[turno % 3]
-        van = list(orden[:1 if total < 40 else 2])
-        return van + (["marco"] if "marco" not in van and total >= 40 else []), 1
+        return [["marco", "mosaico", "anillo"], ["anillo", "marco", "mosaico"], ["mosaico", "anillo", "marco"]][turno % 3], 1 if total < 40 else 2, 1, 1
     juntas = ["tres", "mosaico"] if turno % 2 == 0 else ["mosaico", "tres"]
-    return juntas[:2 if fiesta_s >= 75 else 1] + ["si no"] + juntas[1:] + ["monograma", "anillo", "marco"], 2
+    largo = total >= 150
+    return juntas[:2 if fiesta_s >= 75 else 1] + ["si no"] + juntas[1:] + ["monograma", "anillo", "marco"], 7 if largo else 4, 2 if largo else 1, 2 if largo else 1
 
 
-def anillos(planos, libre, fps, W, H, clip_de, cuantos=1, aparte=(), log=print):
+def anillos(planos, libre, fps, W, H, clip_de, cuantos=1, aparte=(), log=print, fundidos=()):
     """Los anillos de un video, con su sitio: [{"que", "a", "n0", "n", "va", "centro", "golpes"}]. clip_de(plano): como_sale, o None."""
     out, sabe = [], {}
 
@@ -633,14 +654,16 @@ def anillos(planos, libre, fps, W, H, clip_de, cuantos=1, aparte=(), log=print):
             except Exception:
                 sabe[q["a"]] = None
         return sabe[q["a"]]
-    for a, n0, n1, sale_, entra_ in donde_anillo(planos, libre, fps, 4, de, aparte):
+    for a, n0, n1, sale_, entra_ in donde_anillo(planos, libre, fps, 4, de, aparte, fundidos):
         if len(out) >= cuantos:
             break
-        c = sitio_anillo(de(sale_), de(entra_), W, H)
+        va = de(sale_)
+        va = dict(va, fuera=va["fuera"] - (entra_["a"] - a - n0) / float(fps) * va["vel"])
+        c = sitio_anillo(va, de(entra_), W, H)
         if c is None:
             log("  sin el anillo a los %.1f s: su línea cruzaría una cara." % ((a + n0) / float(fps)))
             continue
-        out.append({"que": "anillo", "a": a, "n0": n0, "n": n0 + n1, "va": de(sale_), "centro": c, "golpes": [n0 / float(fps)]})
+        out.append({"que": "anillo", "a": a, "n0": n0, "n": n0 + n1, "va": va, "centro": c, "golpes": [n0 / float(fps)]})
     return out
 
 

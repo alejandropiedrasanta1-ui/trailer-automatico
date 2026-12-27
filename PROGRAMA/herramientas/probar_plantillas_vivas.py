@@ -200,5 +200,49 @@ ve(_n == 1 and _ps[0][0].get("llena") == 0.3 and _ps[0][1].d.get("Scaling") == 3
 ve(not _ps[1][0].get("llena") and not _ps[1][1].d, "sin saber dónde está la cabeza, no se recorta")
 ve(not any(_p[0].get("llena") for _p in _ps[2:]), "ni la de pocos puntos, ni la acostada, ni la que se endereza")
 
+# ---- la segunda tanda de gráficos (graficos_mas, 27-dic: 3160, 3161 y 3162) y las cabezas de lo grabado (3163)
+import graficos_mas as gma
+import preajuste
+ve([gma.iniciales(n, t) for n, t in (("María y José", "boda"), ("Ana & Luis", "boda"), ("Mi boda", "boda"), ("Ana", "boda"), ("Valeria Sofía", "xv"), ("MIS XV AÑOS", "xv"))] ==
+   [["M", "J"], ["A", "L"], [], [], ["V"], []], "monograma: dos nombres en una boda, uno en unos XV, y nada si no es un nombre")
+P = lambda a, b, mom, **k: dict({"a": int(a * 30), "b": int(b * 30), "mom": mom, "escena": "", "nota": 0.0, "it": {}, "ruta": "x", "s0": 0.0, "dur": b - a}, **k)      # noqa: E731
+pa = [P(0, 3, "MAQUILLAJE"), P(3, 6, "MAQUILLAJE"), P(6, 9, "IGLESIA"), P(9, 12, "IGLESIA"), P(12, 15, "FIESTA"), P(15, 18, "FIESTA"), P(18, 21, "FIESTA"), P(21, 24, "FIESTA"), P(24, 27, "FIESTA")]
+si = lambda a, b: True      # noqa: E731
+an = gma.donde_anillo(pa, si, 30.0, 5)
+ve([round((a + n0) / 30.0) for a, n0, _n1, _x, _y in an] == [6, 12], "anillo: justo en los cambios de capítulo")
+ve(not gma.donde_anillo(pa, lambda a, b: False, 30.0, 5) and not gma.donde_anillo([dict(p, vivo=True) for p in pa], si, 30.0, 5) and not gma.donde_anillo(pa, si, 30.0, 5, lambda q: None),
+   "anillo: ni con un texto, ni en lo que va en vivo, ni si no se sabe cómo se ve el plano")
+c0, c1 = gma.centro_anillo([], [], 1920, 1080), gma.centro_anillo([(0.44, 0.22, 0.56, 0.46)], [], 1920, 1080)
+ve(c0 == (0.5, 0.46) and c1 is not None and c1 != c0, "anillo: con una cara en medio, se va a otro sitio (%s)" % (c1,))
+ve(gma.centro_anillo([(x / 10.0, y / 10.0, x / 10.0 + 0.1, y / 10.0 + 0.1) for x in range(10) for y in range(10)], [], 1920, 1080) is None, "anillo: si cruzaría caras en todas partes, no sale")
+mo = gma.donde_mosaico(pa, si, 30.0, 12 * 30, 27 * 30, 1)
+ve(len(mo) == 1 and mo[0][0] >= 360 and gma.MOS_S[0] <= mo[0][1] / 30.0 <= gma.MOS_S[1] and mo[0][3]["a"] == mo[0][0] + mo[0][1], "mosaico: en la fiesta, de corte a corte, y se abre en el plano que sigue")
+ve(not gma.donde_mosaico([dict(p, vivo=True) for p in pa], si, 30.0, 0, 27 * 30, 1) and not gma.donde_mosaico(pa, si, 30.0, 12 * 30, 27 * 30, 1, centro=lambda q: 0.1), "mosaico: ni en vivo, ni si la gente no queda en el hueco de en medio")
+for w, h in ((1920, 1080), (1080, 1920), (3840, 2160)):
+    cs, (x, y, an_, al_) = gma.celdas(w, h)
+    m_ = __import__("numpy").zeros((h, w), int)
+    for a, b, c, d in cs + [(x, y, an_, al_)]:
+        m_[b:b + d, a:a + c] += 1
+    ve(m_.max() == 1 and (m_ == 0).mean() < 0.03 and len(cs) == 4, "mosaico %dx%d: cuatro celdas y el hueco, sin pisarse" % (w, h))
+r_ = [gma.reparto_corto(v, t, k, 60.0) for v, t, k in ((False, 180, 4), (False, 175, 5), (True, 24, 1), (True, 60, 2))]
+ve(r_[0][0][0] != r_[1][0][0] and r_[2][1] == 1 and r_[3][1] == 2, "reparto: las dos horizontales no llevan lo mismo, y en un reel corto va uno solo")
+import sonido_visto as sv_
+ve([p[0] for p in sv_.pedidos([("anillo", 10.0, 1.6, [0.85]), ("monograma", 30.0, 4.0, [])])] == ["BRILLO", "COLUMNA CENTRO", "LAPIZ", "BRILLO"] and
+   len(sv_.pedidos([("mosaico", 5.0, 4.0, [0, 0.5, 1.0, 1.5, 3.3])])) == 5, "los gráficos nuevos suenan con lo que ya hay")
+import cabezas
+def cuerpo(y0, ojos, hombros, x=(0.3, 0.6), q=0.9):
+    """una persona de y0 a 0,99 con los ojos y los hombros a esa altura"""
+    p = [[sum(x) / 2, ojos, q]] * 5 + [[sum(x) / 2, hombros, 0.9]] * 2 + [[0.5, 0.7, 0.9]] * 10
+    return ([x[0], y0, x[1], 0.99], 0.95, p)
+ve(cabezas.de_cuadro([cuerpo(0.0, 0.0, 0.05), cuerpo(0.0, 0.0, 0.04, (0.62, 0.9))])[0] >= 0.9, "cabezas: dos del cuello para abajo")
+ve(cabezas.de_cuadro([cuerpo(0.10, 0.2, 0.33)])[0] == 0 and cabezas.de_cuadro([cuerpo(0.10, 0.0, 0.33, q=0.1)])[0] == 0, "cabezas: entero, o de espaldas pero con la cabeza dentro, no cuenta")
+ve(cabezas.de_cuadro([cuerpo(0.0, 0.0, 0.05), ([0.7, 0.1, 0.8, 0.7], 0.9, cuerpo(0.1, 0.2, 0.3)[2])])[0] >= 0.9, "cabezas: los invitados del fondo no tapan que a quien manda no se le ve")
+ve(cabezas.de_cuadro([([0.4, 0.4, 0.5, 0.6], 0.9, cuerpo(0.4, 0.45, 0.5)[2])])[0] == -1, "cabezas: donde nadie es grande, no se juzga")
+class _T:
+    pass
+_T.__module__ = "davinci_virtual"
+os.environ["TRAILER_4K"] = "1"
+ve(preajuste.doble(object()) == 2 and preajuste.doble(object(), True) == 1 and preajuste.doble(_T()) == 1, "4K: se dibuja al doble en lo horizontal; en lo vertical y sin DaVinci, como siempre")
+os.environ.pop("TRAILER_4K")
 print("TODO BIEN" if not MAL else "FALLAN %d" % len(MAL))
 sys.exit(1 if MAL else 0)

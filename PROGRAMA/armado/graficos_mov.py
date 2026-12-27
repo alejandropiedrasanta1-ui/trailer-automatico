@@ -270,14 +270,14 @@ def _seguir(v, a, dur, ancho, alto, vt, ps, tipo, suya=False):
     return xs, 2.5 * es_de_ella + min(3.0, 14.0 * sorted(todas)[len(todas) // 2])
 
 
-def _acaba_en_cara(v, a, dur, xs, W=1920, H=1080):
+def _acaba_en_cara(v, a, dur, xs, ancho=(1920 - 2 * HUECO * 1920) / 3.0, alto=1080):
     """(27-dic; VISTO en el de 45 min, a los 36:26: la columna acababa en el pecho del novio) ¿Hay una cara dentro de la columna en el último instante que se
     ve? Mira tres cuadros de su medio segundo final y pide dos, uno de ellos el último o el de antes. Sin la red de caras, no se sabe: sí."""
     import caras
     import vertical as vt
     if not caras.disponible():
         return True
-    parte, bien = _columna(v.get("horizontal") is False, (W - 2 * HUECO * W) / 3.0, H), []
+    parte, bien = _columna(v.get("horizontal") is False, ancho, alto), []
     for _t, img in vt._cuadros(vt._fuente(v), max(0.0, a + dur - 0.56), 0.75, 3):
         h, w = img.shape[:2]
         x = float(xs[-1])
@@ -308,7 +308,7 @@ def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=108
     buenos = caben_en_columna(items, puestos, dur, sirve, tipo, todos, W, H)
     elegir_tres.vistos = [(round(c[0], 1), c[1].get("nombre"), round(c[2], 1)) for c in buenos]
     out = _que_acaban_bien(lambda mal: {0: (_tres_de([c for c in buenos if (c[1]["ruta"], c[2], round(dur, 2)) not in mal], dur), dur)},
-                           lambda v, a, d, xs: _acaba_en_cara(v, a, d, xs, W, H))[0][0]
+                           _acaba_en_cara)[0][0]
     if len(out) < 3:
         if log:
             log("  plantilla: sin las tres imágenes a la vez: solo hay %d instantes de fiesta que quepan en una columna." % len(out))
@@ -513,7 +513,7 @@ def de_plantilla(ar, tl, mp, root, info, fps, con_toma, tipo, items, log=print, 
             ini = visto[k]["a"]
     tres, mas, marcos, t_f = None, [], [], ar.entra_la_fiesta(info)
     suyos, total = [q for q in planos if q["a"] >= ini], max([q["b"] for q in planos] or [0])
-    orden_g, tope = gma.reparto_corto(vertical, total / float(fps), int((re.findall(r"\d+", str(info.get("nombre") or "")) or ["0"])[-1]), total / float(fps) - float(t_f or 0) if t_f else 0.0)
+    orden_g, caben, n_marcos, n_anillos = gma.reparto_corto(vertical, total / float(fps), int((re.findall(r"\d+", str(info.get("nombre") or "")) or ["0"])[-1]), total / float(fps) - float(t_f or 0) if t_f else 0.0)
     clip_de = lambda q: gma.como_sale(q["x"], q["it"], q["s0"], q["dur"], fps)      # noqa: E731
 
     def ya():
@@ -522,7 +522,10 @@ def de_plantilla(ar, tl, mp, root, info, fps, con_toma, tipo, items, log=print, 
     def cabe(a, b):
         """Sin un texto encima, y lejos de los demás gráficos."""
         return libre(a, b) and all(b <= p - gma.SEPARA_S * fps or a >= q + gma.SEPARA_S * fps for p, q in ya())
-    for que in orden_g:
+    for que in list(orden_g):
+        faltan = caben - len(ya()) - len(marcos)
+        if faltan <= 0:
+            break
         if que == "si no":                           # el segundo de la fiesta, solo si el primero no encontró con qué
             if tres or any(g["que"] == "mosaico" for g in mas):
                 orden_g = [x for x in orden_g if x not in ("tres", "mosaico")]
@@ -535,10 +538,10 @@ def de_plantilla(ar, tl, mp, root, info, fps, con_toma, tipo, items, log=print, 
         elif que == "monograma" and _mejora(3162):
             mas += gma.monogramas(suyos, cabe, fps, W, H, nombre, tipo, clip_de, log=log)
         elif que == "anillo" and _mejora(3160):
-            for _k in range(1 if vertical or total < 90 * fps else 2):
+            for _k in range(min(n_anillos, faltan)):
                 mas += gma.anillos(suyos, cabe, fps, W, H, clip_de, 1, log=log)
         elif que == "marco" and _mejora(3108):
-            marcos = donde_marcos(suyos, cabe, fps, vertical, total / float(fps))[:tope if mas else POR_VIDEO]
+            marcos = donde_marcos(suyos, cabe, fps, vertical, total / float(fps))[:min(n_marcos if mas else POR_VIDEO, faltan)]
     if not (tres or mas or marcos):
         return []
     carpeta, e = ar._carpeta(mp, ar._carpeta(mp, root, "06 EFECTOS"), "GRAFICOS EN MOVIMIENTO"), _doble(tl, vertical)
@@ -793,7 +796,7 @@ def plan_de_largo(zonas, fps, ver, tipo, items, ocupa, golpes=(), reservado=None
         sitios = donde_tres_largo(planos, sin_colas, fps, max(int(ver["fiesta_f"]), k0), hasta + int(1.0 * fps),
                                   max(1, int(float(ver.get("seg") or 0) / LARGO_TRES_CADA + 0.5)))
         largo = max([n for _a, n, _t in sitios] or [0]) / float(fps)       # se miran las caras una sola vez, con lo que dura la más larga
-        acaba = (lambda v, a, d, xs: _acaba_en_cara(v, a, d, _mas_corta((v, a, xs), largo, d)[2], W, H)) if buenos is None else None
+        acaba = (lambda v, a, d, xs: _acaba_en_cara(v, a, d, _mas_corta((v, a, xs), largo, d)[2])) if buenos is None else None
         if sitios and buenos is None:
             buenos = [c for c in caben_en_columna(de_verdad, reserva, largo, sirve, tipo, items, W, H, *LARGO_MIRA, _cual_es_ella(items)) if c[0] >= LARGO_GUSTA]
         def reparte(orden, mal=()):
@@ -840,7 +843,7 @@ def _ocupado(tl, fps):
 
 
 LARGO_MOSAICO_CADA = 1200.0           # un mosaico por cada tanto de video, y lejos de las tres imágenes a la vez
-LARGO_APARTE_S = 45.0                 # de un gráfico de la segunda tanda a cualquier otro
+LARGO_APARTE_S = 25.0                 # de un gráfico de la segunda tanda a cualquier otro
 
 
 def _mas_de_largo(tl, zonas, fps, ver, tipo, items, ocupa, golpes, reservado, vivos, tres, marcos, nombre, W, H, log):
@@ -859,7 +862,7 @@ def _mas_de_largo(tl, zonas, fps, ver, tipo, items, ocupa, golpes, reservado, vi
     luces, mas = [(int(z[1]) - int(1.0 * fps), int(z[1]) + int(0.7 * fps)) for z in zonas], []
 
     def cabe(a, b):
-        return all(b <= p - aire or a >= q + aire for p, q in list(ocupa) + luces) and all(b <= p or a >= q for p, q in list(vivos) + fundidos) and \
+        return all(b <= p - aire or a >= q + aire for p, q in list(ocupa) + luces) and all(b <= p or a >= q for p, q in vivos) and \
             all(b <= p - LARGO_APARTE_S * fps or a >= q + LARGO_APARTE_S * fps for p, q in puestos + [(g["a"], g["a"] + g["n"]) for g in mas])
 
     def clip_de(q):
@@ -875,7 +878,7 @@ def _mas_de_largo(tl, zonas, fps, ver, tipo, items, ocupa, golpes, reservado, vi
     if _mejora(3162):
         mas += gma.monogramas([q for q in planos if q["zona"] != "APERTURA"], cabe, fps, W, H, nombre, tipo, clip_de, log=log)
     if _mejora(3160):
-        mas += gma.anillos(planos, cabe, fps, W, H, clip_de, 1, log=log)
+        mas += gma.anillos(planos, cabe, fps, W, H, clip_de, 1, log=log, fundidos=fundidos)
     return mas
 
 
