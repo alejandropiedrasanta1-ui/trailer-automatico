@@ -17441,7 +17441,10 @@ def final_a_negro(tl, pv, fps, fin_f=None, negro_s=None):
     textos = []
     for v in range(1, tl.GetTrackCount("video") + 1):
         for x in tl.GetItemListInTrack("video", v) or []:
-            if (x.GetName() or "").upper().startswith("TEXTO") and x.GetStart() - st >= fin - 8 * fps:
+            n_t = (x.GetName() or "").upper()
+            # (27-dic, mejora 3130; VISTO en el de 45 min armado sobre el DaVinci de mentira: es más largo que la línea de su molde, y la tarjeta
+            # «Nuestra boda» con la fecha, con su brillo, seguía donde acaba la de 30: 29:53, en pleno primer baile) la tarjeta final, esté donde esté
+            if n_t.startswith("TEXTO") and (x.GetStart() - st >= fin - 8 * fps or (n_t.startswith("TEXTO FINAL") and _mejora(3130))):
                 textos.append(x)
     if textos:
         tl.DeleteClips(textos, False)

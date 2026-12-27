@@ -1315,6 +1315,9 @@ registrar(3108, "Un marco fino que se dibuja solo", True,
           "(27-dic) una línea blanca rodea la imagen y se va, con un icono de línea en medio: anillos en los votos, copas en el brindis, un corazón o una corona "
           "en los preparativos. Uno por capítulo (en un reel, uno), nunca sobre un texto. En los de 15, 30 y 45 min, al entrar cada una de esas escenas, en "
           "un plano que no vaya en vivo")
+registrar(3130, "El de 45 min, sin la tarjeta final en medio del baile", True,
+          "(27-dic, VISTO) el de 45 min se arma sobre la línea de 30, y su tarjeta con los nombres y la fecha salía en 29:53, encima del primer baile, con su "
+          "brillo. Todos acaban en una toma que se funde a negro: esa tarjeta sobra. Apagada, como antes")
 registrar(3101, "Horizontal 2: los textos en movimiento", True,
           "(26-dic, la persona eligió «el 3 con el 2, variado, que se lea bien») las frases se escriben solas, como a mano, y en los momentos grandes la palabra "
           "fuerte sale enorme detrás de la gente. Cada una mira lo que tiene debajo y va donde mejor se lee; la grande solo entra si la gente tapa "
