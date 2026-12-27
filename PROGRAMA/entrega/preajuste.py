@@ -63,6 +63,11 @@ def doble(tl, vertical=False):
     return 2 if not vertical and en_4k() and not _de_mentira(tl) else 1
 
 
+def doble_intro(vertical=False):
+    """Lo mismo que doble(), para la intro y el cierre de fotos: se dibujan antes de que haya línea. Con el motor propio, 1."""
+    return 2 if not vertical and en_4k() and os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio" else 1
+
+
 def linea_en_4k(tl, log=None):
     """(27-dic, mejora 3151; la persona: «mejora la calidad del video») La LÍNEA horizontal a 3840x2160, lo último antes de mandarla a renderizar. True si quedó.
     MEDIDO en DaVinci 21.2 con el de 15 min de la boda 62: pedir 4K solo en Entrega agranda la imagen de 1080 (el mismo detalle fino, aunque el archivo diga

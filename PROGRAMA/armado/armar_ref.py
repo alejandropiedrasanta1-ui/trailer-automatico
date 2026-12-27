@@ -7522,6 +7522,8 @@ def _final_composicion(info, plan, fotos_en, derecha, fps, log, texto=None, anal
         return None
     if not intro_fotos.es(clave):                    # las de Ajustes (zoom, destello…) son fotos sueltas: no cierran
         clave = "abanico"
+    if not bool(info.get("vertical", True)):
+        intro_fotos = _en_su_tamano(intro_fotos, clave)
     planos = info.get("planos") or []
     sitios, largo = [], 0.0
     for k in range(len(planos) - 1, 0, -1):
@@ -7592,6 +7594,8 @@ def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None, aparte=Fal
     if vertical:                                     # a 1080x1920 (18-dic, mejora 2376: todas, también las de Ajustes)
         intro_fotos = intro_fotos.vertical()
         clave = intro_fotos.clave_vertical(clave if (intro_fotos.es(clave) or _mejora_2376()) else "rafaga")
+    else:
+        intro_fotos = _en_su_tamano(intro_fotos, clave)
     planos = info.get("planos") or []
     sitios = [k for k, h in enumerate(planos) if h.get("foto_intro")]
     if len(sitios) < 2 or sitios != list(range(len(sitios))) or any(k not in fotos_en for k in sitios):
@@ -7709,6 +7713,15 @@ def _traer_las_de_voz(mp, por_ruta, voces, evento, log):
             log("  Aviso: la toma de una voz no se pudo traer a DaVinci (%s)." % str(ex)[:120])
     if antes:
         mp.SetCurrentFolder(antes)
+
+
+def _en_su_tamano(intro_fotos, clave):
+    """El módulo que dibuja esa intro (o ese cierre) de un video acostado: a 3840x2160 si va a salir en 4K y esa intro ya sabe (intro_fotos.doble)."""
+    try:
+        import preajuste
+        return intro_fotos.doble(clave) if preajuste.doble_intro() > 1 else intro_fotos
+    except Exception:
+        return intro_fotos
 
 
 def entra_la_fiesta(info):

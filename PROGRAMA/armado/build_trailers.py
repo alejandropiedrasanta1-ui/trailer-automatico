@@ -14857,6 +14857,8 @@ def _hacer_intro(pide, log):
     m = _modulo("intro_fotos")
     if VERTICAL:                                     # (18-dic, mejora 2376) a 1080x1920, con su diseño vertical
         m = m.vertical()
+    elif _modulo("preajuste").doble_intro() > 1:     # (27-dic, 3151) el video sale en 4K: las fotos y el nombre, también
+        m = m.doble(clave)
     focos = m.focos_de(rutas_f, _INTRO_EVENTO["items"], TIPO_EVENTO) if _mejora(2797) and _INTRO_EVENTO.get("items") else None
     return m.hacer(clave, list(rutas_f), fps, n, log, marcas=list(marcas) if marcas else None, texto=texto,
                    **({"focos": focos} if focos else {}))

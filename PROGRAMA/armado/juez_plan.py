@@ -2155,8 +2155,7 @@ class _Fresco:
             return "" if suyos and 2 * cosa > len(suyos) else "sin cabeza"
         vacios = [k for k, (_t, _f, p) in enumerate(vs) if p < GENTE_NADIE]
         # alguien grande al principio o al final, y en medio nadie: la cámara iba de uno a otro
-        return "sin nadie" if len(vs) >= 3 and 2 * len(vacios) >= len(vs) and any(f >= 0 for _t, f, _p in vs) and any(0 < k < len(vs) - 1 for k in vacios) \
-            and (vs[0][1] >= 0 or vs[-1][1] >= 0) else ""
+        return "sin nadie" if len(vs) >= 3 and len(vacios) >= GENTE_VACIO * len(vs) and any(0 < k < len(vs) - 1 for k in vacios) and (vs[0][1] >= 0 or vs[-1][1] >= 0) else ""
 
     def _sujetos(self, it, a, l):
         """[«festejada», «detalle», «lugar»…] lo que el juez de cuadros dijo que se mira en cada cuadro que ya vio de ese trozo."""
@@ -2758,7 +2757,7 @@ FORMATO_CABEZAS = {"type": "object", "properties": {
 
 GENTE_CADA_S, GENTE_MIRADAS = 0.5, 4  # (3163) en cuántos cuadros de un trozo se mira si a la gente se le ve la cabeza
 GENTE_FUERA, GENTE_PARTE = 0.5, 0.6   # un cuadro sin cabezas: la mitad de la gente que manda; un trozo: esta parte de sus cuadros
-GENTE_NADIE = 0.3                     # por debajo, hacia el medio del cuadro no hay nadie
+GENTE_NADIE, GENTE_VACIO = 0.3, 0.4   # por debajo, hacia el medio del cuadro no hay nadie; con esta parte del trozo así, la cámara iba de uno a otro
 
 
 def _tiempos_de_gente(a, l):
