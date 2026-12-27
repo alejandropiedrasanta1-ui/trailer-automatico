@@ -839,6 +839,42 @@ def regla(G, T, gente=None, hilos=4):
             "persona": ac(np.nan_to_num(pe)) if hay.mean() > 0.6 else None, "T": np.asarray(T, float)}
 
 
+def regla_fase(G, T, gente=None, hilos=4):
+    """Una segunda opinion, para cuando el flujo se confunde (humo, luces que se mueven): cuanto se corrio cada teja del fondo, por
+    correlacion de fase. Solo da "xy"; se compara igual que regla()."""
+    from concurrent.futures import ThreadPoolExecutor
+    n = 96
+    esc = RW / float(G[0].shape[1])
+    g = [cv2.resize(x, None, fx=esc, fy=esc, interpolation=cv2.INTER_AREA).astype(np.float32) for x in G]
+    h, w = g[0].shape
+    m = None if gente is None else [cv2.resize(x, (w, h), interpolation=cv2.INTER_AREA) for x in gente]
+    v = cv2.createHanningWindow((n, n), cv2.CV_32F)
+    ys, xs = np.linspace(4, h - n - 4, 3).astype(int), np.linspace(4, w - n - 4, 6).astype(int)
+
+    def uno(k):
+        d = []
+        for y in ys:
+            for x in xs:
+                q = (slice(y, y + n), slice(x, x + n))
+                if m is not None and (m[k][q] > 0.3).mean() > 0.35:
+                    continue
+                c, r = cv2.phaseCorrelate(g[k][q], g[k + 1][q], v)
+                if r > 0.12 and abs(c[0]) < 30 and abs(c[1]) < 30:
+                    d.append(c)
+        if len(d) < 4:
+            return np.zeros(2)
+        d = np.array(d)
+        z = np.median(d, 0)
+        for e in (2.0, 1.0, 0.6):
+            p = 1 / (1 + (np.hypot(*(d - z).T) / e) ** 2) ** 2
+            z = (d * p[:, None]).sum(0) / p.sum()
+        return z
+    with ThreadPoolExecutor(max(1, hilos)) as ex:
+        R = np.array(list(ex.map(uno, range(len(g) - 1))))
+    xy = np.concatenate([np.zeros((1, 2)), np.cumsum(R, 0)]) * 1920.0 / RW
+    return {"xy": xy, "estira": np.zeros_like(xy), "persona": None, "T": np.asarray(T, float)}
+
+
 def _rms(X):
     return float(np.sqrt((np.asarray(X) ** 2).sum(-1).mean()))
 

@@ -359,6 +359,17 @@ def _vale(med, z, S, extra=0.0):
         porque = "queda mas gelatina"
     elif d["estira"] > 1.5 * a["estira"] + 0.5:     # (esta se ensucia con la gente y la profundidad: solo lo gordo)
         porque = "se estira"
+    if porque in ("el fondo no tiembla menos", "casi no mejora", "se balancea mas") and a["tiembla"] > 1.0:
+        # el humo y las luces que se mueven engañan al flujo: otra medida antes de descartarla
+        ks, T = range(med["k0"], med["k1"]), med["T"][med["k0"]:med["k1"]]
+        if "fase" not in med:
+            sil = [med["per"]["silueta"](k) for k in ks] if med["per"] else None
+            med["fase"] = firme.resumen(firme.regla_fase([med["G"][k] for k in ks], T, sil))
+        f0, f1 = med["fase"], firme.resumen(firme.regla_fase(N, T, P))
+        num["fase"] = [round(f0["tiembla"], 2), round(f1["tiembla"], 2)]
+        if f1["tiembla"] <= 0.45 * f0["tiembla"] and f1["balancea"] <= 0.8 * f0["balancea"] and \
+                d.get("p_tiembla", 0.0) <= 1.05 * a.get("p_tiembla", 0.0) + 0.3:
+            porque = ""
     return not porque, num, porque
 
 
