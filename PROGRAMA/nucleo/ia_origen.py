@@ -115,14 +115,22 @@ def cuanto():
 
 
 def _de_la_cache(ia, a):
-    """El mismo archivo en la caché de Hugging Face de este equipo (su nombre allí es su sha256), o None."""
-    if not a.get("sha256") or not str(ia.get("origen") or "").startswith("https://huggingface.co/"):
+    """El mismo archivo, si este equipo ya lo bajó con otra cosa (la caché de Hugging Face, la del oído de antes): se copia y se comprueba igual. O None."""
+    if not str(ia.get("origen") or "").startswith("https://huggingface.co/") or "/resolve/" not in a["fuentes"][0]["url"]:
         return None
-    repo = ia["origen"][len("https://huggingface.co/"):].replace("/", "--")
-    for hub in (os.environ.get("HF_HUB_CACHE"), os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")):
-        f = os.path.join(hub, "models--" + repo, "blobs", a["sha256"]) if hub else None
-        if f and os.path.isfile(f) and os.path.getsize(f) == a["tam"]:
-            return f
+    from urllib.parse import unquote
+    repo = "models--" + ia["origen"][len("https://huggingface.co/"):].replace("/", "--")
+    suyo = unquote(a["fuentes"][0]["url"].split("/resolve/", 1)[1].split("/", 1)[1]).split("/")
+    casa = os.path.expanduser("~")
+    for hub in (os.environ.get("HF_HUB_CACHE"), os.path.join(casa, ".cache", "huggingface", "hub"), os.path.join(casa, ".cache", "earshot", "hf")):
+        m = os.path.join(hub, repo) if hub else ""
+        try:                                         # en Windows, sin permiso para enlaces, el archivo está en snapshots y no en blobs
+            hay = [os.path.join(m, "blobs", a["sha256"])] + [os.path.join(m, "snapshots", x, *suyo) for x in os.listdir(os.path.join(m, "snapshots"))]
+        except OSError:
+            continue
+        for f in hay:
+            if os.path.isfile(f) and os.path.getsize(f) == a["tam"]:
+                return f
     return None
 
 
