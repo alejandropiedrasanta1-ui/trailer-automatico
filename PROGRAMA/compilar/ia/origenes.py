@@ -48,6 +48,10 @@ def de_hf(r):
     except Exception as ex:
         return {"cerrado": "no se pudo leer (%s)" % getattr(ex, "code", str(ex)[:50])}
     fs = [f for f in arbol if f.get("type") == "file"]
+    try:                                             # las que piden cuenta ni se miran por dentro
+        pide("%s%s/resolve/%s/%s" % (HF, repo, rev, urllib.request.quote(max(fs, key=lambda f: f["size"])["path"])), "HEAD").close()
+    except Exception as ex:
+        return {"cerrado": "pide cuenta (%s)" % getattr(ex, "code", str(ex)[:50])}
     nombres = {f["path"] for f in fs}
     out = []
     for f in fs:
@@ -58,10 +62,15 @@ def de_hf(r):
         if not r.get("solo") and p.endswith((".bin", ".pt", ".pth")) and any(n.endswith(".safetensors") for n in nombres) and "model" in p.lower():
             continue                                 # los mismos pesos, en el formato viejo
         lfs = f.get("lfs") or {}
+        if not lfs.get("oid"):                       # los chicos no traen su sha256: se bajan aquí y se saca (al ponerlos se comprueba igual que los grandes)
+            import hashlib
+            lfs = {"size": f["size"], "oid": hashlib.sha256(pide("%s%s/resolve/%s/%s" % (HF, repo, rev, urllib.request.quote(p))).read()).hexdigest()}
         out.append({"nombre": (r.get("nombres") or {}).get(p, p), "tam": lfs.get("size") or f["size"], "sha256": lfs.get("oid") or "",
                     "fuentes": [{"url": "%s%s/resolve/%s/%s" % (HF, repo, rev, urllib.request.quote(p))}]})
     if not out:
         return {"cerrado": "sin archivos"}
+    if any(len(a["sha256"]) != 64 for a in out):
+        raise SystemExit("%s: hay archivos sin su sha256" % r["id"])
     try:                                             # ¿se baja sin cuenta?
         pide(max(out, key=lambda a: a["tam"])["fuentes"][0]["url"], "HEAD").close()
     except Exception as ex:

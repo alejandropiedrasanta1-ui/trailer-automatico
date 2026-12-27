@@ -203,7 +203,7 @@
     {
      "nombre": "README.md",
      "tam": 3381,
-     "sha256": "",
+     "sha256": "5c02af3cafc849e2acbc03630b4ef9de4cc3c29f8bbef613bf7484fe4be9a897",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-so400m-patch14-384/resolve/e8e487298228002f3d8a82e0cd5c8ea9c567f57f/README.md"
@@ -213,7 +213,7 @@
     {
      "nombre": "config.json",
      "tam": 559,
-     "sha256": "",
+     "sha256": "73477b47ae9a395f008f993ebd8fb5c16ce0b5e8419ffdf2f5b2183b260f9cff",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-so400m-patch14-384/resolve/e8e487298228002f3d8a82e0cd5c8ea9c567f57f/config.json"
@@ -233,7 +233,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 394,
-     "sha256": "",
+     "sha256": "fb2817d3523ca3b666c859f15320c7138416bc38ffc515e2963f78c868c51c90",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-so400m-patch14-384/resolve/e8e487298228002f3d8a82e0cd5c8ea9c567f57f/preprocessor_config.json"
@@ -243,7 +243,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 636,
-     "sha256": "",
+     "sha256": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-so400m-patch14-384/resolve/e8e487298228002f3d8a82e0cd5c8ea9c567f57f/special_tokens_map.json"
@@ -273,7 +273,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 47164,
-     "sha256": "",
+     "sha256": "14afe629fe4959b9e0d51e1852b8d9f7ad074f90a1a7125a4fcdd17f06e78fc8",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-so400m-patch14-384/resolve/e8e487298228002f3d8a82e0cd5c8ea9c567f57f/tokenizer_config.json"
@@ -301,7 +301,7 @@
     {
      "nombre": "README.md",
      "tam": 3375,
-     "sha256": "",
+     "sha256": "39ac3705d62af9ffa1a14675b8ccb220a75f2d81acd530e564a3b1e3dfe418d8",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/README.md"
@@ -311,7 +311,7 @@
     {
      "nombre": "config.json",
      "tam": 253,
-     "sha256": "",
+     "sha256": "fe8b5fe6d5734360678fd71c11c21e1ea3364bd8598d34295d9206335973ffd7",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/config.json"
@@ -331,7 +331,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 394,
-     "sha256": "",
+     "sha256": "9b36b57ebaf20f09bf4c22100ccc21877ea6bfe5aead0c00c59f8af8ccefacfc",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/preprocessor_config.json"
@@ -341,7 +341,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 636,
-     "sha256": "",
+     "sha256": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/special_tokens_map.json"
@@ -371,7 +371,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 47164,
-     "sha256": "",
+     "sha256": "14afe629fe4959b9e0d51e1852b8d9f7ad074f90a1a7125a4fcdd17f06e78fc8",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/tokenizer_config.json"
@@ -399,7 +399,7 @@
     {
      "nombre": "README.md",
      "tam": 7947,
-     "sha256": "",
+     "sha256": "de4274ec48590ab3aa1c239720ff55e99a37f4165c117ba3ad7af2b7df72687c",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/README.md"
@@ -409,7 +409,7 @@
     {
      "nombre": "config.json",
      "tam": 4519,
-     "sha256": "",
+     "sha256": "8a09b467700c58138c29d53c605b34ebc69beaadd13274a8a2af8ad2c2f4032a",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/config.json"
@@ -419,7 +419,7 @@
     {
      "nombre": "merges.txt",
      "tam": 524619,
-     "sha256": "",
+     "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/merges.txt"
@@ -439,7 +439,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 316,
-     "sha256": "",
+     "sha256": "910e70b3956ac9879ebc90b22fb3bc8a75b6a0677814500101a4c072bd7857bd",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/preprocessor_config.json"
@@ -449,7 +449,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 389,
-     "sha256": "",
+     "sha256": "f8c0d6c39aee3f8431078ef6646567b0aba7f2246e9c54b8b99d55c22b707cbf",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/special_tokens_map.json"
@@ -459,7 +459,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 2224003,
-     "sha256": "",
+     "sha256": "a83e0809aa4c3af7208b2df632a7a69668c6d48775b3c3fe4e1b1199d1f8b8f4",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/tokenizer.json"
@@ -469,7 +469,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 905,
-     "sha256": "",
+     "sha256": "deef455e52fa5e8151e339add0582e4235f066009601360999d3a9cda83b1129",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/tokenizer_config.json"
@@ -479,7 +479,7 @@
     {
      "nombre": "vocab.json",
      "tam": 961143,
-     "sha256": "",
+     "sha256": "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
      "fuentes": [
       {
        "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/vocab.json"
@@ -503,7 +503,7 @@
     {
      "nombre": "README.md",
      "tam": 10722,
-     "sha256": "",
+     "sha256": "b3d0d197224d9019edf542e1e85264a2da5b0f746ba52dabac5be5983522d3b8",
      "fuentes": [
       {
        "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/1eda021e2bae000eaae7f763bb9b50d65bdda6af/README.md"
@@ -538,7 +538,7 @@
     {
      "nombre": "README.md",
      "tam": 2731,
-     "sha256": "",
+     "sha256": "52bcb302016eb6d0a9810cbd4b337d4733f77187be1029d0d8dbe33546898ec0",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/README.md"
@@ -548,7 +548,7 @@
     {
      "nombre": "config.json",
      "tam": 8901,
-     "sha256": "",
+     "sha256": "e43ad067d9cd498747b61afe99e6d67499fdb42917ad7810a7be145f07d70a9e",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/config.json"
@@ -558,7 +558,7 @@
     {
      "nombre": "merges.txt",
      "tam": 524619,
-     "sha256": "",
+     "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/merges.txt"
@@ -578,7 +578,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 310,
-     "sha256": "",
+     "sha256": "3376c13ec67e5505734b3d5b61d51b7f753cb1896d9661171c25ad35afcb69b6",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/preprocessor_config.json"
@@ -588,7 +588,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 472,
-     "sha256": "",
+     "sha256": "c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/special_tokens_map.json"
@@ -598,7 +598,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 2224208,
-     "sha256": "",
+     "sha256": "f3dba9c5f2100fc09edb20622a18083f1fbf5041e4c0af371959bd7502428d44",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/tokenizer.json"
@@ -608,7 +608,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 927,
-     "sha256": "",
+     "sha256": "1636bf45a35613aa5bc18520bca07d58550d3b272b6f8a12fc17363f52b2a930",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/tokenizer_config.json"
@@ -618,7 +618,7 @@
     {
      "nombre": "vocab.json",
      "tam": 1059962,
-     "sha256": "",
+     "sha256": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/xclip-large-patch14/resolve/a9dd1429a16cf305df2aaea232d5e8dceba1c675/vocab.json"
@@ -639,59 +639,7 @@
     "w10",
     "w12"
    ],
-   "cerrado": "pide cuenta (401)",
-   "archivos": [
-    {
-     "nombre": "LICENSE.md",
-     "tam": 7503,
-     "sha256": "",
-     "fuentes": [
-      {
-       "url": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m/resolve/ea8dc2863c51be0a264bab82070e3e8836b02d51/LICENSE.md"
-      }
-     ]
-    },
-    {
-     "nombre": "README.md",
-     "tam": 14520,
-     "sha256": "",
-     "fuentes": [
-      {
-       "url": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m/resolve/ea8dc2863c51be0a264bab82070e3e8836b02d51/README.md"
-      }
-     ]
-    },
-    {
-     "nombre": "config.json",
-     "tam": 745,
-     "sha256": "",
-     "fuentes": [
-      {
-       "url": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m/resolve/ea8dc2863c51be0a264bab82070e3e8836b02d51/config.json"
-      }
-     ]
-    },
-    {
-     "nombre": "model.safetensors",
-     "tam": 1212559808,
-     "sha256": "****************************************************************",
-     "fuentes": [
-      {
-       "url": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m/resolve/ea8dc2863c51be0a264bab82070e3e8836b02d51/model.safetensors"
-      }
-     ]
-    },
-    {
-     "nombre": "preprocessor_config.json",
-     "tam": 585,
-     "sha256": "",
-     "fuentes": [
-      {
-       "url": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m/resolve/ea8dc2863c51be0a264bab82070e3e8836b02d51/preprocessor_config.json"
-      }
-     ]
-    }
-   ]
+   "cerrado": "pide cuenta (401)"
   },
   {
    "id": "florence_grande",
@@ -708,7 +656,7 @@
     {
      "nombre": "README.md",
      "tam": 13445,
-     "sha256": "",
+     "sha256": "5662d3853b245397062aa0b1853958f23305e0b9518071293c5154c7eeb415d2",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/README.md"
@@ -718,7 +666,7 @@
     {
      "nombre": "added_tokens.json",
      "tam": 22430,
-     "sha256": "",
+     "sha256": "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/added_tokens.json"
@@ -728,7 +676,7 @@
     {
      "nombre": "config.json",
      "tam": 2396,
-     "sha256": "",
+     "sha256": "8412483f687f2f71587328a38c6fa70a68d9488f28e90607be3c182641f60f2c",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/config.json"
@@ -738,7 +686,7 @@
     {
      "nombre": "generation_config.json",
      "tam": 292,
-     "sha256": "",
+     "sha256": "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/generation_config.json"
@@ -748,7 +696,7 @@
     {
      "nombre": "merges.txt",
      "tam": 456318,
-     "sha256": "",
+     "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/merges.txt"
@@ -768,7 +716,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 603,
-     "sha256": "",
+     "sha256": "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/preprocessor_config.json"
@@ -778,7 +726,7 @@
     {
      "nombre": "processor_config.json",
      "tam": 2264,
-     "sha256": "",
+     "sha256": "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/processor_config.json"
@@ -788,7 +736,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 146627,
-     "sha256": "",
+     "sha256": "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/special_tokens_map.json"
@@ -798,7 +746,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 3748144,
-     "sha256": "",
+     "sha256": "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/tokenizer.json"
@@ -808,7 +756,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 197922,
-     "sha256": "",
+     "sha256": "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/tokenizer_config.json"
@@ -818,7 +766,7 @@
     {
      "nombre": "vocab.json",
      "tam": 798293,
-     "sha256": "",
+     "sha256": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/vocab.json"
@@ -846,7 +794,7 @@
     {
      "nombre": "README.md",
      "tam": 13423,
-     "sha256": "",
+     "sha256": "9bc4297ba09ae961d3b172358f4bf723d6757fe11507b62f2369cc968e063e15",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/README.md"
@@ -856,7 +804,7 @@
     {
      "nombre": "added_tokens.json",
      "tam": 22430,
-     "sha256": "",
+     "sha256": "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/added_tokens.json"
@@ -866,7 +814,7 @@
     {
      "nombre": "config.json",
      "tam": 2387,
-     "sha256": "",
+     "sha256": "2a4dfe9885d183da121f239ada734bd700ee6908b650a7a25ab32eb104fe1d7a",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/config.json"
@@ -876,7 +824,7 @@
     {
      "nombre": "generation_config.json",
      "tam": 292,
-     "sha256": "",
+     "sha256": "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/generation_config.json"
@@ -886,7 +834,7 @@
     {
      "nombre": "merges.txt",
      "tam": 456318,
-     "sha256": "",
+     "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/merges.txt"
@@ -906,7 +854,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 603,
-     "sha256": "",
+     "sha256": "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/preprocessor_config.json"
@@ -916,7 +864,7 @@
     {
      "nombre": "processor_config.json",
      "tam": 2264,
-     "sha256": "",
+     "sha256": "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/processor_config.json"
@@ -926,7 +874,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 146627,
-     "sha256": "",
+     "sha256": "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/special_tokens_map.json"
@@ -936,7 +884,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 3748144,
-     "sha256": "",
+     "sha256": "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer.json"
@@ -946,7 +894,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 197922,
-     "sha256": "",
+     "sha256": "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer_config.json"
@@ -956,7 +904,7 @@
     {
      "nombre": "vocab.json",
      "tam": 798293,
-     "sha256": "",
+     "sha256": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
      "fuentes": [
       {
        "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/vocab.json"
@@ -984,7 +932,7 @@
     {
      "nombre": "README.md",
      "tam": 4752,
-     "sha256": "",
+     "sha256": "722790fb0240e22cca4d01e347f32e100150f266a3ae96af28cd5b407a9774b7",
      "fuentes": [
       {
        "url": "https://huggingface.co/depth-anything/DA3MONO-LARGE/resolve/f465978e618db8cc79c83b8bbf24964857db1875/README.md"
@@ -994,7 +942,7 @@
     {
      "nombre": "config.json",
      "tam": 845,
-     "sha256": "",
+     "sha256": "649809acdfe99631293430bfb8bcd85620a1bba47bb4e27689bd204c645a4204",
      "fuentes": [
       {
        "url": "https://huggingface.co/depth-anything/DA3MONO-LARGE/resolve/f465978e618db8cc79c83b8bbf24964857db1875/config.json"
@@ -1030,7 +978,7 @@
     {
      "nombre": "README.md",
      "tam": 2821,
-     "sha256": "",
+     "sha256": "70ada8b6ea8fe1bbc9aeb4b376309f9708fce6bfbd4677526e01b08086786a66",
      "fuentes": [
       {
        "url": "https://huggingface.co/ustc-community/dfine-xlarge-obj2coco/resolve/15f18d917eaddcedf9e3ffb082adcfb97a0b2d4d/README.md"
@@ -1040,7 +988,7 @@
     {
      "nombre": "config.json",
      "tam": 6974,
-     "sha256": "",
+     "sha256": "cad171dc7c4e51891f57db3fdee3d47b68ca73a786b61fddbeeb63ccc883e5b2",
      "fuentes": [
       {
        "url": "https://huggingface.co/ustc-community/dfine-xlarge-obj2coco/resolve/15f18d917eaddcedf9e3ffb082adcfb97a0b2d4d/config.json"
@@ -1060,7 +1008,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 470,
-     "sha256": "",
+     "sha256": "7e9e2245806aa3ef068a5321f5eebee3116fa4cec560173231954ffaca930eca",
      "fuentes": [
       {
        "url": "https://huggingface.co/ustc-community/dfine-xlarge-obj2coco/resolve/15f18d917eaddcedf9e3ffb082adcfb97a0b2d4d/preprocessor_config.json"
@@ -1086,7 +1034,7 @@
     {
      "nombre": "README.md",
      "tam": 11656,
-     "sha256": "",
+     "sha256": "30a0d289721b1470b9f513268afdd7c80fb54ff52035fe2916aa22371064aa22",
      "fuentes": [
       {
        "url": "https://huggingface.co/usyd-community/vitpose-plus-large/resolve/e211df377e49c89dba508ab3e83ddef13c0832b4/README.md"
@@ -1096,7 +1044,7 @@
     {
      "nombre": "config.json",
      "tam": 2322,
-     "sha256": "",
+     "sha256": "4e07052e9e501fbabc2b0a9dd4a70bab094e3e5426b3b5ce62776443f3af208d",
      "fuentes": [
       {
        "url": "https://huggingface.co/usyd-community/vitpose-plus-large/resolve/e211df377e49c89dba508ab3e83ddef13c0832b4/config.json"
@@ -1116,7 +1064,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 363,
-     "sha256": "",
+     "sha256": "9b11cadc98c30b968a70cc1658ce1fbd74b721b0f21402a2ff8bc1dc9d1474a0",
      "fuentes": [
       {
        "url": "https://huggingface.co/usyd-community/vitpose-plus-large/resolve/e211df377e49c89dba508ab3e83ddef13c0832b4/preprocessor_config.json"
@@ -1142,7 +1090,7 @@
     {
      "nombre": "README.md",
      "tam": 19965,
-     "sha256": "",
+     "sha256": "dfa401b1b9358b9650ae487dd2f2bb336fd745c3609e3244adf2e97a22343857",
      "fuentes": [
       {
        "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/README.md"
@@ -1152,7 +1100,7 @@
     {
      "nombre": "config.json",
      "tam": 5695,
-     "sha256": "",
+     "sha256": "860aff9751b139d83a4ad7df1e5535416fded533e0ead02625edbefcb9953cce",
      "fuentes": [
       {
        "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/config.json"
@@ -1172,7 +1120,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 683,
-     "sha256": "",
+     "sha256": "6ebf229ee259368ce4a8d4f2fe893a72b053023710853e257253939e601f583d",
      "fuentes": [
       {
        "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/preprocessor_config.json"
@@ -1182,7 +1130,7 @@
     {
      "nombre": "processor_config.json",
      "tam": 95,
-     "sha256": "",
+     "sha256": "f8a68e865cfad115c1c2763f3d93eca7b1c622da06da2a9273eb437fb2389b6d",
      "fuentes": [
       {
        "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/processor_config.json"
@@ -1192,7 +1140,7 @@
     {
      "nombre": "sam2.1_hiera_t.yaml",
      "tam": 3855,
-     "sha256": "",
+     "sha256": "43e114f609a1af7efede061f5c186119d498acd31f118f300c07acf57d4a5eca",
      "fuentes": [
       {
        "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/sam2.1_hiera_t.yaml"
@@ -1212,7 +1160,7 @@
     {
      "nombre": "video_preprocessor_config.json",
      "tam": 705,
-     "sha256": "",
+     "sha256": "9fccfe5f464ec38c2f236d0e6a68e95511c80c22132fc2fa4b9f7b65f24fad95",
      "fuentes": [
       {
        "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/video_preprocessor_config.json"
@@ -1254,7 +1202,7 @@
     {
      "nombre": "README.md",
      "tam": 38367,
-     "sha256": "",
+     "sha256": "7767af78604a230f54d4743f21a3ec6b1ea5314ccbf5082b9a554877358b185a",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/README.md"
@@ -1264,7 +1212,7 @@
     {
      "nombre": "alignment_tokenizer/tokenizer.json",
      "tam": 1639617,
-     "sha256": "",
+     "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/alignment_tokenizer/tokenizer.json"
@@ -1274,7 +1222,7 @@
     {
      "nombre": "alignment_tokenizer/tokenizer_config.json",
      "tam": 269,
-     "sha256": "",
+     "sha256": "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/alignment_tokenizer/tokenizer_config.json"
@@ -1284,7 +1232,7 @@
     {
      "nombre": "chat_template.jinja",
      "tam": 1921,
-     "sha256": "",
+     "sha256": "54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/chat_template.jinja"
@@ -1294,7 +1242,7 @@
     {
      "nombre": "config.json",
      "tam": 1938,
-     "sha256": "",
+     "sha256": "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/config.json"
@@ -1314,7 +1262,7 @@
     {
      "nombre": "generation_config.json",
      "tam": 250,
-     "sha256": "",
+     "sha256": "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/generation_config.json"
@@ -1334,7 +1282,7 @@
     {
      "nombre": "processor_config.json",
      "tam": 1187,
-     "sha256": "",
+     "sha256": "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/processor_config.json"
@@ -1344,7 +1292,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 4086,
-     "sha256": "",
+     "sha256": "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/special_tokens_map.json"
@@ -1634,7 +1582,7 @@
     {
      "nombre": "tests/samples.json",
      "tam": 422744,
-     "sha256": "",
+     "sha256": "f02ad9be20851e401001b6888a99c61c57e8501ee2633519d53c672c80acee4b",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/tests/samples.json"
@@ -1644,7 +1592,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 1816684,
-     "sha256": "",
+     "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/tokenizer.json"
@@ -1654,7 +1602,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 4238,
-     "sha256": "",
+     "sha256": "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3",
      "fuentes": [
       {
        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/tokenizer_config.json"
@@ -1679,7 +1627,7 @@
     {
      "nombre": "README.md",
      "tam": 2052,
-     "sha256": "",
+     "sha256": "39e96252229f5a3d0141dc81afb65a36fd205461ac21e5b70f2cd1248ef0082c",
      "fuentes": [
       {
        "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/README.md"
@@ -1689,7 +1637,7 @@
     {
      "nombre": "config.json",
      "tam": 2394,
-     "sha256": "",
+     "sha256": "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9",
      "fuentes": [
       {
        "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/config.json"
@@ -1709,7 +1657,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 340,
-     "sha256": "",
+     "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
      "fuentes": [
       {
        "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/preprocessor_config.json"
@@ -1719,7 +1667,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 2480617,
-     "sha256": "",
+     "sha256": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca",
      "fuentes": [
       {
        "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/tokenizer.json"
@@ -1729,7 +1677,7 @@
     {
      "nombre": "vocabulary.json",
      "tam": 1068114,
-     "sha256": "",
+     "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1",
      "fuentes": [
       {
        "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/vocabulary.json"
@@ -1757,7 +1705,7 @@
     {
      "nombre": "README.md",
      "tam": 1445,
-     "sha256": "",
+     "sha256": "b3068692728faed23580cce5cd569fc47ff76c690c032b2641ffd5554ea64d8f",
      "fuentes": [
       {
        "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/README.md"
@@ -1767,7 +1715,7 @@
     {
      "nombre": "config.json",
      "tam": 2263,
-     "sha256": "",
+     "sha256": "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e",
      "fuentes": [
       {
        "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/config.json"
@@ -1787,7 +1735,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 340,
-     "sha256": "",
+     "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
      "fuentes": [
       {
        "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/preprocessor_config.json"
@@ -1797,7 +1745,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 2710337,
-     "sha256": "",
+     "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
      "fuentes": [
       {
        "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/tokenizer.json"
@@ -1807,7 +1755,7 @@
     {
      "nombre": "vocabulary.json",
      "tam": 1068114,
-     "sha256": "",
+     "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1",
      "fuentes": [
       {
        "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/vocabulary.json"
@@ -1835,7 +1783,7 @@
     {
      "nombre": "ASR_INTEGRATION_GUIDE.md",
      "tam": 16331,
-     "sha256": "",
+     "sha256": "6eb2213b72aac92f9fdecf7481a4ac2d9f5fa4926841248a0f4db79be380f70e",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/ASR_INTEGRATION_GUIDE.md"
@@ -1865,7 +1813,7 @@
     {
      "nombre": "README.md",
      "tam": 44081,
-     "sha256": "",
+     "sha256": "111370508eeeb0f397b13cef6c0d5c6cfa55a0f7089c8df7dd54dd2e8e597e86",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/README.md"
@@ -1875,7 +1823,7 @@
     {
      "nombre": "bias.md",
      "tam": 296,
-     "sha256": "",
+     "sha256": "94a85f2260ab9d825b11ff28c3686af668bfe44f6b3d0e4525f5c0de9d968a17",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/bias.md"
@@ -1885,7 +1833,7 @@
     {
      "nombre": "config.json",
      "tam": 1458,
-     "sha256": "",
+     "sha256": "dd795ec07ffa09acf18d231aa3fa8642aa5c521760953754e02559a7413b6873",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/config.json"
@@ -1895,7 +1843,7 @@
     {
      "nombre": "diarization_evaluation.md",
      "tam": 6898,
-     "sha256": "",
+     "sha256": "7bfbb965f50360f2fb261a81388448e0d2572aa4f77f1ec04995fed82ee68b71",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/diarization_evaluation.md"
@@ -1905,7 +1853,7 @@
     {
      "nombre": "explainability.md",
      "tam": 2330,
-     "sha256": "",
+     "sha256": "e3a4c7664d0c71cebcbff90ba1776316b37c6e445c20307bd5b8a1a622899d47",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/explainability.md"
@@ -1925,7 +1873,7 @@
     {
      "nombre": "privacy.md",
      "tam": 1283,
-     "sha256": "",
+     "sha256": "ce9c4820379a1a1a077c26ea8ae5b380cf1a2c200b121f9c6fc1fd552f49a109",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/privacy.md"
@@ -1935,7 +1883,7 @@
     {
      "nombre": "processor_config.json",
      "tam": 623,
-     "sha256": "",
+     "sha256": "91726746788a024a2f0f2f699a6c3667f0d74e6a0e9288fc44fe3018e23af68e",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/processor_config.json"
@@ -1945,7 +1893,7 @@
     {
      "nombre": "safety.md",
      "tam": 489,
-     "sha256": "",
+     "sha256": "c178dc56b306f33e7981267a8a73ad11dd0ded16336f62e8eb1452398af45cbf",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/safety.md"
@@ -1973,7 +1921,7 @@
     {
      "nombre": "README.md",
      "tam": 4052,
-     "sha256": "",
+     "sha256": "97f5513cde351b3adb4e182b60ec23154dadba7ca83e667ceace237177855b8e",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/wavlm-base-plus-sv/resolve/feb593a6c23c1cc3d9510425c29b0a14d2b07b1e/README.md"
@@ -1983,7 +1931,7 @@
     {
      "nombre": "config.json",
      "tam": 58639,
-     "sha256": "",
+     "sha256": "c6ac8c0ce55b18d4612677931036fe5ce78093e87361c552a173f00a0bb07514",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/wavlm-base-plus-sv/resolve/feb593a6c23c1cc3d9510425c29b0a14d2b07b1e/config.json"
@@ -1993,7 +1941,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 215,
-     "sha256": "",
+     "sha256": "99272fe8ccfab114b68b478681ea47ee3a1ce62bb788cb92dd6e4f69fb1f1da2",
      "fuentes": [
       {
        "url": "https://huggingface.co/microsoft/wavlm-base-plus-sv/resolve/feb593a6c23c1cc3d9510425c29b0a14d2b07b1e/preprocessor_config.json"
@@ -2029,7 +1977,7 @@
     {
      "nombre": "LICENSE",
      "tam": 11358,
-     "sha256": "",
+     "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
      "fuentes": [
       {
        "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/LICENSE"
@@ -2039,7 +1987,7 @@
     {
      "nombre": "NOTICE",
      "tam": 904,
-     "sha256": "",
+     "sha256": "86e7455d0804e20c3f31a84b10b9b5e39995a526dc9e4f1d210e64513c3f3e9b",
      "fuentes": [
       {
        "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/NOTICE"
@@ -2049,7 +1997,7 @@
     {
      "nombre": "README.md",
      "tam": 12176,
-     "sha256": "",
+     "sha256": "7757b524eb5265fc75e66a54d67752f7bd8205ee88dfcfb8053c4101c1328882",
      "fuentes": [
       {
        "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/README.md"
@@ -2085,7 +2033,7 @@
     {
      "nombre": "LICENSE",
      "tam": 3211,
-     "sha256": "",
+     "sha256": "a3d882953f026d3e2fdd57842d9c522c8320d4c0388af2278bcf4d438d255a2c",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE/resolve/31f82f2efad1095034492f236e8dac9239ba713b/LICENSE"
@@ -2095,7 +2043,7 @@
     {
      "nombre": "README.md",
      "tam": 11941,
-     "sha256": "",
+     "sha256": "6fa6e175b953fdb596d5d1c10feed5ac249f249f65e40c6d9ad981650924a9f2",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE/resolve/31f82f2efad1095034492f236e8dac9239ba713b/README.md"
@@ -2105,7 +2053,7 @@
     {
      "nombre": "config.json",
      "tam": 830,
-     "sha256": "",
+     "sha256": "e69986483774f01893d2727503addc49ef201d19e6e1a266b8d4e971e28c478d",
      "fuentes": [
       {
        "url": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE/resolve/31f82f2efad1095034492f236e8dac9239ba713b/config.json"
@@ -2150,7 +2098,7 @@
     {
      "nombre": "README.md",
      "tam": 20,
-     "sha256": "",
+     "sha256": "5c1b3fd193f37b9dcdd947a12e566189f1c9d2664f4e5e95548e6a4b9fc7adab",
      "fuentes": [
       {
        "url": "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/ac9b0614ab3cd7f77219e18ba494dfd93956c348/README.md"
@@ -2178,7 +2126,7 @@
     {
      "nombre": "README.md",
      "tam": 1165,
-     "sha256": "",
+     "sha256": "dbc8ce1fc5abd1635d073640d8cb032901bfe264a5e06507f363f10a6112cfc8",
      "fuentes": [
       {
        "url": "https://huggingface.co/MIT/ast-finetuned-audioset-10-10-0.4593/resolve/f826b80d28226b62986cc218e5cec390b1096902/README.md"
@@ -2188,7 +2136,7 @@
     {
      "nombre": "config.json",
      "tam": 26763,
-     "sha256": "",
+     "sha256": "a93d525511d77e8ecc933d09674b85099815bbbb417c228a4edd655e252fb9ff",
      "fuentes": [
       {
        "url": "https://huggingface.co/MIT/ast-finetuned-audioset-10-10-0.4593/resolve/f826b80d28226b62986cc218e5cec390b1096902/config.json"
@@ -2208,7 +2156,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 297,
-     "sha256": "",
+     "sha256": "8d04ba5a9c6fca5d39d0de2b1fd05ecf79deb589fbba279728bbebac39934231",
      "fuentes": [
       {
        "url": "https://huggingface.co/MIT/ast-finetuned-audioset-10-10-0.4593/resolve/f826b80d28226b62986cc218e5cec390b1096902/preprocessor_config.json"
@@ -2233,7 +2181,7 @@
     {
      "nombre": "README.md",
      "tam": 3493,
-     "sha256": "",
+     "sha256": "fa3c15ecc9a6753f06a51205a0ca5213ae7be96a962ed9b2b1c970aea3b3c56e",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/README.md"
@@ -2243,7 +2191,7 @@
     {
      "nombre": "config.json",
      "tam": 643,
-     "sha256": "",
+     "sha256": "6268f76a067e3104bf9001e97d7dcc0fcfb16f3086cfb478ee72d95900d7fc1d",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/config.json"
@@ -2253,7 +2201,7 @@
     {
      "nombre": "merges.txt",
      "tam": 456318,
-     "sha256": "",
+     "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/merges.txt"
@@ -2273,7 +2221,7 @@
     {
      "nombre": "preprocessor_config.json",
      "tam": 541,
-     "sha256": "",
+     "sha256": "9739f58296aa6f9ac18008fd0150fb2649bc554985fbde86d0a4041c882ac753",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/preprocessor_config.json"
@@ -2283,7 +2231,7 @@
     {
      "nombre": "special_tokens_map.json",
      "tam": 280,
-     "sha256": "",
+     "sha256": "06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/special_tokens_map.json"
@@ -2293,7 +2241,7 @@
     {
      "nombre": "tokenizer.json",
      "tam": 2108774,
-     "sha256": "",
+     "sha256": "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/tokenizer.json"
@@ -2303,7 +2251,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 1362,
-     "sha256": "",
+     "sha256": "e2eb445cfdbf4711de620cbdf10478b0423950799e85652d9f28da47066ab86d",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/tokenizer_config.json"
@@ -2313,7 +2261,7 @@
     {
      "nombre": "vocab.json",
      "tam": 798293,
-     "sha256": "",
+     "sha256": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
      "fuentes": [
       {
        "url": "https://huggingface.co/laion/larger_clap_general/resolve/16c8cc3159a3c8a31e8ff5ef1f66b0d9ab3667db/vocab.json"
@@ -2407,7 +2355,7 @@
     {
      "nombre": "LICENSE",
      "tam": 11343,
-     "sha256": "",
+     "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
      "fuentes": [
       {
        "url": "https://huggingface.co/Qwen/Qwen3-1.7B/resolve/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/LICENSE"
@@ -2417,7 +2365,7 @@
     {
      "nombre": "README.md",
      "tam": 13963,
-     "sha256": "",
+     "sha256": "257e52c419dac2258852643f18af6c974f21f8c6c1b6f371b6cca6201cf29091",
      "fuentes": [
       {
        "url": "https://huggingface.co/Qwen/Qwen3-1.7B/resolve/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/README.md"
@@ -2427,7 +2375,7 @@
     {
      "nombre": "config.json",
      "tam": 726,
-     "sha256": "",
+     "sha256": "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197",
      "fuentes": [
       {
        "url": "https://huggingface.co/Qwen/Qwen3-1.7B/resolve/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/config.json"
@@ -2437,7 +2385,7 @@
     {
      "nombre": "generation_config.json",
      "tam": 239,
-     "sha256": "",
+     "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2",
      "fuentes": [
       {
        "url": "https://huggingface.co/Qwen/Qwen3-1.7B/resolve/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/generation_config.json"
@@ -2447,7 +2395,7 @@
     {
      "nombre": "merges.txt",
      "tam": 1671853,
-     "sha256": "",
+     "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
      "fuentes": [
       {
        "url": "https://huggingface.co/Qwen/Qwen3-1.7B/resolve/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/merges.txt"
@@ -2477,7 +2425,7 @@
     {
      "nombre": "tokenizer_config.json",
      "tam": 9732,
-     "sha256": "",
+     "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
      "fuentes": [
       {
        "url": "https://huggingface.co/Qwen/Qwen3-1.7B/resolve/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/tokenizer_config.json"
@@ -2487,7 +2435,7 @@
     {
      "nombre": "vocab.json",
      "tam": 2776833,
-     "sha256": "",
+     "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
      "fuentes": [
       {
        "url": "https://huggingface.co/Qwen/Qwen3-1.7B/resolve/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/vocab.json"

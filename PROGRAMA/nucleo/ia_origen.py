@@ -106,8 +106,17 @@ class _Av:
     def __init__(self, cuenta):
         self.cuenta, self.texto, self.parar = cuenta, "", None
 
+    @property
+    def hechos(self):
+        return self.cuenta.hechos
+
     def sumar(self, n=0, forzar=False):
-        self.cuenta.sumar(n, forzar)
+        import ia_propia
+        import paquete_ia
+        try:
+            self.cuenta.sumar(n, forzar)
+        except paquete_ia.Cancelado:                 # (el que baja entiende el suyo; con el otro probaría «la siguiente fuente»)
+            raise ia_propia.Cancelado()
 
 
 def _una(ia, av, log):
@@ -161,6 +170,7 @@ def _una(ia, av, log):
 
 def poner(est):
     """Baja y pone todas las que faltan, con las líneas del contrato. Devuelve el texto final; paquete_ia.Fallo si no se pudo."""
+    import ia_propia
     import paquete_ia as p
     ias, van = falta(), len(de_aqui())
     if not ias:
@@ -178,7 +188,7 @@ def poner(est):
             cuenta.sumar(0, True)
             try:
                 _una(ia, av, p._al_registro)
-            except p.Cancelado:
+            except (p.Cancelado, ia_propia.Cancelado):
                 raise p.Fallo("cancelado", cuenta.hechos, red, "Las IA se quedaron a medias. Al abrir otra vez el instalador, siguen donde iban.")
             except Exception as ex:
                 p._al_registro("La IA %s no se pudo bajar de %s: %s" % (ia["nombre"], ia["origen"], ex))
