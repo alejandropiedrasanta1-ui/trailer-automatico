@@ -2510,7 +2510,9 @@ class Ventana : Form, IVista
             string[] f = Instalador.FalloIA;
             double b;
             double.TryParse(f[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out b);
-            banner.TextoFinal = f[0] == "bajar" ? "Instalado. Las IA pesan " + Instalador.EnGigas(b) + " GB" : f[0] == "sin_sitio" ? "Instalado. A las IA les faltan " + Instalador.EnGigas(b) + " GB libres en " + f[2].TrimEnd('\\')
+            banner.TextoFinal = f[0] == "sin_internet" ? "Instalado. Sin internet: las IA se bajan solas al abrir el programa"
+                              : f[0] == "siguen" ? (f[2] == "1" ? "Instalado. Falta una IA: se baja sola" : "Instalado. Faltan " + f[2] + " IA: se bajan solas") + " al abrir el programa"
+                              : f[0] == "bajar" ? "Instalado. Las IA pesan " + Instalador.EnGigas(b) + " GB" : f[0] == "sin_sitio" ? "Instalado. A las IA les faltan " + Instalador.EnGigas(b) + " GB libres en " + f[2].TrimEnd('\\')
                               : f[0] == "faltan_piezas" ? "Instalado. " + (b >= 1e8 ? "Faltan " + Instalador.EnGigas(b) + " GB de IA" : b > 0 ? "Falta una IA" : "Faltan las IA") + ": ¿dónde está su carpeta?"
                               : "Instalado. Las IA se quedaron a medias";
             boton.Text = f[0] == "bajar" ? "TRAER DE INTERNET" : f[0] == "faltan_piezas" ? "BUSCAR CARPETA" : "REINTENTAR";
@@ -2523,7 +2525,7 @@ class Ventana : Form, IVista
                                   : "Ya está en el Escritorio y en el menú Inicio. Abre el programa, sube tu material y pulsa el botón del centro.";
             boton.Text = "ABRIR";
             bool luego = Instalador.FalloIA != null && Instalador.FalloIA[0] == "cancelado";      // («MÁS TARDE»)
-            banner.TextoFinal = avisos ? "¡Listo, con avisos! Mira «Ver detalles»" : luego ? "¡Listo! Para seguir con las IA, vuelve a abrirme" : "¡Listo!";
+            banner.TextoFinal = avisos ? "¡Listo, con avisos! Mira «Ver detalles»" : luego ? (Instalador.IAsDeInternet ? "¡Listo! Las IA siguen solas al abrir el programa" : "¡Listo! Para seguir con las IA, vuelve a abrirme") : "¡Listo!";
             if (Instalador.NoAbrir) boton.Text = "CERRAR";
             else
             {   // la persona: "cuando se termine de instalar se abre automaticamente y se cierra el instalador"
