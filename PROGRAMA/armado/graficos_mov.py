@@ -270,13 +270,45 @@ def _seguir(v, a, dur, ancho, alto, vt, ps, tipo, suya=False):
     return xs, 2.5 * es_de_ella + min(3.0, 14.0 * sorted(todas)[len(todas) // 2])
 
 
+def _acaba_en_cara(v, a, dur, xs, W=1920, H=1080):
+    """(27-dic; VISTO en el de 45 min, a los 36:26: la columna acababa en el pecho del novio) ¿Hay una cara dentro de la columna en el último instante que se
+    ve? Mira tres cuadros de su medio segundo final y pide dos, uno de ellos el último o el de antes. Sin la red de caras, no se sabe: sí."""
+    import caras
+    import vertical as vt
+    if not caras.disponible():
+        return True
+    parte, bien = _columna(v.get("horizontal") is False, (W - 2 * HUECO * W) / 3.0, H), []
+    for _t, img in vt._cuadros(vt._fuente(v), max(0.0, a + dur - 0.56), 0.75, 3):
+        h, w = img.shape[:2]
+        x = float(xs[-1])
+        bien.append(any(float(c[3]) >= 0.8 * CARA_MIN * h and c[0] / w >= x - parte / 2 - 0.02 and (c[0] + c[2]) / w <= x + parte / 2 + 0.02 for c in caras.detectar(img, vt.CARA_MIN)))
+    return sum(bien) >= 2 or not bien
+
+
+def _que_acaban_bien(elige, acaba):
+    """Lo que da elige(las que no) —{sitio: ([(toma, segundo, [centros])], segundos)}—, otra vez hasta que todas sus columnas acaben en una cara."""
+    mal, visto = set(), {}
+    while True:
+        van = elige(mal)
+        for t, dura in (van.values() if acaba else ()):
+            for v, a, xs in t:
+                k = (v["ruta"], a, round(dura, 2))
+                if k not in visto:
+                    visto[k] = acaba(v, a, dura, xs)
+                if not visto[k]:
+                    mal.add(k)
+        if not any((v["ruta"], a, round(dura, 2)) in mal for t, dura in van.values() for v, a, _xs in t):
+            return van
+
+
 def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=1080, log=None):
     """[(toma, segundo, [centros])] tres instantes de la fiesta que no salen ya, de tomas distintas, con la cara dentro de la columna de principio a fin, o
     None. items: las tomas de la fiesta de verdad; puestos: [(ruta, a, b)] lo que ya se ve; sirve(v, a, b): ¿está nítido ese trozo?; todos: el
     material entero (de ahí sale cómo son los novios)."""
     buenos = caben_en_columna(items, puestos, dur, sirve, tipo, todos, W, H)
     elegir_tres.vistos = [(round(c[0], 1), c[1].get("nombre"), round(c[2], 1)) for c in buenos]
-    out = _tres_de(buenos, dur)
+    out = _que_acaban_bien(lambda mal: {0: (_tres_de([c for c in buenos if (c[1]["ruta"], c[2], round(dur, 2)) not in mal], dur), dur)},
+                           lambda v, a, d, xs: _acaba_en_cara(v, a, d, xs, W, H))[0][0]
     if len(out) < 3:
         if log:
             log("  plantilla: sin las tres imágenes a la vez: solo hay %d instantes de fiesta que quepan en una columna." % len(out))
@@ -738,25 +770,28 @@ def plan_de_largo(zonas, fps, ver, tipo, items, ocupa, golpes=(), reservado=None
         sitios = donde_tres_largo(planos, sin_colas, fps, max(int(ver["fiesta_f"]), k0), hasta + int(1.0 * fps),
                                   max(1, int(float(ver.get("seg") or 0) / LARGO_TRES_CADA + 0.5)))
         largo = max([n for _a, n, _t in sitios] or [0]) / float(fps)       # se miran las caras una sola vez, con lo que dura la más larga
+        acaba = (lambda v, a, d, xs: _acaba_en_cara(v, a, d, _mas_corta((v, a, xs), largo, d)[2], W, H)) if buenos is None else None
         if sitios and buenos is None:
             buenos = [c for c in caben_en_columna(de_verdad, reserva, largo, sirve, tipo, items, W, H, *LARGO_MIRA, _cual_es_ella(items)) if c[0] >= LARGO_GUSTA]
-        def reparte(orden):
-            """{sitio: sus tres} llenándolos en ese orden, siempre con otras tomas; y lo que valen."""
+        def reparte(orden, mal=()):
+            """{sitio: sus tres} llenándolos en ese orden, siempre con otras tomas; y lo que valen. mal: lo que ahí no acaba en una cara."""
             out, ya, vale = {}, set(), 0.0
             for k in orden:
-                (a, _n, tapa), t = sitios[k], []
+                (a, n, tapa), t = sitios[k], []
                 for cerca in (None, LARGO_OTRA_VEZ_S):    # lo que no sale en el video; si no alcanza, algo que se vio hace rato (el resumen no cuenta: es un asomo)
                     puestos = [(q["ruta"], q["s0"], q["s0"] + q["dur"]) for q in planos if q["a"] not in tapa and not q["foto"] and q["zona"] != "APERTURA" and
                                (cerca is None or abs(q["a"] - a) <= cerca * fps or q["a"] <= a <= q["b"])]
                     if len(t) < 3:
-                        t = _tres_de([c for c in buenos if c[1]["ruta"] not in ya and not any(
+                        t = _tres_de([c for c in buenos if c[1]["ruta"] not in ya and (c[1]["ruta"], c[2], round(n / float(fps), 2)) not in mal and not any(
                             r == c[1]["ruta"] and c[2] < y + SEPARA_S and c[2] + largo > x - SEPARA_S for r, x, y in puestos)], largo, 2)
                 if len(t) == 3:
                     out[k], ya = t, ya | {v["ruta"] for v, _a, _x in t}
                     vale += sum(c[0] for c in buenos if any(c[1] is v and c[2] == x for v, x, _y in t))
             return out, (len(out), vale)
         # (VISTO en el de 45: las dos primeras veces se llevaban lo que la última necesitaba) en el orden que llena más sitios con lo mejor
-        llenos = max((reparte(o) for o in itertools.permutations(range(len(sitios)))), key=lambda r: r[1])[0] if sitios else {}
+        def elige(mal):
+            return {k: (t, sitios[k][1] / float(fps)) for k, t in max((reparte(o, mal) for o in itertools.permutations(range(len(sitios)))), key=lambda r: r[1])[0].items()}
+        llenos = {k: t for k, (t, _d) in _que_acaban_bien(elige, acaba).items()} if sitios else {}
         for k, t in sorted(llenos.items()):
             a, n, _tapa = sitios[k]
             tres.append({"desde": a, "n": n, "tomas": [_mas_corta(c, largo, n / float(fps)) for c in (t[1], t[0], t[2])], "golpes": _golpes_de(a, n, golpes, fps)})
