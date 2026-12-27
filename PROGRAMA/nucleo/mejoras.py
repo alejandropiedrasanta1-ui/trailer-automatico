@@ -2715,3 +2715,6 @@ registrar(3120, "Tomas firmes: sin temblor, sin gelatina y la persona quieta", T
 registrar(3121, "Tomas firmes: el borde se rellena con los cuadros vecinos", True,
           "(27-dic, la persona: «utiliza Optical Flow también para lograr resultados perfectos») en una toma muy movida, lo que falta en el "
           "borde sale de un instante antes o después, casado con flujo óptico, en vez de acercar más. Apagada, solo el recorte de 1,12")
+registrar(3122, "Las tomas largas, también firmes", True,
+          "(27-dic) la entrada, los votos y el vals de los videos de 15 y 30 minutos (más de 24 s cada una) también quedan firmes, de una sola pieza. "
+          "Apagada, van como se grabaron. En un equipo liviano no se hace: pide memoria")

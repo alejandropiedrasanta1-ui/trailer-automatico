@@ -30,11 +30,13 @@ import numpy as np
 import firme
 import rutas
 
-VERSION = 5
+VERSION = 6
 MARGEN_S = 0.7                   # lo que se mira de mas a cada lado (el recorrido no empieza de golpe en el corte)
 ASAS_S = 0.55                    # lo que lleva de mas el archivo: para fundidos y para recortarlo a mano
 RELLENO = True                   # rellenar el borde con cuadros vecinos (flujo optico) donde el recorte no alcanza
-LARGO_MAX_S = 24.0               # un discurso o un baile entero se queda como se grabo
+LARGO_MAX_S = 24.0               # hasta aqui se mira la toma entera de una vez; lo mas largo (la entrada, los votos, el vals), por trozos (`medir_larga`)
+LARGA_MAX_S = 180.0              # y lo que pase de esto se queda como se grabo
+TROZO_S = 8.0                    # lo que se lee de cada vez de una toma larga
 TOPE_S = 900.0                   # lo que como mucho se lleva un video: los planos que falten van como se grabaron (y la proxima vez, firmes)
 LIBRE_GB = 25.0                  # lo que siempre queda libre en el disco: el render y DaVinci tambien lo necesitan
 QUIETA = (0.45, 3.5)             # temblor y balanceo (px de 1920) por debajo de los que ya esta firme: no se toca
@@ -162,9 +164,10 @@ def _nota(t, b, pt=0.0, pb=0.0):
     return t + pt + 0.06 * (b + pb)
 
 
-def planes(med, extra=0.0):
+def planes(med, extra=0.0, zoom=None, sigue=None):
     """Los caminos posibles, del mejor al peor segun lo que se veria: ([(modo, z, S)], temblor y balanceo previstos del primero). El
-    acercamiento, el menor que da casi lo mismo que el maximo. extra: el borde que se puede rellenar con cuadros vecinos."""
+    acercamiento, el menor que da casi lo mismo que el maximo. extra: el borde que se puede rellenar con cuadros vecinos. zoom: con ese
+    acercamiento y ninguno mas; sigue: los primeros cuadros, ya decididos (plan_largo)."""
     T, q, l_, alto, k0, k1 = med["T"], med["curva"], med["lectura"], med["alto"], med["k0"], med["k1"]
     f = 1.0 / float(np.median(np.diff(T)))
     v = slice(k0, k1)
@@ -176,7 +179,7 @@ def planes(med, extra=0.0):
     gente = med.get("gente")
 
     def prueba(z, wp):
-        S, falta = firme.alisar(T, borde, z, S0, gente, wp, cuadros=peso, extra=ex, vecinos=firme.VECINOS if extra else 0)
+        S, falta = firme.alisar(T, borde, z, S0, gente, wp, cuadros=peso, extra=ex, vecinos=firme.VECINOS if extra else 0, sigue=sigue)
         r = [_alta(S[:, :2], 0.15, f, v), _alta(S[:, :2], 0.9, f, v), 0.0, 0.0]
         if gente:
             p = gente[0] + np.einsum("kec,kc->ke", gente[1], S)
@@ -184,14 +187,14 @@ def planes(med, extra=0.0):
         return r, S, falta
 
     def lo_justo(x, wp):                         # el menor acercamiento que da casi lo mismo
-        z = firme.ZOOM_MAX
-        for z2 in (1.04, 1.07, 1.095):
+        z = zoom or firme.ZOOM_MAX
+        for z2 in () if zoom else (1.04, 1.07, 1.095):
             y = prueba(z2, wp)
             if y[2] <= x[2] and all(y[0][i] <= 1.06 * x[0][i] + (0.1, 0.8, 0.15, 1.2)[i] for i in range(4)):
                 x, z = y, z2
                 break
         return z, x[1], x[2], x[0]
-    F = prueba(firme.ZOOM_MAX, (0.0, 0.0))
+    F = prueba(zoom or firme.ZOOM_MAX, (0.0, 0.0))
     tf, bf, _ptf, pbf = F[0]
     # la camara puede quedar como en un tripode: que la persona se mueva es suyo, y seguirla solo si el fondo no lo paga. Si no
     # puede (va andando, la sigue), lo que se mira es a ella: manda la nota de los dos
@@ -199,7 +202,7 @@ def planes(med, extra=0.0):
     ps = []
     if gente:
         for w in ((0.5, 3.0), (1.5, 8.0), (5.0, 30.0)):
-            x = prueba(firme.ZOOM_MAX, w)
+            x = prueba(zoom or firme.ZOOM_MAX, w)
             t, b, pt, pb = x[0]
             if (t <= tf + 0.35 and b <= 1.5 * bf + 3.0 and pb <= 0.85 * pbf) if quieta else (t <= 1.5 * tf + 0.5 and b <= 1.25 * bf + 5.0):
                 ps.append((pt + 0.06 * pb if quieta else _nota(*x[0]), w, x))
@@ -228,6 +231,24 @@ def mirar(ruta, ini, dur, dur_toma=None, tarjeta=(), mascaras=None, cola=0.0, ti
     return {"G": G, "T": T, "M": M}
 
 
+def mirar_larga(ruta, ini, dur, dur_toma=None, tarjeta=(), cola=0.0, tipo=None):
+    """Lo mismo que mirar() para una toma larga: aqui solo se busca a la gente (la IA); los cuadros los lee por trozos quien hace las cuentas."""
+    s = firme.sonda(ruta)
+    a, b = _tramo(s, ini, dur, dur_toma, cola)
+    M, T = {}, np.zeros(0)
+    if tipo != "dron":
+        C, t = firme.leer(ruta, a, b - a, color=True, tarjeta=tarjeta, cada=max(2, int(round(1.1 * s["fps"]))))
+        if C is not None:
+            T, M = t, siluetas(C, t, s["giro"], cada_s=0.0)
+    return {"G": np.zeros(0, np.uint8), "T": T, "M": M, "larga": True}
+
+
+def _tramo(s, ini, dur, dur_toma, cola):
+    """Lo que se mira de la toma (con lo de mas a cada lado): (de, hasta) en segundos."""
+    tot = dur_toma or s["dur"] or (ini + dur + 1)
+    return max(0.0, ini - ASAS_S - MARGEN_S), min(tot, ini + dur + max(ASAS_S, cola + 0.2) + MARGEN_S)
+
+
 def _ya_quieta(G, T, ini, dur):
     """Un vistazo barato (un cuadro de cada dos, con el flujo): si ni la mitad de lo que se perdona se mueve, sobra buscar a la gente."""
     try:
@@ -251,6 +272,69 @@ def medir_de(v, ruta, ini, dur, hilos=4):
     k0, k1 = int(np.searchsorted(T, ini - 1e-3)), int(np.searchsorted(T, ini + dur - 1e-3))
     med = {"idt": "%s@%.1f" % (os.path.basename(ruta)[:24], ini), "T": T, "G": G, "alto": alto, "k0": k0,
            "k1": max(k0 + 2, min(k1, len(T))), "s": s, "per": per, "pares": pares}
+    recorrer(med, per and per["fondo"])
+    return med
+
+
+def medir_larga(v, ruta, ini, dur, hilos=4, cola=0.0, tarjeta=(), dur_toma=None):
+    """medir_de() para una toma larga: los puntos se siguen por trozos (el ultimo cuadro de uno es el primero del otro) y el recorrido de la
+    camara es UNO para toda la toma, asi que no hay costuras. None si no se pudo leer."""
+    s = firme.sonda(ruta)
+    a, b = _tramo(s, ini, dur, dur_toma, cola)
+    paso, t, T, pares, alto = 1.0 / s["fps"], a, None, [], 0
+    while True:
+        G, tt = firme.leer(ruta, t, min(TROZO_S, b - t) + paso, tarjeta=tarjeta, hilos=hilos)
+        if G is None:
+            break
+        alto = G.shape[1]
+        if T is not None:
+            i = int(np.argmin(np.abs(tt - T[-1])))
+            if abs(tt[i] - T[-1]) > 0.3 * paso:
+                return None
+            G, tt = G[i:], tt[i:]
+        if len(G) < 2:
+            break
+        pares += firme.seguir(G, hilos)
+        T = tt if T is None else np.concatenate([T, tt[1:]])
+        if T[-1] >= b - 1.5 * paso:
+            break
+        t = T[-1] - 0.4 * paso
+    if T is None or T[-1] < ini + dur - 0.2:
+        return None
+    n = len(T)
+    M = {}
+    for k, m in v["M"].items():                  # las siluetas, cada una en su cuadro
+        j = int(np.argmin(np.abs(T - float(v["T"][k]))))
+        if abs(T[j] - float(v["T"][k])) < paso:
+            M[j] = m
+    per = firme.persona(T, pares, M, alto, ancla=True) if M else None
+    if per and per["area"] < AREA_MIN:
+        per = None
+    k0, k1 = int(np.searchsorted(T, ini - 1e-3)), min(n, int(np.searchsorted(T, ini + dur - 1e-3)))
+    med = {"idt": "%s@%.1f" % (os.path.basename(ruta)[:24], ini), "T": T, "G": None, "alto": alto, "k0": k0, "k1": k1, "s": s, "per": per,
+           "pares": pares, "gente": None, "larga": True, "M": M}
+    # la lectura es UN numero de la camara: la que mejor explica cuatro trozos de 4 s repartidos (con uno solo, un tiron la engañaba)
+    med["suya_antes"] = abs(s["fps"] - s["r"]) > 1e-3 or s["r_txt"].endswith("/1")
+    previa, fiar = _lectura_de(s)
+    if fiar and not med["suya_antes"]:
+        propia = previa
+    else:
+        w, suma = min(n - 1, int(4.0 * s["fps"])), {}
+        for i in np.linspace(k0, max(k0, k1 - w), 4).astype(int):
+            r = firme.recorrido(T[i:i + w + 1], pares[i:i + w], alto, fondo=per and per["fondo"][i:i + w], al_reves=med["suya_antes"])
+            for q, c in r["lecturas"].items():
+                suma[q] = suma.get(q, 0.0) + c
+        x = np.array(sorted(suma))
+        y = np.array([suma[q] for q in x])
+        q = int(np.argmin(y))
+        propia = float(x[q])
+        if 0 < q < len(x) - 1 and y[q - 1] - 2 * y[q] + y[q + 1] > 0:
+            propia += (x[1] - x[0]) * 0.5 * (y[q - 1] - y[q + 1]) / (y[q - 1] - 2 * y[q] + y[q + 1])
+        propia /= 1000.0
+        if suma[0.0] - y.min() < 60.0 and previa is not None and not med["suya_antes"]:
+            propia = previa
+    med.update(costes={}, lect={"suya": propia, "camara": previa if fiar else propia, "nada": 0.0},
+               orden=["suya", "nada", "camara"] if med["suya_antes"] else ["camara", "suya", "nada"])
     recorrer(med, per and per["fondo"])
     return med
 
@@ -283,7 +367,11 @@ def recorrer(med, fondo, cual=None):
         med["orden"] = ["suya", "nada", "camara"] if med["suya_antes"] else ["camara", "suya", "nada"]
     x = med["lect"][cual or med["orden"][0]]
     if r is None or abs(x - r["lectura"]) > 2e-4:
-        r = firme.recorrido(T, med["pares"], alto, lectura=x, fondo=fondo)
+        pares, st = med["pares"], 1 + sum(len(p) for p, _q in med["pares"]) // 250000        # (en una larga sobran puntos: con parte basta)
+        if st > 1:
+            pares = [(np.ascontiguousarray(p[::st]), np.ascontiguousarray(q[::st])) for p, q in pares]
+            fondo = fondo and [q if q is None else q[::st] for q in fondo]
+        r = firme.recorrido(T, pares, alto, lectura=x, fondo=fondo)
     med.update(curva=r["curva"], lectura=r["lectura"], votan=float(np.mean(r["votan"][med["k0"]:med["k1"]])), gente=None)
     per = med["per"]
     if per and per["area"] < 0.85 and (per["puntos"][med["k0"]:med["k1"] - 1] >= 10).mean() > 0.7:
@@ -316,6 +404,7 @@ def _antes(med):
 
 COSTURA_MAX = 24.0               # lo que puede diferir (niveles de gris) lo rellenado de lo que tiene al lado
 HUECO_MAX = 0.004                # parte del cuadro que ningun vecino tapa (el ultimo pixel del borde)
+SALE_LARGA = 0.25                # % del ancho que se puede salir una toma larga en un latigazo (unos cuadros, barridos): se estira el borde
 
 
 def _vale(med, z, S, extra=0.0):
@@ -335,7 +424,7 @@ def _vale(med, z, S, extra=0.0):
     a, d = firme.resumen(antes), firme.resumen(desp)
     ga, gd = firme.gelatina(antes), firme.gelatina(antes, desp)
     sale = firme.se_sale(med["curva"], med["T"][med["k0"]:med["k1"]], med["lectura"], med["alto"], S[med["k0"]:med["k1"]], z)
-    num = {"antes": a, "despues": d, "gel": [round(ga[1], 2), round(gd[1], 2)], "gel_seguro": round(ga[2], 2), "zoom": z, "sale": sale,
+    num = {"antes": a, "despues": d, "gel": [round(ga[1], 2), round(gd[1], 2)], "gel_seguro": round(ga[2], 2), "gel_queda": round(gd[2], 2), "zoom": z, "sale": sale,
            "rellena": len(plan or ()), "costura": round(costura, 1), "hueco": hueco, "plan": plan}
     na = _nota(a["tiembla"], a["balancea"], a.get("p_tiembla", 0.0), a.get("p_balancea", 0.0))
     nd = _nota(d["tiembla"], d["balancea"], d.get("p_tiembla", 0.0), d.get("p_balancea", 0.0))
@@ -348,20 +437,23 @@ def _vale(med, z, S, extra=0.0):
     # (27-dic, VISTO en un paneo por las mesas: el fondo temblaba 61 % menos y los que pasaban andando tapaban la mejora) si el fondo
     # mejora de verdad en las dos cosas, basta con que la gente no salga perdiendo (su propio tope va aparte)
     claro = mitad and d["balancea"] <= 0.75 * a["balancea"]
-    if sale > (100.0 * firme.EXTRA + 1.0 if extra else 0.02):
+    # (27-dic, VISTO en un retrato de cuerpo entero) lo que se mira es a ella: si queda clavada y el fondo no paga, es una mejora
+    ella = bool(med["per"]) and med["per"]["area"] > 0.2 and d.get("p_tiembla", 9.0) <= 0.45 * a.get("p_tiembla", 0.0) and \
+        d.get("p_balancea", 99.0) <= 0.85 * a.get("p_balancea", 0.0) and d["tiembla"] <= 1.15 * a["tiembla"] + 0.05 and d["balancea"] <= 1.05 * a["balancea"]
+    if sale > (100.0 * firme.EXTRA + 1.0 if extra else SALE_LARGA if med.get("larga") else 0.02):
         porque = "se veria el borde"
     elif z > firme.ZOOM_MAX + 1e-6:
         porque = "acerca demasiado"
-    elif d["tiembla"] > 0.8 * a["tiembla"] + 0.05:
+    elif d["tiembla"] > 0.8 * a["tiembla"] + 0.05 and not ella:
         porque = "el fondo no tiembla menos"
     elif d.get("p_tiembla", 0.0) > (1.3 if quieta else 1.2 if mitad else 1.05) * a.get("p_tiembla", 0.0) + 0.3:
         porque = "la persona tiembla mas"
     elif d["balancea"] > 1.15 * a["balancea"] + 2.5 or d.get("p_balancea", 0.0) > 1.4 * a.get("p_balancea", 0.0) + 4.0:
         porque = "se balancea mas"
-    elif not quieta and nd > (1.05 if claro else 0.95 if mitad else 0.8) * na:
+    elif not quieta and nd > (1.05 if claro else 0.95 if mitad or ella else 0.8) * na:
         porque = "casi no mejora"
-    elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1 and abs(gd[2]) > 0.2:      # (sin relacion clara con la camara, es ruido)
-        porque = "queda mas gelatina"
+    elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1 + min(0.6, 0.5 * max(0.0, a["tiembla"] - d["tiembla"])) and abs(gd[2]) > 0.2:
+        porque = "queda mas gelatina"        # (sin relacion clara con la camara, es ruido; y medio pixel mas de gelatina no se ve si el temblor baja uno: 27-dic, en un vuelo)
     elif d["estira"] > 1.5 * a["estira"] + 0.5:     # (esta se ensucia con la gente y la profundidad: solo lo gordo)
         porque = "se estira"
     if porque in ("el fondo no tiembla menos", "casi no mejora", "se balancea mas") and a["tiembla"] > 1.0:
@@ -381,6 +473,16 @@ def _vale(med, z, S, extra=0.0):
 DECIDE_S = 45.0                  # una toma que no sale no se lleva el armado: pasado esto, no se prueban mas caminos
 
 
+def _afinada(med, num):
+    """La lectura que dejaria la toma sin gelatina, segun lo que quedo (27-dic, VISTO en la prueba a ciegas: dos camaras de la misma marca comparten
+    ficha y una se corregia de mas). Lo que queda es lo que falto o sobro de correccion: regla de tres. None si no hay nada que afinar."""
+    g0, g1 = num.get("gel") or (0.0, 0.0)
+    if abs(g1) < 0.45 or abs(num.get("gel_queda") or 0.0) < 0.2 or abs(g0 - g1) < 0.5 or abs(med["lectura"]) < 0.004:
+        return None
+    x = med["lectura"] * g0 / (g0 - g1)
+    return x if -0.02 < x < 0.03 and abs(x - med["lectura"]) > 0.0015 else None
+
+
 def decidir(med):
     """{"modo": FONDO | PERSONA | NADA, "zoom", "S", "por", "numeros"} de lo medido."""
     a = firme.resumen(_antes(med))
@@ -394,11 +496,15 @@ def decidir(med):
             vueltas.append((fondo, q))
     if med["per"]:                               # con todos los puntos, si con el fondo solo no sale (la gente llena el cuadro)
         vueltas.append((None, med["orden"][0]))
-    for n, (fo, su) in enumerate(vueltas):
+    n, hechas = -1, []
+    while vueltas:
+        fo, su = vueltas.pop(0)
+        n += 1
         if n and time.time() - t0 > DECIDE_S:
             break
         if n:
             recorrer(med, fo, su)
+        hechas.append((fo is None, med["lectura"]))
         if med["votan"] < 0.25:
             continue
         justo, (t, b) = planes(med)
@@ -413,11 +519,140 @@ def decidir(med):
             no_rellena = no_rellena or "se notaria" in porque
             plan = num.pop("plan", None)
             if vale:
-                return {"modo": modo, "zoom": z, "S": S, "plan": plan, "por": "", "numeros": num,
-                        "todos": fo is None and bool(med["per"]), "intentos": intentos}
+                d = {"modo": modo, "zoom": z, "S": S, "plan": plan, "por": "", "numeros": num,
+                     "todos": fo is None and bool(med["per"]), "intentos": intentos}
+                x = _afinada(med, num) if time.time() - t0 < DECIDE_S else None
+                if x is not None:                # queda gelatina: otra vez, con la lectura que la quitaria, y se queda la mejor
+                    era = {w: med[w] for w in ("curva", "lectura", "votan", "gente")}
+                    med["lect"]["afinada"] = x
+                    recorrer(med, fo, "afinada")
+                    for (m2, z2, s2) in [o for o in planes(med, extra)[0] if o[0] == modo][:1]:
+                        v2, n2, _por = _vale(med, z2, s2, extra)
+                        p2 = n2.pop("plan", None)
+                        if v2 and abs(n2["gel"][1]) < 0.7 * abs(num["gel"][1]) and n2["despues"]["tiembla"] <= 1.1 * num["despues"]["tiembla"] + 0.05:
+                            n2["afinada"] = [round(era["lectura"] * 1e3, 1), round(x * 1e3, 1), num["gel"][1]]
+                            return dict(d, zoom=z2, S=s2, plan=p2, numeros=n2)
+                    med.update(era)
+                return d
             intentos.append("%s %d%s: %s" % (modo, n + 1, " con relleno" if extra else "", porque))
             ultimo = {"modo": "NADA", "por": porque, "numeros": num, "intentos": intentos}
+            if porque == "queda mas gelatina":   # con esta lectura, ningun camino: antes que las demas, la que la quitaria (regla de tres)
+                g0, g1 = num["gel"]
+                x = med["lectura"] * g0 / (g0 - g1) if abs(g0 - g1) > 0.3 else None
+                if x is not None and -0.02 < x < 0.03 and all(abs(x - l_) > 0.002 for f_, l_ in hechas if f_ == (fo is None)):
+                    med["lect"]["t%d" % n] = x
+                    vueltas.insert(0, (fo, "t%d" % n))
+                break
     return ultimo
+
+
+def _trozo(med, i, j, G=None):
+    """Los cuadros i a j de una toma larga, como si fueran una toma."""
+    per, g = med["per"], med["gente"]
+    if per and G is None:                         # a quien se sigue, visto en esta ventana: en un minuto pasan otras personas
+        g = None
+        p = firme.persona(med["T"][i:j], med["pares"][i:j - 1], {k - i: m for k, m in med["M"].items() if i <= k < j}, med["alto"])
+        if p and AREA_MIN <= p["area"] < 0.85 and (p["puntos"] >= 10).mean() > 0.7:
+            g = firme.donde_va(p, med["curva"], med["T"][i:j], med["lectura"], med["alto"])[1]
+    else:
+        g = g and (g[0][i:j], g[1][i:j])
+    q = dict(med, T=med["T"][i:j], G=G, k0=min(j - i - 2, max(0, med["k0"] - i)), k1=max(2, min(j, med["k1"]) - i),
+             gente=g, per=per and dict(per, silueta=lambda k: per["silueta"](k + i)))
+    for x in ("antes", "fase"):
+        q.pop(x, None)
+    return q
+
+
+def plan_largo(med, solo_fondo=False):
+    """El recorrido de una toma larga: por ventanas de 12 s, y cada una sale de donde iba la anterior (sus ultimos 3 s se tiran: la siguiente ya
+    ve lo que viene despues). Un solo acercamiento para toda la toma. (modo, z, S) o None."""
+    n, f = len(med["T"]), med["s"]["fps"]
+    lar, ve = int(min(12.0 * f, 420)), int(min(3.0 * f, 105))
+    vent = [(i, min(n, i + lar)) for i in range(0, max(1, n - ve), lar - ve - 4)]
+    z = 1.0
+    for i, j in vent[::max(1, len(vent) // 4)]:                       # el que pide la ventana que mas pide
+        ops = planes(_trozo(med, i, j))[0]
+        z = max([z] + [o[1] for o in ops[:1]] or [firme.ZOOM_MAX])
+        if z >= firme.ZOOM_MAX - 1e-6:
+            break
+    S, modos = None, []
+    for i, j in vent:
+        ops = [o for o in planes(_trozo(med, i, j), zoom=z, sigue=None if S is None else S[i:i + 4])[0] if o[0] == "FONDO" or not solo_fondo]
+        if not ops:
+            return None
+        if S is None:
+            S = np.zeros((n, ops[0][2].shape[1]))
+        S[i if i == 0 else i + 4:j] = ops[0][2][0 if i == 0 else 4:]
+        modos.append(ops[0][0])
+    return ("PERSONA" if modos.count("PERSONA") > len(modos) / 2 else "FONDO"), z, S
+
+
+def decidir_larga(med, ruta, tarjeta=(), hilos=4):
+    """decidir() de una toma larga: el filtro mira cinco ventanas de 3 s repartidas. Se queda si va bien en casi todas y en ninguna va peor."""
+    T, k0, k1, w = med["T"], med["k0"], med["k1"], int(3.0 * med["s"]["fps"])
+    vent, antes = [], []
+    for i in np.linspace(k0, max(k0, k1 - w), 5).astype(int):
+        G, t = firme.leer(ruta, float(T[i]) - 0.4 / med["s"]["fps"], w / med["s"]["fps"], tarjeta=tarjeta, hilos=hilos)
+        if G is None or abs(t[0] - T[i]) > 0.3 / med["s"]["fps"]:
+            continue
+        j = min(len(T), i + len(G))
+        q = _trozo(med, int(i), j, G[:j - i])
+        q.update(k0=0, k1=j - i)
+        vent.append((int(i), j, q))
+        antes.append(firme.resumen(_antes(q)))
+    if len(vent) < 3:
+        return {"modo": "NADA", "por": "no se pudo leer"}
+    medio = lambda L: {k: float(np.median([x[k] for x in L if k in x])) for k in L[0]}                # noqa: E731
+    if all(a["tiembla"] < QUIETA[0] and a["balancea"] < QUIETA[1] for a in antes):
+        return {"modo": "NADA", "por": "ya esta firme", "numeros": {"antes": medio(antes)}}
+    ultimo, intentos, t0 = {"modo": "NADA", "por": "no se pudo medir la camara", "numeros": {"antes": medio(antes)}}, [], time.time()
+    vueltas = [q for n, q in enumerate(med["orden"]) if all(abs(med["lect"][q] - med["lect"][w_]) > 0.003 for w_ in med["orden"][:n])][:2]
+    mejor = None
+    for n, cual in enumerate(vueltas):
+        if n and (time.time() - t0 > 2 * DECIDE_S or mejor and abs(mejor["numeros"]["gel"][1]) < 0.35 and mejor["nota"] < 0.8):
+            break
+        if n:
+            recorrer(med, med["per"] and med["per"]["fondo"], cual)
+        if med["votan"] < 0.25:
+            continue
+        for solo in (False, True) if med["gente"] else (False,):
+            x = plan_largo(med, solo)
+            if x is None:
+                continue
+            modo, z, S = x
+            if firme.se_sale(med["curva"], T[k0:k1], med["lectura"], med["alto"], S[k0:k1], z) > SALE_LARGA:
+                intentos.append("%s %d: se veria el borde" % (modo, n + 1))
+                ultimo = dict(ultimo, por="se veria el borde", intentos=intentos)
+                continue
+            bien, peor, por, num = 0, "", "", []
+            for i, j, q in vent:
+                q = dict(q, curva=med["curva"], lectura=med["lectura"])
+                vale, m, porque = _vale(q, z, S[i:j])
+                num.append(m)
+                gel = porque == "queda mas gelatina"           # (la gente que cruza la confunde en una ventana: se mira la de siempre, abajo)
+                bien += vale or gel
+                if not vale and not gel:
+                    por = porque
+                    a, d = m["antes"], m.get("despues") or m["antes"]
+                    if porque in ("se veria el borde", "acerca demasiado") or d["tiembla"] > 1.15 * a["tiembla"] + 0.15 or \
+                            d.get("p_tiembla", 0.0) > 1.3 * a.get("p_tiembla", 0.0) + 0.4:
+                        peor = porque
+            nums = {"antes": medio([m["antes"] for m in num]), "despues": medio([m["despues"] for m in num if "despues" in m] or [num[0]["antes"]]),
+                    "ventanas": "%d de %d" % (bien, len(vent)), "gel": [round(float(np.median([m["gel"][e] for m in num if "gel" in m] or [0.0])), 2) for e in (0, 1)]}
+            g0, g1 = [float(np.median([abs(m["gel"][e]) for m in num if "gel" in m] or [0.0])) for e in (0, 1)]
+            if not peor and g1 > max(g0, 0.35) + 0.1:
+                peor = "queda mas gelatina"
+            if not peor and bien >= 0.6 * len(vent):
+                d = {"modo": modo, "zoom": z, "S": S, "plan": None, "por": "", "numeros": nums, "intentos": intentos, "curva": med["curva"],
+                     "lectura": med["lectura"], "nota": g1 + nums["despues"]["tiembla"]}
+                if mejor is None or d["nota"] < 0.85 * mejor["nota"]:
+                    mejor = d
+                break                                # (el otro camino no; otra lectura de la camara, si queda gelatina)
+            intentos.append("%s %d: %s (%s)" % (modo, n + 1, peor or por, nums["ventanas"]))
+            ultimo = {"modo": "NADA", "por": peor or por, "numeros": nums, "intentos": intentos}
+    if mejor:                                    # el archivo se hace con la lectura con que quedo mejor
+        med.update(curva=mejor.pop("curva"), lectura=mejor.pop("lectura"))
+    return mejor or ultimo
 
 
 # ------------------------------------------------------------------------------------------------------------- archivos
@@ -442,9 +677,10 @@ def _cabe():
         return True
 
 
-def _nombre(ruta, a, idt):
+def _nombre(ruta, a, idt, i0, n_):
+    """(27-dic, VISTO en un vertical: dos planos de la misma toma con 0,05 s de diferencia se pisaban el archivo) lleva su primer cuadro y cuantos."""
     n = os.path.splitext(os.path.basename(ruta))[0]
-    return "%s - FIRME %s S %s.mov" % (n[:64].strip(), ("%.1f" % a).replace(".", ","), idt[:6])
+    return "%s - FIRME %s S %s %d-%d.mov" % (n[:64].strip(), ("%.1f" % a).replace(".", ","), idt[:6], i0, n_)
 
 
 def _memoria(idt):
@@ -497,7 +733,7 @@ def original_de(nombre, hay=None):
     x = _json(os.path.join(carpeta(), "indice.json"), {}).get(nombre)
     if x and os.path.isfile(x[0]):
         return x[0]
-    m = re.match(r"(.+) - FIRME [\d,]+ S [0-9a-f]{6}\.mov$", nombre)
+    m = re.match(r"(.+) - FIRME [\d,]+ S [0-9a-f]{6}( \d+-\d+)?( \(\d+\))?\.mov$", nombre)
     if m:
         for n, d in (hay or {}).items():
             if os.path.splitext(n)[0][:64].strip() == m.group(1).lower() and n.endswith((".mov", ".mp4", ".mxf", ".mts", ".m4v")):
@@ -522,6 +758,41 @@ def rehacer(nombres, log=print):
     log("Faltan %d tomas firmes: se hacen otra vez (unos %d s)..." % (len(van), 6 * len(van)))
     hechas = preparar(list(van.values()), log, tope_s=max(TOPE_S, 20.0 * len(van)))
     return [n for n, g in zip(van, hechas) if g and os.path.basename(g["archivo"]) == n and os.path.isfile(g["archivo"])]
+
+
+def quitar_mala(proyecto, motivo, log=print):
+    """(27-dic) DaVinci no pudo leer un archivo corregido (lo nombra en `motivo`) y el video no sale: se hace otra vez, y si no se puede va la
+    toma original. True si cambio alguno: entonces vale la pena renderizar otra vez."""
+    import re
+    malas = set(re.findall(r"FIRME [\d,]+ S [0-9a-f]{6}(?: \d+-\d+)?(?: \(\d+\))?\.mov", motivo or ""))
+    if not malas:
+        return False
+    n, de = 0, _json(os.path.join(carpeta(), "indice.json"), {})
+
+    def mira(f):
+        for c in f.GetClipList() or []:
+            nombre = os.path.basename(c.GetClipProperty("File Path") or "")
+            if any(nombre.endswith(q) for q in malas):
+                yield c, nombre
+        for s in f.GetSubFolderList() or []:
+            yield from mira(s)
+    for c, nombre in list(mira(proyecto.GetMediaPool().GetRootFolder())):
+        toma, g = (de.get(nombre) or [None])[0], None
+        if not toma or not os.path.isfile(toma):
+            continue
+        idt = _toma_id(toma)
+        d = _memoria(idt)
+        t = next((x for x in d["tramos"] if x.get("archivo") and os.path.basename(x["archivo"]) == nombre), None)
+        if t:
+            with _LLAVE:
+                d["tramos"] = [x for x in d["tramos"] if x is not t]
+                _guarda(os.path.join(carpeta(), idt + ".json"), d)
+            g = preparar([{"ruta": toma, "ini": t["ini"], "dur": t["dur"], "cola": float(t.get("cola") or 0.0), "tipo": t.get("tipo")}], log)[0]
+        va = g["archivo"] if g and g["desde"] == t["desde"] and g["n"] == t["n"] else toma
+        if c.ReplaceClip(va):
+            n += 1
+            log("  %s: DaVinci no pudo leerla; va %s." % (nombre[:60], "hecha otra vez" if va != toma else "como se grabo"))
+    return n > 0
 
 
 def de_otros_eventos(carpetas):
@@ -566,8 +837,11 @@ def hacer(ruta, med, d, ini, dur, idt, tarjeta=(), cola=0.0):
     T, s = med["T"], med["s"]
     a, b = max(float(T[0]), ini - ASAS_S), min(float(T[-1]), ini + dur + max(ASAS_S, cola + 0.2))
     i0, ritmo, fps, ks, veces = rejilla_de(s, T, a, b)
-    sal = os.path.join(carpeta_archivos(), _nombre(ruta, i0 / fps, idt))
+    sal = os.path.join(carpeta_archivos(), _nombre(ruta, i0 / fps, idt, i0, int(veces.sum()) if veces is not None else len(ks)))
     os.makedirs(os.path.dirname(sal), exist_ok=True)
+    base, v_ = os.path.splitext(sal)[0], 2
+    while os.path.exists(sal):                   # uno que ya este (de otra vez, o roto y abierto en DaVinci) no se pisa
+        sal, v_ = "%s (%d).mov" % (base, v_), v_ + 1
     # el plan de relleno, contado desde el primer cuadro del archivo (un vecino que quede fuera de el no sirve: se tapa con los demas)
     p0 = int(ks[0])
     plan = {k - p0: [(x[0] - p0,) + tuple(x[1:]) for x in v if 0 <= x[0] - p0 < len(ks)]
@@ -585,9 +859,15 @@ def _uno(v, p, idt):
     """De lo leido (mirar) al apunte, con su archivo si toca. Aqui no se usa la tarjeta salvo para leer y codificar el video."""
     import rendimiento
     ini, dur, cola, t = p["ini"], p["dur"], float(p.get("cola") or 0.0), [time.time()]
-    med = medir_de(v, p["ruta"], ini, dur, HILOS)
-    t.append(time.time())
-    d = decidir(med)
+    if v.get("larga"):
+        with rendimiento.decodificar(p["ruta"]) as gpu:
+            med = medir_larga(v, p["ruta"], ini, dur, HILOS, cola, gpu, p.get("dur_toma"))
+            t.append(time.time())
+            d = decidir_larga(med, p["ruta"], gpu, HILOS) if med else {"modo": "NADA", "por": "no se pudo leer"}
+    else:
+        med = medir_de(v, p["ruta"], ini, dur, HILOS)
+        t.append(time.time())
+        d = decidir(med)
     t.append(time.time())
     if d["modo"] == "NADA":
         g = {"modo": "NADA", "por": d.get("por"), "numeros": d.get("numeros"), "ini": ini, "dur": dur}
@@ -614,7 +894,7 @@ def obrero():
         t = json.loads(linea)
         try:
             with np.load(t["vista"]) as z:
-                v = {"G": z["G"], "T": z["T"], "M": {int(k): m.astype(np.float32) / 255.0 for k, m in zip(z["ks"], z["M"])}}
+                v = {"G": z["G"], "T": z["T"], "M": {int(k): m.astype(np.float32) / 255.0 for k, m in zip(z["ks"], z["M"])}, "larga": "larga" in z}
             g = _uno(v, t["p"], t["idt"])
         except Exception as ex:
             g = {"modo": "NADA", "por": "fallo: %s" % str(ex)[:80], "pasajero": True}
@@ -699,6 +979,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
     n, hilos = _cuantos()
     n = paralelo or n
     cuenta, porques, nuevos, tareas = {"FONDO": 0, "PERSONA": 0, "NADA": 0}, {}, [0], {}
+    largo = LARGA_MAX_S if _mejora(3122) and not rendimiento.liviano() else LARGO_MAX_S           # (una larga pide memoria: en un equipo liviano, no)
 
     def apunta(ks, g):
         with _LLAVE:
@@ -709,7 +990,10 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
                 else:
                     out[k] = dict(g)
     for k, p in enumerate(planos):               # lo ya hecho no se repite, y el mismo trozo en dos planos se hace una vez
-        if not p or not p.get("ruta") or p.get("tipo") == "foto" or not 0.2 < p["dur"] <= LARGO_MAX_S:
+        if not p or not p.get("ruta") or p.get("tipo") == "foto" or p["dur"] <= 0.2:
+            continue
+        if p["dur"] > largo:
+            apunta([k], {"modo": "NADA", "por": "de mas de %d s" % largo})
             continue
         try:
             idt = _toma_id(p["ruta"])
@@ -726,7 +1010,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
     if tareas:
         tmp = tempfile.mkdtemp(prefix="firmes_")
         faltan, listas, parar = queue.Queue(), queue.Queue(n + 1), threading.Event()
-        for t in tareas.items():
+        for t in sorted(tareas.items(), key=lambda q: -q[0][2]):         # las largas, primero: son las que mas tardan y las que mas se ven
             faltan.put(t)
 
         def lector():                            # leer el video y buscar a la gente
@@ -744,11 +1028,14 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
                     continue
                 try:
                     with rendimiento.decodificar(p["ruta"]) as gpu:
-                        v = mirar(p["ruta"], p["ini"], p["dur"], p.get("dur_toma"), gpu, None, float(p.get("cola") or 0.0), p.get("tipo"))
+                        v = (mirar_larga(p["ruta"], p["ini"], p["dur"], p.get("dur_toma"), gpu, float(p.get("cola") or 0.0), p.get("tipo"))
+                             if p["dur"] > LARGO_MAX_S else
+                             mirar(p["ruta"], p["ini"], p["dur"], p.get("dur_toma"), gpu, None, float(p.get("cola") or 0.0), p.get("tipo")))
                     if v is not None:
                         f = os.path.join(tmp, "%d.npz" % ks[0])
                         mk = sorted(v["M"])
-                        np.savez(f, G=v["G"], T=v["T"], ks=np.array(mk, int), M=np.array([(v["M"][k] * 255).astype(np.uint8) for k in mk]))
+                        np.savez(f, G=v["G"], T=v["T"], ks=np.array(mk, int), M=np.array([(v["M"][k] * 255).astype(np.uint8) for k in mk]),
+                                 **({"larga": 1} if v.get("larga") else {}))
                         while not parar.is_set():
                             try:
                                 listas.put((idt, ks, p, f), timeout=1.0)
@@ -771,7 +1058,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
                     return
                 idt, ks, p, f = x
                 try:
-                    q = {w: p.get(w) for w in ("ruta", "ini", "dur", "cola", "tipo")}
+                    q = {w: p.get(w) for w in ("ruta", "ini", "dur", "cola", "tipo", "dur_toma")}
                     g = ob.pide({"vista": f, "p": q, "idt": idt})
                     if not g.get("pasajero"):
                         _apunta(idt, g)
@@ -845,6 +1132,10 @@ def importar(mp, evento, firmes, tomas=None, log=print):
                 clips[os.path.normcase(x.GetClipProperty("File Path") or "")] = x
         for f in van:
             f["clip"] = clips.get(os.path.normcase(f["archivo"]))
+            cu = str(f["clip"].GetClipProperty("Frames") or "") if f["clip"] is not None else ""
+            if cu.isdigit() and int(cu) and int(cu) != f["n"]:       # DaVinci no lo ve como se hizo: va la original
+                log("  tomas firmes: %s tiene %s cuadros y no %d; va la original." % (os.path.basename(f["archivo"])[-40:], cu, f["n"]))
+                f["clip"] = None
             suya = (tomas or {}).get(os.path.normcase(f.get("ruta") or ""))
             if f["clip"] is not None and suya is not None:
                 for q in ("Input Color Space", "Input LUT", "Data Level"):

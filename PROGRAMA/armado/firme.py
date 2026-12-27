@@ -77,9 +77,9 @@ def sonda(ruta):
     return s
 
 
-def leer(ruta, a, dur, ancho=ANCHO, color=False, hilos=0, tarjeta=()):
+def leer(ruta, a, dur, ancho=ANCHO, color=False, hilos=0, tarjeta=(), cada=1):
     """(cuadros n x alto x ancho [x 3], segundo de cada uno) del tramo, SIN girar y con los tiempos de verdad (en las tomas del
-    telefono la separacion cambia). (None, None) si no se pudo."""
+    telefono la separacion cambia). cada: uno de cada tantos cuadros. (None, None) si no se pudo."""
     s = sonda(ruta)
     if not s["w"]:
         return None, None
@@ -89,12 +89,13 @@ def leer(ruta, a, dur, ancho=ANCHO, color=False, hilos=0, tarjeta=()):
         r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "info"] + list(gpu) + (
                             ["-threads", str(hilos)] if hilos else []) + [
                             "-noautorotate", "-copyts", "-ss", "%.4f" % (max(0.0, a) + s["ini"]), "-t", "%.4f" % dur, "-i", ruta,
-                            "-map", "0:v:0", "-vf", "scale=%d:%d:flags=area,format=%s,showinfo=checksum=0" % (ancho, alto, pf),
+                            "-map", "0:v:0", "-vf", ("select=not(mod(n\\,%d))," % cada if cada > 1 else "") +
+                            "scale=%d:%d:flags=area,format=%s,showinfo=checksum=0" % (ancho, alto, pf),
                             "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pf, "-"], capture_output=True,
                            timeout=600, creationflags=rutas.SIN_VENTANA)
         n = len(r.stdout) // (ancho * alto * ch)
         t = np.array([float(x) for x in _PTS.findall(r.stderr)][:n], float)
-        if n >= 3 and len(t) == n:
+        if n >= (1 if cada > 1 else 3) and len(t) == n:
             q = np.frombuffer(r.stdout[:n * ancho * alto * ch], np.uint8)
             return q.reshape((n, alto, ancho) + ((3,) if color else ())), t - s["ini"]
     return None, None
@@ -376,10 +377,11 @@ def gauss(X, s):
     return np.stack([np.tensordot(k, Y[i:i + 2 * r + 1], axes=(0, 0)) for i in range(n)])
 
 
-def persona(T, pares, M, alto):
+def persona(T, pares, M, alto, ancla=False):
     """Por donde va la persona, con sus siluetas M {cuadro: mascara 0-1 alto x ANCHO} y los puntos que caen dentro.
     -> {"P": centro por cuadro (px), "puntos": cuantos la siguen, "area": parte del cuadro, "silueta": f(k) -> mascara,
-    "fondo": por pareja, que puntos no son gente} o None si no hay nadie claro."""
+    "fondo": por pareja, que puntos no son gente} o None si no hay nadie claro. ancla: en cada silueta se vuelve a mirar donde esta (una toma
+    larga: en un minuto se le pierde el rastro, o es otra persona)."""
     ks = sorted(M)
     n = len(T)
     if not ks:
@@ -399,7 +401,7 @@ def persona(T, pares, M, alto):
                 c = np.array([(w * xx).sum(), (w * yy).sum()]) / w.sum()
                 fil = np.where((m > 0.5).any(1))[0]
                 tope = fil[0] + 0.62 * (fil[-1] - fil[0]) if len(fil) else alto      # cabeza y torso: los pies van a su aire
-                if c0 is None:
+                if c0 is None or ancla:
                     c0 = c
                     P[k] = c
                 nucleo = ((m > 0.6) & (np.abs(xx - c[0]) < 0.24 * ANCHO) & (yy < tope)).astype(np.uint8)
@@ -457,7 +459,7 @@ def donde_va(per, curva, T, lect, alto):
             f = min(1.0, max(0.0, (p[k, 1] + hh) / (2 * hh)))
             v = curva(T[k + 1] + lect * f) - curva(T[k] + lect * f)
             d = np.array([Jx @ v, Jy @ v]) / L
-        p[k + 1] = p[k] + d
+        p[k + 1] = np.clip(p[k] + d, -1.6, 1.6)                                     # (perdida del todo, no se va al infinito)
     p = gauss(p, 0.7)
     Jx, Jy = _J(p[:, 0], p[:, 1])
     f = np.clip((p[:, 1] + hh) / (2 * hh), 0, 1)
@@ -504,9 +506,10 @@ class Borde:
         return a, v
 
 
-def alisar(T, borde, z, S0, gente=None, wp=(0.0, 0.0), pesos=PESOS, holgura=0.4, cuadros=None, extra=0.0, vecinos=0):
+def alisar(T, borde, z, S0, gente=None, wp=(0.0, 0.0), pesos=PESOS, holgura=0.4, cuadros=None, extra=0.0, vecinos=0, sigue=None):
     """El recorrido S (cuadros x 6) mas liso que cabe con el acercamiento z. gente = (q, J): donde sale la persona en la salida
-    es q + J . S; wp, lo que cuesta que se mueva y que acelere. cuadros: cuanto importa cada uno (lo que no se ve, menos). Devuelve
+    es q + J . S; wp, lo que cuesta que se mueva y que acelere. cuadros: cuanto importa cada uno (lo que no se ve, menos). sigue: los
+    primeros cuadros, ya decididos (una toma larga se hace por ventanas: esta sale de la anterior, con su misma velocidad). Devuelve
     (S, cuanto se sale del borde en px, si algo no cabe)."""
     n = len(T)
     Q = np.zeros((n, n))
@@ -528,6 +531,10 @@ def alisar(T, borde, z, S0, gente=None, wp=(0.0, 0.0), pesos=PESOS, holgura=0.4,
         R = sum(w * dif(o).T @ dif(o) for w, o in zip(wp, (1, 2)) if w)
         H += np.einsum("kl,kec,led->kcld", R, J, J).reshape(n * NC, n * NC)
         lin = np.einsum("kl,kec,le->kc", R, J, q)
+    if sigue is not None and len(sigue):
+        f = np.arange(len(sigue) * NC)
+        H[f, f] += 1e6
+        lin[:len(sigue)] -= 1e6 * sigue
     fb = 4
     m = fb * NC
     nb = (n + fb - 1) // fb

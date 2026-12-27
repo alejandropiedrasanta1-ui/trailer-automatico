@@ -79,6 +79,20 @@ def _tc_mas(tc, cuadros, fps):
     return "%02d:%02d:%02d%s%02d" % (n // (base * 3600) % 24, n // (base * 60) % 60, n // base % 60, ";" if salta else ":", n % base)
 
 
+def entero(archivo, cuadros, tarjeta=()):
+    """Si el archivo se lee de principio a fin sin un error y con todos sus cuadros: DaVinci no saca el video si uno esta roto."""
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-xerror"] + list(tarjeta) + ["-i", archivo, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null",
+                            "-"], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+        n = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of",
+                            "csv=p=0", archivo], capture_output=True, text=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
+        if tarjeta and (r.returncode or r.stderr.strip()):       # ¿el archivo, o la tarjeta ocupada? lo dice el procesador
+            return entero(archivo, cuadros)
+        return r.returncode == 0 and not r.stderr.strip() and int(n.strip().strip(",") or 0) == int(cuadros)
+    except Exception:
+        return False
+
+
 def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, desde=0, tarjeta=(), hilos=0, probar=None,
           plan=None):
     """Escribe `salida` con los cuadros de la toma en los segundos T (los de verdad, uno por fila de S), corregidos. repite: cuantas
@@ -105,7 +119,8 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
     # (27-dic, PROBADO en DaVinci) sin codigo de tiempo (telefono, dron) se cuenta desde cero, como DaVinci: si un dia falta este archivo, al
     # volver a la toma original cae en el mismo instante; sin el, volvia al principio de la toma
     tc = _tc_mas(s["tc"] or "00:00:00:00", desde, fps)
-    tmp = os.path.splitext(salida)[0] + ".haciendo.mov"
+    # (27-dic, VISTO: dos procesos a la vez en el mismo archivo lo dejaron roto y el video no salio) cada uno escribe en el suyo
+    tmp = "%s.%d-%d.haciendo.mov" % (os.path.splitext(salida)[0], os.getpid(), threading.get_ident())
     ent = ["ffmpeg", "-v", "error"] + list(tarjeta) + (["-threads", str(hilos)] if hilos else []) + [
         "-noautorotate", "-ss", "%.4f" % max(0.0, ini + s["ini"]), "-i", ruta, "-map", "0:v:0", "-frames:v", str(n), "-fps_mode",
         "passthrough", "-enc_time_base", "1:90000", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"]
@@ -215,7 +230,7 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
     lee.wait()
     if probar:
         return puestos[0] == n
-    if not bien or pon.returncode or puestos[0] != n:
+    if not bien or pon.returncode or puestos[0] != n or not entero(tmp, int(sum(repite)) if repite is not None else n, tarjeta):
         try:
             os.remove(tmp)
         except OSError:
@@ -223,5 +238,9 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         if err:
             print("firme_archivo: %s" % err.decode("utf-8", "replace").strip()[-300:], flush=True)
         return False
-    os.replace(tmp, salida)
+    try:
+        os.replace(tmp, salida)
+    except OSError:                              # ya estaba y alguien lo tiene abierto: si es el mismo trozo, sirve
+        os.remove(tmp)
+        return os.path.isfile(salida) and entero(salida, int(sum(repite)) if repite is not None else n)
     return True
