@@ -7865,7 +7865,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # para la cámara lenta (_elegir_lentos): sin medir, el 21-dic la Horizontal 2 salió con 0 lentos en vez de 15
     sin_estab = est is not None and est.apagado()
     if sin_estab:
-        log("  plantilla: sin estabilizar las tomas (como se grabaron); lo medido solo elige los lentos.")
+        import tomas_firmes
+        log("  plantilla: sin estabilizar en DaVinci (las que tiemblan entran ya firmes); lo medido solo elige los lentos." if tomas_firmes.activo() else
+            "  plantilla: sin estabilizar las tomas (como se grabaron); lo medido solo elige los lentos.")
     lentos = _elegir_lentos(elegidas, info, medidas)
     vel_c = getattr(calcar, "vel", None) or {}
     if len(vel_c) >= 0.5 * len(elegidas):          # (30-nov) calcada: lento donde lo tiene la referencia
@@ -9177,6 +9179,6 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         pass
     log("%s lista: %d planos con la musica de la plantilla, %d fundidos y %d destellos como ella, %d estabilizados, "
         "%d en cámara lenta, %d aéreas centradas, %d con color por toma, %d sin ruido, título «%s»%s (%.0f s)." % (
-            nombre, len(puestos), fundidos + negros, destellos, n_est, n_lentos, n_centradas, n_color, n_ruido, titulo or "—",
+            nombre, len(puestos), fundidos + negros, destellos, n_est + sum(1 for f in firmes or [] if f and f.get("clip") is not None), n_lentos, n_centradas, n_color, n_ruido, titulo or "—",
             "" if en_cola else "; NO quedo en la cola de render", time.time() - t0))
     return nombre

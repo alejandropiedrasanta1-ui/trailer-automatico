@@ -55,7 +55,7 @@ IslaPagina {
     readonly property bool escucha: !!da.oyendo && !!da.oyendo.u && !!da.prepara && (da.prepara.van || 0) < (da.prepara.oye || 0)      // DaVinci, antes de armar
     // lo que DaVinci hace ahora mismo con esa línea (datosArmado.haciendo, dicho por el armado al empezarlo): cada cosa tiene la suya
     readonly property string hace: {
-        var x = da.haciendo ? String(da.haciendo.x || "") : "", j, l = [["encuadr", "encuadra"], ["ruido|nitidez", "limpia"], ["estabiliz", "estable"], ["intro con las fotos", "intro"], ["títulos|textos|el nombre detrás", "titulo"], ["voces|mezcl", "mezcla"], ["sonido|luces|transiciones", "capas"]]
+        var x = da.haciendo ? String(da.haciendo.x || "") : "", j, l = [["encuadr", "encuadra"], ["ruido|nitidez", "limpia"], ["estabiliz|dejando firmes", "estable"], ["intro con las fotos", "intro"], ["títulos|textos|el nombre detrás", "titulo"], ["voces|mezcl", "mezcla"], ["sonido|luces|transiciones", "capas"]]
         if (x !== "") for (j = 0; j < l.length; j++) if (new RegExp(l[j][0], "i").test(x)) return l[j][1]; return "" }
     readonly property string evento: i && i.e ? String(i.e.nombre || "") : ""
     readonly property string momento: {          // lo que hace ahora: al cambiar, su escena entra ya

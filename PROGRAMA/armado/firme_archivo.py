@@ -82,7 +82,8 @@ def _tc_mas(tc, cuadros, fps):
 def entero(archivo, cuadros, tarjeta=()):
     """Si el archivo se lee de principio a fin sin un error y con todos sus cuadros: DaVinci no saca el video si uno esta roto."""
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-xerror"] + list(tarjeta) + ["-i", archivo, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null",
+        en = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] if tarjeta and _COD["n"] == "hevc_nvenc" else list(tarjeta)      # (sin bajarlos de ella)
+        r = subprocess.run(["ffmpeg", "-v", "error", "-xerror"] + en + ["-i", archivo, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null",
                             "-"], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
         n = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of",
                             "csv=p=0", archivo], capture_output=True, text=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
@@ -169,7 +170,7 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         return (p[:w * h].reshape(h, w), p[w * h:w * h * 5 // 4].reshape(h // 2, w // 2), p[w * h * 5 // 4:].reshape(h // 2, w // 2))
 
     def uno(k, hay):
-        uv = firme.mapa(curva, T[k], lectura, alto, S[k], z, w // 2, h // 2)          # el mismo para los dos planos de color
+        uv = firme.mapa(curva, T[k], lectura, alto, S[k], z, w // 2, h // 2, junto=True)          # el mismo para los dos planos de color
         planos = [firme.cuadro(lambda j, c=c: hay[j][c], k, T, curva, lectura, alto, S[k], z, plan.get(k, ()), cv2.INTER_LINEAR if c else
                                cv2.INTER_CUBIC, cero=(64.0, 512.0, 512.0)[c], tope=None if c else 1023, mapas=uv if c else None)
                   for c in range(3)]

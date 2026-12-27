@@ -420,7 +420,7 @@ def _puede_venir_al_reves(it):
     cabeza) o el analisis de lo que se ve dijo 180. Si no se puede saber, True (como antes)."""
     try:
         mpi = it.GetMediaPoolItem()
-        ruta = mpi.GetClipProperty("File Path") if mpi else ""
+        ruta = motor.rutas.toma_original(mpi.GetClipProperty("File Path") or "")[0] if mpi else ""      # (3120: una firme, por su toma)
         if not ruta or not os.path.isfile(ruta):
             return True
         import json as _json

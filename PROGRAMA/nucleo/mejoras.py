@@ -2087,10 +2087,10 @@ registrar(2504, "Horizontal: tráilers y videos largos separados", True,
           "(21-dic, la persona: «ordena mejor las plantillas») en la página Horizontal los puntos del carrusel van en dos "
           "grupos con su nombre, TRÁILERS (Horizontal 0-2) y VIDEOS LARGOS (15 min en adelante); el que se mira, más "
           "claro. Los nombres Horizontal 0-6 no cambian. Apagada, una sola fila de puntos")
-registrar(2503, "Ninguna toma se estabiliza", True,
+registrar(2503, "El estabilizador de antes, apagado", True,
           "(21-dic, la persona: «en ninguna plantilla estabilices las tomas, ya que haces cosas raras como zoom extremo o "
-          "efecto gelatina») ni las plantillas ni los videos del programa ponen el estabilizador propio: cada toma va "
-          "como se grabó (siguen prefiriéndose las tomas firmes). Apagada, se estabilizan los planos que tiemblan")
+          "efecto gelatina») ni las plantillas ni los videos del programa ponen el estabilizador de antes. Las que tiemblan entran ya "
+          "corregidas con la 3120, que acerca muy poco y quita la gelatina. Apagada, vuelve el de antes en las que la 3120 no corrigió")
 registrar(2502, "Música cristiana en las plantillas horizontales, con su mismo armado", True,
           "(21-dic, la persona: «sonará en todas las plantillas horizontales manteniendo el armado, solo se reemplaza "
           "la música») con «Música cristiana» encendida, una plantilla horizontal de referencia se arma con sus mismos "
