@@ -17,6 +17,7 @@ import subprocess
 OBJETIVO_LUFS = -14.0
 PICO_MAX = -1.5          # se apunta a -1.5 para quedar con margen bajo -1 dBTP
 RANGO = 11.0
+PICO_RECORTA_DB = 5.0    # (mejora 3112) lo más que puede recortar el limitador en los golpes sin que se note
 if __name__ == "__main__":                 # suelto: PROGRAMA/nucleo para encontrar rutas
     import sys as _sys
     _sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
@@ -138,6 +139,14 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
     curva = _curva(dicho) if con_curva else []
     filtro = (base + ":measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
               % (j["input_i"], j["input_tp"], j["input_lra"], j["input_thresh"], j["target_offset"]))
+    # (26-dic, mejora 3112; MEDIDO en el de 15 min de una boda: la misma música, 3 dB más arriba al principio y 3 más abajo al final) cuando el pico no
+    # cabe, loudnorm va moviendo el volumen según lo que lleva oído. Si lo que sobra es poco, se sube o se baja todo por igual y lo recorta el limitador
+    try:
+        sube = OBJETIVO_LUFS - float(j["input_i"])
+        if _mejora(3112) and abs(sube) <= 12.0 and float(j["input_tp"]) + sube - PICO_MAX <= PICO_RECORTA_DB:
+            filtro = "volume=%.2fdB" % sube
+    except (KeyError, TypeError, ValueError):
+        pass
     tmp = ruta + ".master" + os.path.splitext(ruta)[1]
     # limitador de seguridad a -2 dBFS: en modo lineal loudnorm no limita y el AAC puede pasar de -1 dBTP
     cadena = filtro + ",alimiter=limit=0.79:attack=5:release=60:level=false,aresample=48000"

@@ -24,6 +24,9 @@ OBJETIVOS = [("MUSICA", -18.0), ("WHOOSH", -20.5), ("CAMPANAS", -22.0), ("GRITO"
              ("CHISPA", -23.5), ("PUBLICO", -24.0), ("SFX", -22.5), ("VOZ", -10.0)]
 # VOZ: se mide el audio de camara ENTERO (voz + ambiente), y despues el aislamiento de voz de Resolve le quita el
 # ambiente: con -15 la voz quedaba unos 6 dB por debajo de la musica de alrededor (medido en el video final).
+# (26-dic, mejora 3111; MEDIDO en el de 15 min de una boda: los discursos, ya limpios, y los bailes salían a -12 LUFS y la canción sola del final, a -20)
+# lo que va EN VIVO y suena tal como se mide, sin que DaVinci lo aísle después: 3 dB sobre la música, y no 8
+VIVO = -15.0
 GANANCIA = (-18.0, 12.0)        # dB maximos que se baja / sube un clip
 MIN_SEG = 1.0                   # clips mas cortos usan la ganancia de su cancion
 import rutas
@@ -40,6 +43,14 @@ def objetivo_de(pista):
 def es_voz_limpia(ruta):
     """(22-dic, mejora 2575) ¿Es una voz ya separada de la música y del murmullo (analisis/voz_limpia)?"""
     return os.path.basename(os.path.dirname(ruta or "")).lower() == "voz_limpia"
+
+
+def _tal_cual(it):
+    """(mejora 3111) ¿Ese clip de VOZ suena como se mide? (sin el aislamiento de voz de DaVinci, que le quita el ambiente)"""
+    try:
+        return rutas.mejora(3111) and not (it.GetVoiceIsolationState() or {}).get("isEnabled")
+    except Exception:
+        return False
 
 
 def medir_lufs(ruta, ini, dur):
@@ -72,7 +83,7 @@ def nivelar(tl, fps, base, log=print):
                 continue
             dur = it.GetDuration() / float(fps)
             # (mejora 2575) la voz limpia se mide ya sin el ambiente: va al nivel de la voz aislada, no a -10
-            suyo = VOZ_DAVINCI if es_voz_limpia(ruta) else obj
+            suyo = VOZ_DAVINCI if es_voz_limpia(ruta) else VIVO if obj == -10.0 and _tal_cual(it) else obj
             (largos if dur >= MIN_SEG else cortos).append((t, suyo, it, ruta, it.GetLeftOffset() / float(fps), dur))
     ganancia_de = {}
     n = 0

@@ -286,6 +286,25 @@ def planificador(analisis, tipo_evento, vertical=False):
     return plan
 
 
+SIN_ELLOS_NOVIA = 0.3          # si la novia se ve en menos de esta parte de la toma, no es de ella
+SIN_ELLOS_QUEDAN = 5            # y se quita si de la ceremonia quedan al menos estas tomas con ellos
+
+
+def sin_los_novios(items):
+    """(26-dic, mejora 3114; VISTO en la Horizontal 1 de una boda: en mitad de los votos, cinco segundos de invitados llevando las ofrendas por el
+    pasillo; la IA escribió «los novios caminan hacia el altar») [las tomas de la ceremonia, ya empezada, donde no se reconoce a ninguno de los
+    dos ni se ve a la novia]. La entrada del cortejo es antes; la gente a la salida, después: esas se quedan. [] si sin ellas falta material."""
+    def con_ellos(i):
+        ve = [x for x in (i.get("ia_tomas") or {}).get("festejada") or [] if isinstance(x, (int, float))]
+        return bool((i.get("der") or {}).get("pareja")) or not ve or sum(x >= 0.6 for x in ve) >= SIN_ELLOS_NOVIA * len(ve)
+    misa = sorted((i for i in items if i.get("tipo") == "video" and i.get("momento") == "IGLESIA" and i.get("hora") and not i.get("descartar")),
+                  key=lambda i: str(i["hora"]))
+    rito = [i for i in misa if (i.get("der") or {}).get("sub") not in ("entrada", "salida") and (i.get("der") or {}).get("pareja")]
+    if not rito or sum(map(con_ellos, misa)) < SIN_ELLOS_QUEDAN:
+        return []
+    return [i for i in misa if not con_ellos(i) and str(rito[0]["hora"]) < str(i["hora"]) < str(rito[-1]["hora"])]
+
+
 def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     """[(item, ini, dur_s)] una por hueco (sin el final con logo), en el orden del dia, y el plano final.
     (19-nov, visto en la Plantilla 3) Antes se tomaban planos de ~1 s del plan de 1 / 3 min y se ALARGABAN al hueco
@@ -333,6 +352,13 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
             log("Plantilla «%s»: %d toma%s de la cabina de fotos, fuera: %s." % (
                 info.get("nombre") or "", len(fuera_i), "" if len(fuera_i) == 1 else "s",
                 ", ".join((i.get("nombre") or "")[:26] for i in fuera_i[:6])))
+    if str(tipo_evento or "").lower() == "boda" and info.get("solo") != "dron" and _mejora_n(3114):
+        otros = {id(i) for i in sin_los_novios(items)}
+        if otros:
+            log("Plantilla «%s»: %d toma%s de invitados en plena ceremonia, fuera: %s." % (
+                info.get("nombre") or "", len(otros), "" if len(otros) == 1 else "s",
+                ", ".join((i.get("nombre") or "")[:22] for i in items if id(i) in otros)))
+            items = [i for i in items if id(i) not in otros]
     plan = g["Planificador"](items, fps)
     plan.vids = [v for v in plan.vids if not v.get("ladeada")]     # (26-nov) las acostadas solo se enderezan en el video 16:9
     if info.get("solo") == "dron":                   # (mejora 2350) el VIDEO DRON: lo mejor del dron, al golpe (video_dron)
@@ -6360,9 +6386,10 @@ def _fin_natural(ruta):
 
 SFX_AUTO_MARGEN_S = 1.0           # nada a menos de esto del final de la intro de fotos (trae su propio sonido)
 SFX_AUTO_TRAMO_S = 6.0            # un cambio de momento cuenta si el de antes y el nuevo duran al menos esto seguidos
+SONIDO_VISTO_EN = ("TRAILER PLANTILLA 5",)     # (26-dic, mejora 3100) dónde suena lo que pasa en cada plano (sonido_visto): la Horizontal 2
 
 
-def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print):
+def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print, items=()):
     """(21-dic, mejora 2394; la persona: «mejora… los SFX de todas las plantillas») Las plantillas AUTOMÁTICAS
     (Horizontal 1 y 2, AUTOMATICO 1-3) cortan todo «al corte»: el whoosh de los fundidos (banco_sfx.reel) nunca les
     tocaba y sonaban solo con su música. Ahora llevan el diseño sonoro de los videos del programa (banco_sfx.disenar,
@@ -6388,12 +6415,14 @@ def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print):
     fin_intro = max([float(h.get("fin") or 0.0) for _e, h in pares if h.get("foto_intro")] or [0.0])
     if fin_intro:
         evitar.append((0, int(round((fin_intro + SFX_AUTO_MARGEN_S) * fps))))
+    voces = []
     try:                                             # las voces clave (mejora 2385): nada encima
         for k in range(1, int(tl.GetTrackCount("audio") or 0) + 1):
             if str(tl.GetTrackName("audio", k) or "").strip().upper().startswith("VOZ"):
-                evitar += [(x.GetStart() - st, x.GetEnd() - st) for x in tl.GetItemListInTrack("audio", k) or []]
+                voces += [(x.GetStart() - st, x.GetEnd() - st) for x in tl.GetItemListInTrack("audio", k) or []]
     except Exception:
         pass
+    evitar += voces
     # los capítulos de verdad: tandas seguidas del mismo momento del día de al menos SFX_AUTO_TRAMO_S (VISTO en seco
     # con la boda 19-dic: el avance del principio cambia de momento cada 2-3 s y salían 9 «cambios» en la Horizontal 1)
     tandas = []                                      # [momento, cuadro donde empieza, segundos]
@@ -6420,6 +6449,20 @@ def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print):
         fiesta = None
     final = cuadro(pares[-1][1])
     efe = _carpeta(mp, _carpeta(mp, root, "06 EFECTOS"), "SFX BANCO")
+    if _mejora_n(3100) and str(info.get("nombre") or "").upper() in SONIDO_VISTO_EN:
+        # (la persona: «hay SFX que no cuadran») lo que se ve es lo que suena; de lo de antes quedan los aires de cambio de capítulo que no
+        # coincidan con nada, y ningún golpe: caían en las cámaras lentas, que son los abrazos y los detalles
+        try:
+            import sonido_visto
+            mus = _musica_de(info)
+            visto = sonido_visto.poner(tl, mp, efe, fps, [(float(h.get("ini") or 0.0), float(h.get("dur") or _d or 0.0), it, float(a_ or 0.0))
+                                                          for (it, a_, _d), h in pares], mus, [(a / float(fps), b / float(fps)) for a, b in voces],
+                                       (fin_intro + SFX_AUTO_MARGEN_S) if fin_intro else 0.0, items, banco_sfx._volumen_musica(tl, mus), log)
+            if visto:
+                trans = [(c, m) for c, m in trans if m == "suave" and not any(a - 0.8 < c / float(fps) < b + 0.8 for a, b in sonido_visto.ULTIMO)]
+                final = None
+        except Exception as ex:
+            log("  plantilla: sin el sonido de lo que pasa (%s)" % ex)
     cuenta = banco_sfx.disenar(tl, mp, efe, fps, float(info.get("dur") or 0.0), transiciones=trans, fiesta=fiesta,
                                final=final, evitar=evitar, log=None)
     if cuenta:
@@ -6804,6 +6847,7 @@ def _cierre_mejor(plan, dur, m, usados, actual, tope):
 # (build_trailers.frase_para: «Mi primer vals» solo sobre el vals), con el título del pack si está (nuevo_texto), en
 # 16:9 o 9:16 (png_texto), nunca encima de otro texto (nombre, tarjeta final) y a la medida de un reel corto.
 CAPTIONS_PROPIOS_MARGEN_S = 1.5         # s libres al inicio y antes del final
+TEXTOS_MOV_EN = ("TRAILER PLANTILLA 5",)       # (26-dic, mejora 3101) dónde van los textos en movimiento (textos_movimiento): la Horizontal 2
 # (8-dic, VISTO en AUTOMATICO 1-3 de la boda con «Poner captions»: los títulos del pack son de 16:9 y en 9:16 «mWedding 2
 # Title 07» —la frase en mayúsculas— se salía por los dos lados y «mWedding Title 13» empezaba en el centro y se cortaba a
 # la derecha; «mWedding 2 Description 01» —la frase chica entre comillas, centrada— sí cabe) en vertical solo estos; el
@@ -7024,6 +7068,13 @@ def captions_propios(tl, mp, root, g, info, fps, con_toma, tipo_evento, log=prin
                 return _poner(*a)
             finally:
                 pk.TITULOS.update(antes_t)
+    if _mejora_n(3101) and str(info.get("nombre") or "").upper() in TEXTOS_MOV_EN and not bool(info.get("vertical", True)) \
+            and os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio":
+        try:                                       # (26-dic) escritos a mano, o la palabra grande detrás de la gente
+            import textos_movimiento
+            nuevo = textos_movimiento.con(nuevo, root, lambda mp_, r_: _carpeta(mp_, _carpeta(mp_, r_, "06 EFECTOS"), "TEXTOS EN MOVIMIENTO"), con_toma, float(fps), log)
+        except Exception as ex:
+            log("  plantilla: los textos, como siempre (%s)" % ex)
     # (23-dic, mejora 2790; VISTO en la Horizontal 2 de la boda 14-nov: «QUE LA FIESTA NUNCA TERMINE» sobre la bendición en
     # la casa y «Bailar contigo toda la vida» que seguía sobre una camioneta) la frase, por lo que se ve mientras está
     et, planos_t, d_todo = None, [], int(dur_frase * fps)
@@ -9042,7 +9093,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # 5a3) (21-dic, mejora 2394) diseño sonoro de las automáticas: subida y golpe donde entra la fiesta, aire en cada
     # cambio de momento, golpe grave suave en la cámara lenta y al empezar el último plano
     try:
-        sfx_automatica(tl, mp, root, info, fps, elegidas, lentos, log)
+        sfx_automatica(tl, mp, root, info, fps, elegidas, lentos, log, analisis.get("items") or [])
     except Exception as ex:
         log("  plantilla: sin diseño sonoro (%s)" % ex)
     # 5b) (mejoras 2025 y 2027, 16-dic, la persona: «más ordenado… una estructura de video más profesional») las pistas

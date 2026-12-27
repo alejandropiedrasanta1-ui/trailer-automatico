@@ -1287,6 +1287,14 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
 registrar(3072, "Una sombra suave tras el título, si lo de detrás es claro", True,
           "(25-dic, la persona: «sombra sutil, leve») solo alrededor de las letras y solo donde lo que hay detrás es blanco o muy claro (el vestido, el "
           "velo): ahí un título blanco casi no se leía. La imagen no se apaga")
+registrar(3101, "Horizontal 2: los textos en movimiento", True,
+          "(26-dic, la persona eligió «el 3 con el 2, variado, que se lea bien») las frases se escriben solas, como a mano, y en los momentos grandes la palabra "
+          "fuerte sale enorme detrás de la gente. Cada una mira lo que tiene debajo y va donde mejor se lee; la grande solo entra si la gente tapa "
+          "una quinta parte como mucho. Ninguna letra va sobre una cara: si no hay hueco, esa frase no sale. Apagada, los textos de antes")
+registrar(3100, "Horizontal 2: el sonido de lo que pasa", True,
+          "(26-dic, la persona: «hay SFX que no cuadran… acorde a lo que pasa») cada sonido sale de lo que se ve: campanas en la iglesia, gritos cuando vuela "
+          "el ramo y al salir, aplausos con el pastel (los de los propios invitados si se grabaron limpios). Solo grabaciones de verdad, sin golpes sobre los "
+          "abrazos ni nada encima de una voz. Apagada, los golpes y aires de antes")
 registrar(3075, "Todas las voces, sin eco", True,
           "(25-dic, la persona: «todas las voces deben estar sin eco») el eco solo se quitaba a lo dicho en una iglesia que retumba mucho. Ahora, "
           "a todo el que habla: los votos, la prédica, los discursos y los brindis, sobre la canción y en vivo. Si al quitarlo se "
@@ -2660,6 +2668,23 @@ registrar(3093, "Si se pierde la carpeta oculta, vuelve desde METADATOS", True,
           "se busca solo en la oculta y en el programa")
 registrar(3094, "El catálogo del material, con la imagen de cada archivo", True,
           "(26-dic) una página que se abre sin internet; cada imagen se saca una vez, de fondo mientras se arma. Apagada, sin catálogo")
+registrar(3110, "Todos los que hablan, a la misma altura", True,
+          "(26-dic, MEDIDO en el video de 15 min de una boda: en la misma toma, los votos 9 dB por debajo del sacerdote) al limpiar una voz, quien habló "
+          "lejos del micrófono se sube hasta donde está el otro, sin tocar los acentos de cada frase. Apagada, un solo volumen para toda la toma")
+registrar(3111, "Lo que va en vivo, 3 dB sobre la música", True,
+          "(26-dic, MEDIDO: los discursos y los bailes en vivo sonaban 8 dB más fuerte que la canción sola del final) Apagada, como antes")
+registrar(3112, "El mismo equilibrio de principio a fin", True,
+          "(26-dic, MEDIDO: la misma música, 6 dB más fuerte al principio del video que al final) el volumen final se pone de una vez para todo el "
+          "video. Apagada, se va ajustando según lo que lleva sonado")
+registrar(3114, "En plena ceremonia, los novios", True,
+          "(26-dic, VISTO: en mitad de los votos, invitados caminando por el pasillo) en las plantillas no entra una toma de la ceremonia ya empezada "
+          "donde no se reconoce a ninguno de los dos ni se ve a la novia, si quedan otras. Apagada, puede entrar")
+registrar(3113, "El tiempo de limpiar las voces, en la cuenta", True,
+          "(26-dic, MEDIDO: el video de 15 min calculaba 13 minutos y tardó 18) la primera vez que un material saca voces se suma lo que tarda limpiarlas; "
+          "después ya están guardadas. Apagada, no se cuenta")
+registrar(3115, "Quien habla, solo donde se ve bien", True,
+          "(26-dic, VISTO: seis segundos de una cabeza tapando el cuadro mientras se oía una bendición) si el juez ya vio mal ese trozo, la voz sigue "
+          "sobre la imagen que había. Apagada, se le ve aunque algo tape")
 registrar(3120, "Tomas firmes: sin temblor, sin gelatina y la persona quieta", True,
           "(26-dic, la persona: «sin que tambaleen, pura gelatina», «si metelo pero pulelo mas»; 27-dic: «horizontales, verticales como "
           "drone», «Optical Flow») cada toma que tiembla entra ya corregida (armado/tomas_firmes.py): el recorrido de la cámara, línea a "

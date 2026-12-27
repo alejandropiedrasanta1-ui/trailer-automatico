@@ -19,6 +19,7 @@ sin modelos y sin tocar nada de la persona: con motores DE MENTIRA que hablan la
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -508,12 +509,58 @@ def motor_():
          s[3].startswith("True float32 True") and float(s[3].split()[-1]) < 1e-3, s[3:] or r.stderr[-400:])
 
 
+def parejas_():
+    """(26-dic, mejoras 3110, 3111, 3112 y 3113) En la misma toma, uno pegado al micrófono y otro no; lo de en vivo con su música; el volumen final."""
+    import subprocess
+    import types
+    import numpy as np
+    import masterizar
+    import mezcla
+    import voz_archivo as A
+    import voz_limpia as V
+    print("Todos a la misma altura:")
+    sr = 48000
+    t = np.arange(30 * sr) / float(sr)
+    habla = np.random.default_rng(3).normal(0, 1, len(t)) * np.clip(np.sin(2 * np.pi * 4.0 * t), 0, 1) ** 2 * (np.sin(2 * np.pi * t / 5.0) > -0.8)
+    nivel = lambda x: A.habla_db(x[None].astype(np.float32), sr)
+    lejos = np.where(t < 14.0, 0.03, 0.15)                   # 14 dB entre uno y otro, como los votos y el sacerdote
+    v = (habla * lejos).astype(np.float32)
+    y = v * A.pareja(v[None], sr)
+    antes, luego = nivel(v[16 * sr:]) - nivel(v[:12 * sr]), nivel(y[16 * sr:]) - nivel(y[:12 * sr])
+    vale("el que habla lejos sube hasta donde está el otro", antes > 13.0 and abs(luego) < 4.0, "%.1f y ahora %.1f dB" % (antes, luego))
+    vale("al que se oía bien no se le toca", abs(nivel(y[18 * sr:]) - nivel(v[18 * sr:])) < 1.0)
+    vale("una sola persona, con sus acentos, se queda como está", A.pareja((habla * np.where(t % 6 < 3, 0.1, 0.12))[None].astype(np.float32), sr) is None)
+    mudo = v.copy()
+    mudo[14 * sr:20 * sr] *= 0.002
+    g = A.pareja(mudo[None], sr)
+    vale("en un silencio largo no sube el fondo de golpe", np.abs(np.diff(20 * np.log10(g[::sr // 10]))).max() < 2.5)
+    clip = lambda aislado: types.SimpleNamespace(GetVoiceIsolationState=lambda: {"isEnabled": aislado})
+    vale("lo de en vivo va 3 dB sobre la música; lo que DaVinci aísla, como siempre", mezcla.VIVO - dict(mezcla.OBJETIVOS)["MUSICA"] == 3.0 and
+         mezcla._tal_cual(clip(False)) and not mezcla._tal_cual(clip(True)))
+    f = os.path.join(CASA, "volumen_final.mp4")               # 20 s de música sola y 20 de algo más fuerte con golpes hasta el tope
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:r=24:d=40", "-f", "lavfi", "-i",
+                    "aevalsrc='(random(0)-0.5)*if(lt(t,20),0.12,0.30)+if(gt(t,20),0.42*lt(mod(t,1),0.01)*sin(2*PI*900*t),0)':s=48000:d=40",
+                    "-shortest", "-c:v", "libx264", "-c:a", "pcm_s16le" if f.endswith("mov") else "aac", "-b:a", "320k", f], check=True, capture_output=True)
+
+    def suena(a, b):
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", str(a), "-t", str(b - a), "-i", f, "-vn", "-af", "ebur128", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+        return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1])
+    dif = suena(24, 38) - suena(2, 16)
+    ok = masterizar.masterizar(f, lambda *a: None)
+    vale("el volumen final no cambia lo que hay entre una parte y otra", ok is not False and abs(suena(24, 38) - suena(2, 16) - dif) < 1.0,
+         "%.1f y ahora %.1f dB" % (dif, suena(24, 38) - suena(2, 16)))
+    est = {"carpetas": [os.path.join(CASA, "boda")], "voz": {"3min": True, "15min": True}}
+    vale("sin quien limpie la voz no se cuenta su tiempo", V.segundos({"15min": 900.0}, est) == 0.0)
+
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     cliente_()
     voz_limpia_()
     volumen_()
+    parejas_()
     escribe_()
     quien_()
     discursos_()

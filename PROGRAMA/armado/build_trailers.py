@@ -15717,6 +15717,25 @@ def _mover_corte(piezas, k, delta, fps, minimo_s=0.8):
     return True
 
 
+QUIEN_HABLA_MAL = 0.2          # con esta parte del trozo ya vista mal por el juez, o su primer segundo, no se enseña
+
+
+def _quien_habla_se_ve_mal(plan, c, a, d):
+    """(26-dic, mejora 3115; VISTO en el de 15 min de una boda: seis segundos de una cabeza tapando todo, que el juez ya había marcado «algo
+    delante») ¿El juez vio mal ese trozo de la toma de quien habla? Entonces su voz sigue sobre la imagen que ya había."""
+    if plan is None or not _mejora(3115):
+        return False
+    try:
+        import juez_plan
+        # (en un largo, plan.vista se calla lo que el juez vio mal de lo que se dice: cuenta con taparlo, y esta imagen no se tapa)
+        sabe, i0 = juez_plan.malos_sabidos(c, VERTICAL), int(a * 2)
+        i1 = max(i0 + 1, int(math.ceil((a + d) * 2)))
+        return i0 in sabe or i0 + 1 in sabe or sum(i in sabe for i in range(i0, i1)) >= QUIEN_HABLA_MAL * (i1 - i0) or \
+            bool(juez_plan.veredicto(plan, c, a, d)["malo"])
+    except Exception:
+        return False
+
+
 def _sincronizar(v, piezas, z0, j, lead, largo, plan, fps):
     """(1.8.7) El plano j pasa a ser el de quien habla, sincronizado con su voz (entra `lead` cuadros despues de que
     empieza la voz: corte J). Deja de verse antes de que la voz termine (corte L): si el plano dura mas, el corte se
@@ -15737,6 +15756,9 @@ def _sincronizar(v, piezas, z0, j, lead, largo, plan, fps):
     d = p["dur_f"] / float(fps)
     malos = plan.vista(c)[0] if plan is not None else []
     if a + d > c["dur"] - 0.15 or any(x < a + d and y > a for x, y in malos):
+        return False
+    if _quien_habla_se_ve_mal(plan, c, a, d):
+        v["tapada"] = True                               # su voz, sobre imágenes de su mismo capítulo (_vestir_voz)
         return False
     p.update({"tipo": c["tipo"], "item": c, "ini": a, "sincro": True, "habla": 1, "voz_tipo": v.get("tipo"),
               "voz_momento": v.get("momento_voz"),
@@ -15769,7 +15791,7 @@ def _otra_vez_quien_habla(v, piezas, z0, largo, plan, fps):
             continue
         t = v["ini"] + (ini[k] - v["pos"]) / float(fps)
         d = p["dur_f"] / float(fps)
-        if t < 0.2 or t + d > c["dur"] - 0.15 or any(x < t + d and y > t for x, y in malos):
+        if t < 0.2 or t + d > c["dur"] - 0.15 or any(x < t + d and y > t for x, y in malos) or _quien_habla_se_ve_mal(plan, c, t, d):
             continue
         p.update({"tipo": c["tipo"], "item": c, "ini": t, "sincro": True, "habla": 2, "voz_tipo": v.get("tipo"),
                   "voz_momento": v.get("momento_voz"),
@@ -16101,9 +16123,48 @@ def _reaccion(v, piezas, z0, j, largo, plan, fps):
     return False
 
 
-def _misma_toma_en_sincro(v, piezas, z0, largo, fps):
+def _otra_de_su_momento(plan, piezas, k, c, fps, suyo=False):
+    """(26-dic, mejora 3115) Otra toma del mismo momento que `c` para el plano k, por donde se ve bien: antes las de su capítulo (bajo la oración de
+    la abuela, la bendición y no la hora loca), la que no se ha usado, con los festejados y la más cercana en la hora. suyo: solo las de su capítulo. La pieza, o None."""
+    d, pegadas = piezas[k]["dur_f"] / float(fps), {id(q.get("item")) for q in piezas[max(0, k - 1):k + 2]}
+    veces = collections.Counter(q["item"].get("ruta") for q in piezas if q.get("item"))
+    hora = lambda x: str(x.get("hora") or "")
+    dia = sorted((x for x in plan.vids if x.get("tipo") == "video" and x.get("momento") == c.get("momento")), key=hora)
+    lugar = {id(x): i for i, x in enumerate(dia)}
+    capitulo = lambda x: (x.get("der") or {}).get("sub")
+    for b in sorted(dia, key=lambda x: (capitulo(x) != capitulo(c), veces[x["ruta"]], not x.get("prota"), abs(lugar[id(x)] - lugar.get(id(c), 0)))):
+        if b is c or id(b) in pegadas or not plan.puede_usar(b) or (suyo and capitulo(b) != capitulo(c)):
+            continue
+        for a0, a1 in plan.utiles(b):
+            t = (a0 + a1 - d) / 2.0
+            if a1 - a0 >= d + 0.2 and not _quien_habla_se_ve_mal(plan, b, t, d):
+                return plan._pieza(b, t, piezas[k]["dur_f"])
+    return None
+
+
+def _vestir_voz(v, piezas, z0, largo, plan, fps):
+    """(26-dic, mejora 3115; VISTO: la oración de la abuela, a la que tapaba una cabeza, sobre una foto de la hora loca) La voz de quien no se
+    puede enseñar va sobre imágenes de su mismo capítulo. Cuántos planos cambió."""
+    c, n, ini = v["item"], 0, _inicios(piezas, z0)
+    sub = (c.get("der") or {}).get("sub")
+    for k, p in enumerate(piezas if sub and plan is not None else ()):
+        if ini[k] + p["dur_f"] < v["pos"] + int(1.0 * fps) or ini[k] > v["pos"] + largo - int(1.5 * fps) or \
+                any(p.get(x) for x in ("en_vivo", "final", "heroe", "sincro", "dron_clave", "rampa")) or \
+                ((p.get("item") or {}).get("der") or {}).get("sub") == sub:
+            continue
+        otra = _otra_de_su_momento(plan, piezas, k, c, fps, suyo=True)
+        if otra is None:
+            continue
+        for clave in ("vel", "relleno", "lento_natural", "conformado", "zoom"):
+            p.pop(clave, None)
+        p.update({x: otra[x] for x in ("tipo", "item", "ini", "momento", "hash") if x in otra})
+        n += 1
+    return n
+
+
+def _misma_toma_en_sincro(v, piezas, z0, largo, fps, plan=None):
     """(1.8.7) Bajo la voz, otro plano de la MISMA toma (otra parte de quien habla) se le veria mover los labios con
-    otras palabras: se pone en el instante que suena (sincronia)."""
+    otras palabras: se pone en el instante que suena (sincronia). (3115) Si ahí se ve mal, otra toma de ese momento."""
     c, n = v["item"], 0
     ini = _inicios(piezas, z0)
     fin_v = v["pos"] + largo
@@ -16114,6 +16175,11 @@ def _misma_toma_en_sincro(v, piezas, z0, largo, fps):
             continue
         t = v["ini"] + (ini[k] - v["pos"]) / float(fps)
         if 0.2 <= t and t + p["dur_f"] / float(fps) <= c["dur"] - 0.2:
+            if not p.get("en_vivo") and _quien_habla_se_ve_mal(plan, c, t, p["dur_f"] / float(fps)):
+                otra = _otra_de_su_momento(plan, piezas, k, c, fps)
+                if otra is not None:
+                    piezas[k] = otra
+                    continue
             p["ini"] = t
             p["sincro"] = True
             for clave in ("vel", "lento_natural", "conformado"):
@@ -16625,7 +16691,9 @@ def ubicar_voces(voces, zonas, plan, fps):
                 if vistas.get(ruta_v, 0) < HABLA_MAX_TOMA and _sincronizar(v, piezas, z0, j, lead, largo, plan, fps):
                     vistas[ruta_v] = vistas.get(ruta_v, 0) + 1
                     _reaccion(v, piezas, z0, j, largo, plan, fps)
-            _misma_toma_en_sincro(v, piezas, z0, largo, fps)
+            _misma_toma_en_sincro(v, piezas, z0, largo, fps, plan)
+            if v.get("tapada"):
+                _vestir_voz(v, piezas, z0, largo, plan, fps)
             ruta_v = v["item"].get("ruta")
             if papel == "historia" and v.get("sincro") and vistas.get(ruta_v, 0) < HABLA_MAX_TOMA and \
                     _otra_vez_quien_habla(v, piezas, z0, largo, plan, fps):
@@ -16737,7 +16805,7 @@ VIVO_SHOWS = set()            # el cuadro donde empieza cada baile en vivo de la
 def bajar_shows(tl):
     """(mejora 2396) Tras nivelar: cada baile en vivo (VIVO_SHOWS), VIVO_SHOW_BAJA_DB más bajo. Devuelve cuántos."""
     n = 0
-    if not VIVO_SHOWS or not _mejora(2396):
+    if not VIVO_SHOWS or not _mejora(2396) or _mejora(3111):     # (3111) ya van 3 dB sobre la música, como todo lo de en vivo
         return 0
     for t in range(1, int(tl.GetTrackCount("audio") or 0) + 1):
         if "VOZ" not in str(tl.GetTrackName("audio", t) or "").upper():

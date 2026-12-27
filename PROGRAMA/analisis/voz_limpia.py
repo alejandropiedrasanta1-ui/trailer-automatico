@@ -87,6 +87,11 @@ def eco_en_todas():
         return False
 
 
+def pareja():
+    """(26-dic, mejora 3110) ¿Se lleva a todos los que hablan en una toma a la misma altura? (voz_archivo.pareja)"""
+    return rutas.mejora(3110)
+
+
 def disponible():
     """¿Está encendida, con el modelo bajado y un Python con torch?"""
     return motor() is not None
@@ -128,7 +133,7 @@ def _wav(cual, ruta, a, b, viva):
     """Dónde queda el tramo limpio: por el archivo (nombre y tamaño, como el resto de lo analizado), la IA que lo limpia, lo
     que se deja del lugar y sus segundos. Si ya hay uno que lo contiene (otro video del mismo evento), ese."""
     seca = "" if not sin_eco(cual) else "+seca" if eco_en_todas() else "+eco"
-    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + seca,
+    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + seca + ("+pareja" if pareja() else ""),
                                      VERSION, RESTO_DB if viva is None else RESTO_VIVO_DB,
                                      "" if viva is None else json.dumps([REACCION_DB, viva]))
     donde, pie = CARPETA if viva is None else CARPETA_VIVO, hashlib.md5(clave.encode("utf-8")).hexdigest()
@@ -140,6 +145,41 @@ def _wav(cual, ruta, a, b, viva):
     except OSError:
         pass
     return os.path.join(donde, "%s_%d_%d.wav" % (pie, round(a * 100), round(b * 100))), a
+
+
+HECHAS = os.path.join(CARPETA, "hechas.json")                  # (mejora 3113) las carpetas de material con sus voces ya limpias
+TARDA = (0.32, 0.16)          # s por segundo de video: uno largo (MEDIDO: 285 s la primera vez en el de 15 min) y una plantilla con voces clave
+
+
+def _hechas():
+    try:
+        with open(HECHAS, encoding="utf-8") as f:
+            return set(json.load(f))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def segundos(salen, est):
+    """(26-dic, mejora 3113; MEDIDO: el de 15 min tardó 18 min y se calculaban 13) Lo que tardará limpiar las voces de esos videos {etiqueta: lo que
+    dura}. 0 si ese material ya las tiene (se guardan) o si las limpia DaVinci."""
+    est = est or {}
+    carpetas = [os.path.normcase(os.path.normpath(c)) for c in est.get("carpetas") or []]
+    if not rutas.mejora(3113) or not modelo() or not carpetas or _hechas() & set(carpetas):
+        return 0.0
+    try:
+        import ia_propia
+        if ia_propia.variante() not in ("win-cuda", "mac-arm64"):
+            return 0.0
+    except Exception:
+        return 0.0
+    voz, s = est.get("voz") or {}, 0.0
+    for e, dura in (salen or {}).items():
+        largo = re.fullmatch(r"(\d+)min|pel[ií]cula", str(e), re.I)
+        if largo:
+            s += TARDA[0] * dura if dura >= 480 and voz.get(str(e), True) is not False else 0.0
+        elif str(e).upper().endswith(" HORIZONTAL") and dura >= 120:
+            s += TARDA[1] * dura if voz.get("3min", True) is not False else 0.0
+    return s
 
 
 def limpiar(pedidos, log=print, vivas=None):
@@ -158,7 +198,7 @@ def limpiar(pedidos, log=print, vivas=None):
         if not os.path.isfile(sale):
             tramos.append({"ruta": ruta, "ini": a, "fin": b, "sale": sale,
                            "resto_db": RESTO_DB if viva is None else RESTO_VIVO_DB, "deja": viva or [],
-                           "deja_db": REACCION_DB})
+                           "deja_db": REACCION_DB, "pareja": pareja()})
     if tramos:
         t0 = time.time()
         for d in {os.path.dirname(t["sale"]) for t in tramos} | {CARPETA}:
@@ -167,6 +207,12 @@ def limpiar(pedidos, log=print, vivas=None):
         if hechos:
             log("Voz limpia: %d de %d tramos en %.0f s (sin la música ni el murmullo de alrededor%s)." % (
                 hechos, len(tramos), time.time() - t0, "; %d con menos eco" % secos if secos else ""))
+        try:                                                 # (mejora 3113) el próximo armado de este material ya no espera por ellas
+            ya = _hechas() | {os.path.normcase(os.path.dirname(os.path.normpath(t["ruta"]))) for t in tramos if hechos}
+            with open(HECHAS, "w", encoding="utf-8") as f:
+                json.dump(sorted(ya)[-200:], f, ensure_ascii=False)
+        except OSError:
+            pass
     return {k: v for k, v in out.items() if os.path.isfile(v[0])}
 
 
