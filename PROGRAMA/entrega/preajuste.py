@@ -41,7 +41,7 @@ _mejora = rutas.mejora
 
 
 def en_4k():
-    """¿Los videos horizontales salen en 4K? La mejora 3151 (apagada de fábrica: la persona, el 1 y el 17-dic, «siempre 1080p»), y nunca en modo liviano.
+    """¿Los videos horizontales salen en 4K? La mejora 3151 (la persona, 27-dic: «Si»; antes, el 1 y el 17-dic, «siempre 1080p»), y nunca en modo liviano.
     TRAILER_4K=0|1 manda. Los verticales van a redes: siempre en HD."""
     if os.environ.get("TRAILER_4K") in ("0", "1"):
         return os.environ["TRAILER_4K"] == "1"
