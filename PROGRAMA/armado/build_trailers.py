@@ -15028,13 +15028,15 @@ def estabilizar(puestos, fps=24, limite_s=None):
         aviso("No se pudo cargar el estabilizador (%s)" % ex)
         return 0
     if est.apagado():                            # (mejora 2503) ninguna toma se estabiliza: ni zoom ni gelatina
-        print("Sin estabilizar las tomas (mejora 2503): van como se grabaron.", flush=True)
+        firmes = sum(1 for p, _x in puestos if p.get("firme"))
+        print("Sin estabilizar en DaVinci (mejora 2503): %s." % (
+            "%d planos entraron ya firmes y los demás van como se grabaron" % firmes if firmes else "van como se grabaron"), flush=True)
         return 0
     # (2-dic, VISTO 3 veces en la línea de 30 min: DaVinci «sin responder» en este paso hasta que el vigía lo cerraba;
     # esa línea lleva momentos en vivo ENTEROS de hasta 7 min y el Transform lleva un keyframe por cuadro: ~11.000 por
     # curva en un plano así, y Fusion se ahogaba. La de 3 min, 11 planos cortos en 5 s) solo planos de hasta
     # ESTAB_MAX_S: lo largo (un discurso, un baile entero) queda como se grabó
-    orden = [(p, x) for p, x in puestos if (p.get("estabilizar") or _tiembla(p, fps)) and p["tipo"] != "foto"
+    orden = [(p, x) for p, x in puestos if (p.get("estabilizar") or _tiembla(p, fps)) and p["tipo"] != "foto" and not p.get("firme")
              and not p.get("vestido") and not _lento_de_verdad(p) and p["dur_f"] / float(fps) <= ESTAB_MAX_S]
     if not orden:
         return 0
@@ -20833,7 +20835,7 @@ def main():
         if not VERTICAL:                                # lo vertical, entero y con los lados llenos
             info["verticales_enteros"] = vestir_verticales(puestos)
         fase("estabilizando las tomas que tiemblan")
-        info["estabilizados"] = estabilizar(puestos, fps)
+        info["estabilizados"] = estabilizar(puestos, fps) + sum(1 for p, _x in puestos if p.get("firme"))      # (3120: las que entraron ya firmes)
         if VERTICAL:                                    # (1.9.1) lo horizontal en 9:16: la franja de lo importante
             try:
                 info["horizontales_9_16"] = adaptar_vertical(puestos, fps, items)

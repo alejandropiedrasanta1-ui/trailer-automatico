@@ -30,14 +30,15 @@ import numpy as np
 import firme
 import rutas
 
-VERSION = 6
+VERSION = 7
 MARGEN_S = 0.7                   # lo que se mira de mas a cada lado (el recorrido no empieza de golpe en el corte)
 ASAS_S = 0.55                    # lo que lleva de mas el archivo: para fundidos y para recortarlo a mano
 RELLENO = True                   # rellenar el borde con cuadros vecinos (flujo optico) donde el recorte no alcanza
 LARGO_MAX_S = 24.0               # hasta aqui se mira la toma entera de una vez; lo mas largo (la entrada, los votos, el vals), por trozos (`medir_larga`)
 LARGA_MAX_S = 180.0              # y lo que pase de esto se queda como se grabo
 TROZO_S = 8.0                    # lo que se lee de cada vez de una toma larga
-TOPE_S = 900.0                   # lo que como mucho se lleva un video: los planos que falten van como se grabaron (y la proxima vez, firmes)
+TOPE_S = 900.0                   # lo que como mucho se lleva un video (o lo que dura, si es mas largo): los planos que falten, los mas
+#                                  cortos, van como se grabaron, y la proxima vez, firmes
 LIBRE_GB = 25.0                  # lo que siempre queda libre en el disco: el render y DaVinci tambien lo necesitan
 QUIETA = (0.45, 3.5)             # temblor y balanceo (px de 1920) por debajo de los que ya esta firme: no se toca
 AREA_MIN = 0.06                  # parte del cuadro que ha de ocupar la persona para seguirla (o para que cuente si tiembla)
@@ -282,8 +283,11 @@ def medir_larga(v, ruta, ini, dur, hilos=4, cola=0.0, tarjeta=(), dur_toma=None)
     s = firme.sonda(ruta)
     a, b = _tramo(s, ini, dur, dur_toma, cola)
     paso, t, T, pares, alto = 1.0 / s["fps"], a, None, [], 0
+    from concurrent.futures import ThreadPoolExecutor
+    lee = ThreadPoolExecutor(1)
+    sig = lee.submit(firme.leer, ruta, t, min(TROZO_S, b - t) + paso, tarjeta=tarjeta, hilos=hilos)
     while True:
-        G, tt = firme.leer(ruta, t, min(TROZO_S, b - t) + paso, tarjeta=tarjeta, hilos=hilos)
+        G, tt = sig.result()
         if G is None:
             break
         alto = G.shape[1]
@@ -294,11 +298,14 @@ def medir_larga(v, ruta, ini, dur, hilos=4, cola=0.0, tarjeta=(), dur_toma=None)
             G, tt = G[i:], tt[i:]
         if len(G) < 2:
             break
-        pares += firme.seguir(G, hilos)
         T = tt if T is None else np.concatenate([T, tt[1:]])
-        if T[-1] >= b - 1.5 * paso:
+        t, fin = T[-1] - 0.4 * paso, T[-1] >= b - 1.5 * paso
+        if not fin:                              # el siguiente se lee mientras se siguen los puntos de este
+            sig = lee.submit(firme.leer, ruta, t, min(TROZO_S, b - t) + paso, tarjeta=tarjeta, hilos=hilos)
+        pares += firme.seguir(G, hilos)
+        if fin:
             break
-        t = T[-1] - 0.4 * paso
+    lee.shutdown(wait=False)
     if T is None or T[-1] < ini + dur - 0.2:
         return None
     n = len(T)
@@ -498,7 +505,7 @@ def decidir(med):
         vueltas.append((None, med["orden"][0]))
     n, hechas = -1, []
     while vueltas:
-        fo, su = vueltas.pop(0)
+        fo, su, desde = (tuple(vueltas.pop(0)) + (0,))[:3]
         n += 1
         if n and time.time() - t0 > DECIDE_S:
             break
@@ -512,7 +519,9 @@ def decidir(med):
         if RELLENO and _mejora(3121) and (t > 0.35 or b > 6.0):     # el recorte no alcanza: con el borde rellenado; si se notara, sin el
             prueba = [(x, firme.EXTRA) for x in planes(med, firme.EXTRA)[0]] + prueba
         no_rellena = False
-        for (modo, z, S), extra in prueba:
+        for q, ((modo, z, S), extra) in enumerate(prueba):
+            if q < desde:
+                continue
             if extra and no_rellena:             # si con un camino el relleno se notaba, con el otro tambien
                 continue
             vale, num, porque = _vale(med, z, S, extra)
@@ -536,13 +545,13 @@ def decidir(med):
                 return d
             intentos.append("%s %d%s: %s" % (modo, n + 1, " con relleno" if extra else "", porque))
             ultimo = {"modo": "NADA", "por": porque, "numeros": num, "intentos": intentos}
-            if porque == "queda mas gelatina":   # con esta lectura, ningun camino: antes que las demas, la que la quitaria (regla de tres)
+            if porque == "queda mas gelatina":   # antes que otro camino con esta lectura, la que la quitaria (regla de tres); y si no, se vuelve
                 g0, g1 = num["gel"]
                 x = med["lectura"] * g0 / (g0 - g1) if abs(g0 - g1) > 0.3 else None
                 if x is not None and -0.02 < x < 0.03 and all(abs(x - l_) > 0.002 for f_, l_ in hechas if f_ == (fo is None)):
                     med["lect"]["t%d" % n] = x
-                    vueltas.insert(0, (fo, "t%d" % n))
-                break
+                    vueltas[:0] = [(fo, "t%d" % n), (fo, su, q + 1)]
+                    break
     return ultimo
 
 
@@ -640,7 +649,8 @@ def decidir_larga(med, ruta, tarjeta=(), hilos=4):
             nums = {"antes": medio([m["antes"] for m in num]), "despues": medio([m["despues"] for m in num if "despues" in m] or [num[0]["antes"]]),
                     "ventanas": "%d de %d" % (bien, len(vent)), "gel": [round(float(np.median([m["gel"][e] for m in num if "gel" in m] or [0.0])), 2) for e in (0, 1)]}
             g0, g1 = [float(np.median([abs(m["gel"][e]) for m in num if "gel" in m] or [0.0])) for e in (0, 1)]
-            if not peor and g1 > max(g0, 0.35) + 0.1:
+            baja = nums["antes"]["tiembla"] - nums["despues"]["tiembla"]           # (como en _vale: medio pixel no se ve si el temblor baja uno)
+            if not peor and g1 > max(g0, 0.35) + 0.1 + min(0.6, 0.5 * max(0.0, baja)):
                 peor = "queda mas gelatina"
             if not peor and bien >= 0.6 * len(vent):
                 d = {"modo": modo, "zoom": z, "S": S, "plan": None, "por": "", "numeros": nums, "intentos": intentos, "curva": med["curva"],
@@ -675,6 +685,28 @@ def _cabe():
         return shutil.disk_usage(d).free > LIBRE_GB * 1e9
     except OSError:
         return True
+
+
+def _limpia_restos():
+    """Los archivos a medio hacer que dejo un armado cortado (cancelar, un apagon): solo los de hace mas de dos horas."""
+    try:
+        for e in os.scandir(carpeta_archivos()):
+            if e.name.endswith(".haciendo.mov") and time.time() - e.stat().st_mtime > 7200:
+                os.remove(e.path)
+    except OSError:
+        pass
+
+
+def _hoy(ruta):
+    """Esa toma, con el nombre que tenga hoy (el armado las renombra en su sitio)."""
+    if ruta and not os.path.isfile(ruta):
+        try:
+            import motor
+            q = motor.nombres_de_hoy().get(os.path.normcase(os.path.abspath(ruta)))
+            return q if q and os.path.isfile(q) else ruta
+        except Exception:
+            pass
+    return ruta
 
 
 def _nombre(ruta, a, idt, i0, n_):
@@ -722,7 +754,7 @@ def _indice(f, ruta):
 def original(ruta):
     """(la toma de la que sale ese archivo corregido, segundo de ella en que empieza); si no es uno, (ruta, 0.0)."""
     x = _json(os.path.join(carpeta(), "indice.json"), {}).get(os.path.basename(ruta or ""))
-    return (x[0], float(x[1])) if x else (ruta, 0.0)
+    return (_hoy(x[0]), float(x[1])) if x else (ruta, 0.0)
 
 
 def original_de(nombre, hay=None):
@@ -731,8 +763,8 @@ def original_de(nombre, hay=None):
     import re
     nombre = os.path.basename(nombre or "")
     x = _json(os.path.join(carpeta(), "indice.json"), {}).get(nombre)
-    if x and os.path.isfile(x[0]):
-        return x[0]
+    if x and os.path.isfile(_hoy(x[0])):
+        return _hoy(x[0])
     m = re.match(r"(.+) - FIRME [\d,]+ S [0-9a-f]{6}( \d+-\d+)?( \(\d+\))?\.mov$", nombre)
     if m:
         for n, d in (hay or {}).items():
@@ -748,11 +780,12 @@ def rehacer(nombres, log=print):
     for n in nombres:
         n = os.path.basename(n)
         x = de.get(n)
-        if not x or not os.path.isfile(x[0]):
+        toma = _hoy(x[0]) if x else ""
+        if not toma or not os.path.isfile(toma):
             continue
-        for t in _memoria(_toma_id(x[0]))["tramos"]:
+        for t in _memoria(_toma_id(toma))["tramos"]:
             if t.get("archivo") and os.path.basename(t["archivo"]) == n:
-                van[n] = {"ruta": x[0], "ini": t["ini"], "dur": t["dur"], "cola": float(t.get("cola") or 0.0), "tipo": t.get("tipo")}
+                van[n] = {"ruta": toma, "ini": t["ini"], "dur": t["dur"], "cola": float(t.get("cola") or 0.0), "tipo": t.get("tipo")}
     if not van:
         return []
     log("Faltan %d tomas firmes: se hacen otra vez (unos %d s)..." % (len(van), 6 * len(van)))
@@ -777,7 +810,7 @@ def quitar_mala(proyecto, motivo, log=print):
         for s in f.GetSubFolderList() or []:
             yield from mira(s)
     for c, nombre in list(mira(proyecto.GetMediaPool().GetRootFolder())):
-        toma, g = (de.get(nombre) or [None])[0], None
+        toma, g = _hoy((de.get(nombre) or [None])[0]), None
         if not toma or not os.path.isfile(toma):
             continue
         idt = _toma_id(toma)
@@ -943,7 +976,7 @@ def _cuantos():
             return 2, 2
     except Exception:
         pass
-    k = max(2, min(6, n // 4))
+    k = max(2, min(8, n // 4))
     return k, max(2, n // (2 * k))
 
 
@@ -961,7 +994,8 @@ def segundos(salen, est):
         cada = 12.0 if rendimiento.liviano() else 5.0
     except Exception:
         return 0.0
-    return sum(min(TOPE_S, cada * float(d) / (5.0 if float(d) >= 480 else 2.2)) for d in salen.values() if d)
+    # (los largos llevan tomas de un minuto: MEDIDO, casi lo que dura el video)
+    return sum(0.9 * float(d) * cada / 5.0 if float(d) >= 480 else min(TOPE_S, cada * float(d) / 2.2) for d in salen.values() if d)
 
 
 def preparar(planos, log=print, paralelo=None, tope_s=None):
@@ -975,7 +1009,9 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
     import shutil
     import tempfile
     import rendimiento
-    t0, tope_s = time.time(), tope_s or TOPE_S
+    # (27-dic, MEDIDO: 878 s en el de 15 min) nunca mas de lo que dura el video, y 15 min para los demas
+    t0, tope_s = time.time(), tope_s or max(TOPE_S, 1.1 * sum(p["dur"] for p in planos if p))
+    _limpia_restos()
     n, hilos = _cuantos()
     n = paralelo or n
     cuenta, porques, nuevos, tareas = {"FONDO": 0, "PERSONA": 0, "NADA": 0}, {}, [0], {}

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """firme_archivo.py - (26-dic) El trozo de una toma ya corregido (firme.py), como archivo de video para la línea.
 
-Lleva TODO lo de la toma para que en DaVinci sea ella misma: su tamaño (la de pie, ya girada; la grabada de cabeza, igual que ella:
-DaVinci no gira esas y el armado ya las pone derechas), su ritmo exacto, su color (los mismos
-valores: se mueve cada plano Y, U y V por su cuenta, sin pasar por RGB), sus etiquetas de color, su audio y su código de tiempo.
+Lleva TODO lo de la toma para que en DaVinci sea ella misma: su tamaño y su giro (ya girada como dice el archivo, tambien la que marca
+180: DaVinci lo aplica, y el armado cuenta con verla asi; 27-dic, VISTO: sin eso, una toma salio de cabeza), su ritmo exacto, su color
+(los mismos valores: se mueve cada plano Y, U y V por su cuenta, sin pasar por RGB), sus etiquetas de color, su audio y su código de tiempo.
 En 10 bits, con la tarjeta si se puede. Un cuadro de la toma = un cuadro del archivo: lo que la línea pide en el cuadro a de la
 toma está en el a - `desde` del archivo.
 """
@@ -82,7 +82,8 @@ def _tc_mas(tc, cuadros, fps):
 def entero(archivo, cuadros, tarjeta=()):
     """Si el archivo se lee de principio a fin sin un error y con todos sus cuadros: DaVinci no saca el video si uno esta roto."""
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-xerror"] + list(tarjeta) + ["-i", archivo, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null",
+        en = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] if tarjeta and _COD["n"] == "hevc_nvenc" else list(tarjeta)      # (sin bajarlos de ella)
+        r = subprocess.run(["ffmpeg", "-v", "error", "-xerror"] + en + ["-i", archivo, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null",
                             "-"], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
         n = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of",
                             "csv=p=0", archivo], capture_output=True, text=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
@@ -169,11 +170,11 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         return (p[:w * h].reshape(h, w), p[w * h:w * h * 5 // 4].reshape(h // 2, w // 2), p[w * h * 5 // 4:].reshape(h // 2, w // 2))
 
     def uno(k, hay):
-        uv = firme.mapa(curva, T[k], lectura, alto, S[k], z, w // 2, h // 2)          # el mismo para los dos planos de color
+        uv = firme.mapa(curva, T[k], lectura, alto, S[k], z, w // 2, h // 2, junto=True)          # el mismo para los dos planos de color
         planos = [firme.cuadro(lambda j, c=c: hay[j][c], k, T, curva, lectura, alto, S[k], z, plan.get(k, ()), cv2.INTER_LINEAR if c else
                                cv2.INTER_CUBIC, cero=(64.0, 512.0, 512.0)[c], tope=None if c else 1023, mapas=uv if c else None)
                   for c in range(3)]
-        return [np.ascontiguousarray(girada(c, s["giro"] if s["giro"] != 180 else 0)) for c in planos]
+        return [np.ascontiguousarray(girada(c, s["giro"])) for c in planos]
 
     def corregir():
         """Varios cuadros a la vez (cada uno, en su hilo), y salen en orden."""
