@@ -2706,6 +2706,19 @@ registrar(3093, "Si se pierde la carpeta oculta, vuelve desde METADATOS", True,
           "se busca solo en la oculta y en el programa")
 registrar(3094, "El catálogo del material, con la imagen de cada archivo", True,
           "(26-dic) una página que se abre sin internet; cada imagen se saca una vez, de fondo mientras se arma. Apagada, sin catálogo")
+registrar(3160, "Un anillo se abre al cambiar de capítulo", True,
+          "(27-dic, la persona: «mejora los motion graphics en las plantillas») al pasar de los preparativos a la ceremonia, o de la ceremonia a la fiesta, una línea "
+          "fina dibuja un anillo que se abre: por dentro ya se ve el plano siguiente. Nunca cruza una cara. Apagada, un corte, como antes")
+registrar(3161, "Mosaico en la fiesta", True,
+          "(27-dic, la persona: «mejora los motion graphics en las plantillas») cuatro imágenes entran al golpe de la canción alrededor del video, que sigue vivo en "
+          "medio, y se apartan para dejar el plano siguiente a pantalla completa. Una vez por video, y otras imágenes, no las que ya salen. Apagada, no sale")
+registrar(3162, "Las iniciales, escritas a pluma", True,
+          "(27-dic, la persona: «mejora los motion graphics en las plantillas») las iniciales de los novios (o la de la festejada) dentro de su anillo, sobre la "
+          "fachada o una toma aérea, donde no hay nadie. Solo si el evento tiene los nombres. Apagada, no sale")
+registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
+          "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
+          "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
+          "Apagada, solo lo que diga la IA grande")
 registrar(3110, "Todos los que hablan, a la misma altura", True,
           "(26-dic, MEDIDO en el video de 15 min de una boda: en la misma toma, los votos 9 dB por debajo del sacerdote) al limpiar una voz, quien habló "
           "lejos del micrófono se sube hasta donde está el otro, sin tocar los acentos de cada frase. Apagada, un solo volumen para toda la toma")

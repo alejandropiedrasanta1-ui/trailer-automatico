@@ -1973,6 +1973,7 @@ class _Fresco:
     def adelantar(self, trozos, dudosos=()):
         """(mejora 2527) Antes del recorrido: los cuadros de todos los trozos [(it, a, l)] del plan, de una vez.
         dudosos: (2548) los trozos con UNA duda (hay_duda): lo que se les mide aparte, a la vez en otros hilos."""
+        self._medir_gente(trozos, True)              # (3163) si a la gente que manda se le ve la cabeza; lo primero, con la tarjeta aún libre
         if self.linea == "v" and _activa(2600):      # (2600) las franjas de todos, a la vez
             try:
                 self._medir_franjas([(it, a, l) for it, a, l in trozos
@@ -2066,6 +2067,11 @@ class _Fresco:
             m = self.flojo(it, a, l)
             if m and candidato:
                 self.rechazos[(it or {}).get("ruta")] += 1
+        if not m and candidato:                      # (3163) un recambio que gustó: ¿se les ve la cabeza?
+            self._medir_gente([(crudo, a, l)])
+            m = self._sin_cabeza(crudo, it, a, l)
+            if m:
+                self.rechazos[(it or {}).get("ruta")] += 1
         if m or not self.estricto or not _activa(2537):
             return m
         ruta = (it or {}).get("ruta")
@@ -2084,7 +2090,9 @@ class _Fresco:
         cabeza) El motivo si una toma de pie en una línea horizontal le enseña la cabeza entera menos de PIE_ENTERA de lo medido en
         ese trozo; «» si se ve bien o no se sabe. No mide nada: _medir_de_pie ya lo dejó en la memoria."""
         r = (it or {}).get("_recorte")
-        if self.linea != "h" or not r or r[0] != "y" or l <= 0 or not _activa(2857):
+        if not r:
+            return self._sin_cabeza(crudo, it, a, l)
+        if self.linea != "h" or r[0] != "y" or l <= 0 or not _activa(2857):
             return ""
         mem, toma, ve, n = _memoria(), self._toma(crudo), 0.0, 0
         for k in range(int(math.ceil((a + 0.05) * 2)), int(math.floor((a + l - 0.05) * 2)) + 1):
@@ -2096,6 +2104,64 @@ class _Fresco:
             if _se_ve_en(h0, h1, r[2], r[1]):        # (en la orilla de la toma sale a medias)
                 ve += 0.5 if x0 <= PIE_ORILLA or x1 >= 1.0 - PIE_ORILLA else 1.0
         return "cortada o de espaldas" if n >= 2 and ve < PIE_ENTERA * n else ""
+
+    def _medir_gente(self, trozos, soltar=False):
+        """(27-dic, mejora 3163) Mide y recuerda, donde haga falta, si a la gente que manda se le ve la cabeza (cabezas.cuadros: «mov|gen|toma|segundo» →
+        [cuánta no la enseña, lo presente que hay alguien]). Solo de lo que se ve entero y solo en lo que el plan elige. soltar: deja la tarjeta al acabar."""
+        if not _activa(3163) or not self._con_motores():
+            return
+        try:
+            import concurrent.futures
+            import cabezas
+            import orientacion
+            faltan, mem = {}, _memoria()
+            for it, a, l in trozos:
+                if l <= 0 or not it or it.get("tipo") != "video" or not it.get("ruta") or it.get("ladeada") or it.get("girar") or not self._esta(it["ruta"]) \
+                        or "_recorte" in it or (self.linea is not None and bool(it.get("horizontal", True)) == (self.linea == "v")):
+                    continue
+                for t in _tiempos_de_gente(a, l):
+                    k = "mov|gen|%s|%.1f" % (self._toma(it), t)
+                    if k not in mem:
+                        faltan[k] = (it["ruta"], t)
+            if not faltan or not cabezas.disponible(3163):
+                return
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+                van = [(k, im) for k, im in zip(faltan, ex.map(lambda x: orientacion._cuadro(x[0], x[1], PIE_LADO), faltan.values())) if im is not None]
+            for (k, _im), v in zip(van, cabezas.cuadros([im for _k, im in van], self.log)):
+                if v is not None:
+                    mem[k], _MEM["nueva"] = v, True
+            if soltar and self.grande is None:       # la IA grande aún no está: que encuentre el sitio libre
+                cabezas.soltar()
+        except Exception:
+            pass
+
+    def _sin_cabeza(self, crudo, it, a, l):
+        """(27-dic, mejora 3163; VISTO en la Horizontal 2 de la boda 62, 1:04: el papá y la novia entrando a la iglesia, del cuello para abajo, y a los 20 s la
+        cámara cruzando una pared con un muchacho cortado en la orilla: así se grabó, y a la IA grande le gustaba) El motivo si en GENTE_PARTE del trozo la gente
+        que manda no enseña la cabeza, o si la cámara pasa de una persona a otra por donde no hay nadie. «» si se ve bien, si nadie es grande, si lo que se
+        mira es un detalle o el lugar, o si no se sabe. No mide nada: _medir_gente ya lo dejó en la memoria."""
+        if l <= 0 or not crudo or crudo.get("tipo") != "video" or not _activa(3163) or                 (self.linea is not None and bool(crudo.get("horizontal", True)) == (self.linea == "v")):
+            return ""
+        mem, toma, vs = _memoria(), self._toma(crudo), []
+        for t in (k / 2.0 for k in range(int(math.ceil((a + 0.05) * 2)), int(math.floor((a + l - 0.05) * 2)) + 1)):
+            v = mem.get("mov|gen|%s|%.1f" % (toma, t))
+            if v and len(v) == 2:
+                vs.append((t, float(v[0]), float(v[1])))
+        if len(vs) < 2:
+            return ""
+        if sum(1 for _t, f, _p in vs if f >= GENTE_FUERA) >= GENTE_PARTE * len(vs):
+            suyos = self._sujetos(it, a, l)
+            cosa = sum(1 for s in suyos if s in ("detalle", "lugar"))
+            return "" if suyos and 2 * cosa > len(suyos) else "sin cabeza"
+        vacios = [k for k, (_t, _f, p) in enumerate(vs) if p < GENTE_NADIE]
+        # alguien grande al principio o al final, y en medio nadie: la cámara iba de uno a otro
+        return "sin nadie" if len(vs) >= 3 and 2 * len(vacios) >= len(vs) and any(f >= 0 for _t, f, _p in vs) and any(0 < k < len(vs) - 1 for k in vacios) \
+            and (vs[0][1] >= 0 or vs[-1][1] >= 0) else ""
+
+    def _sujetos(self, it, a, l):
+        """[«festejada», «detalle», «lugar»…] lo que el juez de cuadros dijo que se mira en cada cuadro que ya vio de ese trozo."""
+        vs = [_memoria().get(self._clave(it, k / 10.0)) for k in range(int((a - 0.6) * 10), int((a + l + 0.6) * 10) + 1)]
+        return [str(v[3]) for v in vs if v and len(v) > 3 and v[3]]
 
     def vale_de_recambio(self, plan, w, x, l):
         """¿Se puede proponer ese trozo como recambio, con lo que YA se sabe de él? No mira nada nuevo. (24-dic, MEDIDO: un plan
@@ -2110,7 +2176,7 @@ class _Fresco:
             r = ya[k] = bool(
                 veredicto(plan, w, x, l)["limpio"]
                 and not (_activa(2537) and (self.mancha(w, x, l) or self.cubierto(w, x, l)))
-                and not (self._franja_sin_nadie(w, x, l) or self._no_cuadra(w)))
+                and not (self._franja_sin_nadie(w, x, l) or self._no_cuadra(w) or self._sin_cabeza(w, w, x, l)))
         return r
 
     def _franja_sin_nadie(self, it, a, l):
@@ -2688,6 +2754,17 @@ FORMATO_CABEZAS = {"type": "object", "properties": {
     "heads": {"type": "array", "maxItems": 4, "items": {"type": "object", "properties": {
         "box_2d": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}}, "required": ["box_2d"]}}},
     "required": ["about", "heads"]}
+
+
+GENTE_CADA_S, GENTE_MIRADAS = 0.5, 4  # (3163) en cuántos cuadros de un trozo se mira si a la gente se le ve la cabeza
+GENTE_FUERA, GENTE_PARTE = 0.5, 0.6   # un cuadro sin cabezas: la mitad de la gente que manda; un trozo: esta parte de sus cuadros
+GENTE_NADIE = 0.3                     # por debajo, hacia el medio del cuadro no hay nadie
+
+
+def _tiempos_de_gente(a, l):
+    """Los segundos de un trozo en que se mira a la gente: los de la rejilla de su TOMA (así otro trozo que lo pise encuentra lo ya mirado), repartidos."""
+    ts = tiempos_lento(a, l, GENTE_CADA_S)
+    return ts if len(ts) <= GENTE_MIRADAS else [ts[int(round(i * (len(ts) - 1) / (GENTE_MIRADAS - 1.0)))] for i in range(GENTE_MIRADAS)]
 
 
 def _tiempos_de_pie(a, l):
