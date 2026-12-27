@@ -127,3 +127,14 @@ if __name__ == "__main__":
         with open(SALE, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"formato": 1, "base": json.load(open(os.path.join(PROG, "config", "ia.json"), encoding="utf-8"))["base"], "ias": ias}, f, ensure_ascii=False, indent=1)
         print("escrito", SALE)
+        # y al instalador, cuántas son y cuánto ocupan en cada equipo: lo dice en su primera pantalla, antes de copiar nada
+        import ia_origen
+        dice = ";".join("%s=%d,%d" % (n, len(v), sum(ia_origen.ocupa(i) for i in v)) for n in ("w0", "w4", "w6", "w10", "w12") for v in [[i for i in ias if n in i["en"] and not i.get("cerrado")]])
+        cs = os.path.join(PROG, "compilar", "windows", "Instalador.cs")
+        with open(cs, encoding="utf-8-sig", newline="") as f:
+            t = f.read()
+        t2 = re.sub(r'(IAS_DE_INTERNET = ")[^"]*(")', lambda m: m.group(1) + dice + m.group(2), t)
+        if t2 != t:
+            with open(cs, "w", encoding="utf-8-sig" if open(cs, "rb").read(3) == b"\xef\xbb\xbf" else "utf-8", newline="") as f:
+                f.write(t2)
+        print("al instalador:", dice)

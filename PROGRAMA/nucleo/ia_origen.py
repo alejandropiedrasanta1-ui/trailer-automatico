@@ -47,6 +47,11 @@ def _pesa(ia):
     return sum(a["tam"] for a in ia.get("archivos") or ia.get("zips") or [])
 
 
+def ocupa(ia):
+    """Lo que ocupa ya puesta: un motor viene empacado, y mientras se abre están las dos cosas a la vez."""
+    return _pesa(ia) * (3 if ia["id"].startswith("motor_c") else 2 if ia.get("zips") else 1)
+
+
 def _sitio(ia):
     return os.path.join(CARPETA, *ia["carpeta"].split("/"))
 
@@ -62,7 +67,14 @@ def puesta(ia, reg=None, paquete=()):
         return os.path.isdir(d) and ((_registro() if reg is None else reg).get(ia["id"]) == _huella(ia) or
                                      ya.get("huella") == ia_propia._huella(ia["zips"][0]) if len(ia["zips"]) == 1 else
                                      (_registro() if reg is None else reg).get(ia["id"]) == _huella(ia))
-    return all(os.path.isfile(os.path.join(d, *a["nombre"].split("/"))) and os.path.getsize(os.path.join(d, *a["nombre"].split("/"))) == a["tam"] for a in ia["archivos"])
+    if all(os.path.isfile(os.path.join(d, *a["nombre"].split("/"))) and os.path.getsize(os.path.join(d, *a["nombre"].split("/"))) == a["tam"] for a in ia["archivos"]):
+        return True
+    # en un equipo que ya las tenía (la PC de la persona, 67 GB) muchas están aligeradas, con sus pesos a 16 bits: no se bajan otra vez. En su sitio solo
+    # hay carpetas enteras: lo que está a medias vive en «bajando» (lo de aquí, archivo a archivo, lleva su cuenta en REGISTRO)
+    if (_registro() if reg is None else reg).get(ia["id"]) or os.path.isdir(os.path.join(BAJANDO, ia["id"])):
+        return False
+    hay = sum(os.path.getsize(os.path.join(r, f)) for r, _d, fs in os.walk(d) for f in fs) if os.path.isdir(d) else 0
+    return hay >= 0.45 * _pesa(ia) > 0
 
 
 def de_aqui():
@@ -83,7 +95,7 @@ def cuanto():
     import paquete_ia
     ias = falta()
     red = sum(_pesa(ia) for ia in ias)
-    ocupan = sum(_pesa(ia) * (3 if ia["id"].startswith("motor_c") else 2 if ia.get("zips") else 1) for ia in ias)      # (los motores, empacados y ya abiertos)
+    ocupan = sum(ocupa(ia) for ia in ias)
     libres = paquete_ia._libres()
     return ocupan, libres, 0, red, len(ias), len(de_aqui()), max(0, ocupan + paquete_ia.MARGEN - libres) if ocupan else 0
 

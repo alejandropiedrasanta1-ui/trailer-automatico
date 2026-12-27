@@ -437,7 +437,11 @@ static class Instalador
     public static void DondeEstaba() { Destino = Antes; Casa = CasaAntes; }
 
     // ------------------------------------------------------------------ las IA (compilar/CONTRATO_IAS.md)
-    /// <summary>¿Trae las IA? Solo si su carpeta está al lado: si no, ni se nombran, ni se ofrecen, ni se bajan (son 43 GB).</summary>
+    /// <summary>(27-dic, la persona: «que el instalador de verdad descargue las IA locales») Sin su carpeta al lado, el instalador las baja de su página oficial
+    /// (nucleo/ia_origen.py). Cuántas son y cuánto ocupan en cada equipo: «nivel=cuántas,bytes»; lo escribe compilar/ia/origenes.py, no se toca a mano.</summary>
+    static readonly string IAS_DE_INTERNET = "w0=10,9128248548;w4=10,14983139724;w6=18,26691151335;w10=24,42678647978;w12=26,53398055511";
+    public static bool IAsDeInternet = false;                                         // no hay carpeta IA: salen de internet, durante la instalación
+    /// <summary>¿Van las IA? Con su carpeta al lado o, si no, de internet.</summary>
     public static bool ConIAs { get { return (!PRUEBA || Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_IAS") == "1") && ResumenIAs() != null; } }
 
     /// <summary>(25-dic) No todas van en todos: las que este equipo puede mover. Tiene que dar SIEMPRE lo mismo que paquete_ia.nivel(), que es quien las pone (si no,
@@ -553,6 +557,12 @@ static class Instalador
                 if (!dice.TryGetValue("ias_" + nivel, out n)) dice.TryGetValue("ias", out n);
                 if (b > 0) return resumenIAs = new long[] { n, b };
             }
+            foreach (string x in IAS_DE_INTERNET.Split(';'))
+            {
+                string[] p = x.Split('=', ',');
+                long n, b;
+                if (p.Length == 3 && p[0] == NivelIAs() && long.TryParse(p[1], out n) && long.TryParse(p[2], out b) && b > 0) { IAsDeInternet = true; return resumenIAs = new long[] { n, b }; }
+            }
         }
         catch { }
         return null;
@@ -578,7 +588,7 @@ static class Instalador
         long[] r = ConIAs ? ResumenIAs() : null;
         if (r == null) return 0;
         foreach (string d in new string[] { casa == null ? null : Path.Combine(casa, "Datos"), CasaAntes == null ? null : Path.Combine(CasaAntes, "Datos"), DatosViejos() })
-            if (d != null && File.Exists(Path.Combine(d, "ia", "paquete.json"))) return 0;
+            if (d != null && (File.Exists(Path.Combine(d, "ia", "paquete.json")) || File.Exists(Path.Combine(d, "ia", "origen.json")) || File.Exists(Path.Combine(d, "ia", "instalado.json")))) return 0;
         return Math.Max(0, r[1] - iasAntes) + 3 * GB;
     }
 
@@ -1534,6 +1544,7 @@ static class Instalador
         FalloIA = null;
         P(v, paso, EstadoPaso.EnCurso, 0);
         if (dejarlo) { FalloIA = new string[] { "cancelado", "0", "" }; P(v, paso, EstadoPaso.Omitido, -1); return; }      // (cerró la ventana antes de llegar aquí)
+        if (IAsDeInternet && v != null) DeInternetSi = true;      // (27-dic) lo dijo la primera pantalla, con su tamaño: se bajan ahora. En silencio, no: nadie se queda horas sin programa
         if (!DeInternetSi)                                       // ¿están todas junto al instalador (o en otro disco)? Bajar decenas de GB no se hace sin preguntar
         {
             string c = Tarea(exe, "cuanto_ias", 120, null, paso, aqui);
