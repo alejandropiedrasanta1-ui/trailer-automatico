@@ -49,6 +49,7 @@ DE_ESCENA = {"RAMO VUELA": (0.0, 7.0, 40, 9), "ENTRAN": (1.0, 4.0, 60, 9), "APLA
 DE_GRAFICO = {"LAPIZ": (-6.0, 0.0), "BRILLO": (-4.0, 0.25), "COLUMNA IZQUIERDA": (0.0, 0.08), "COLUMNA CENTRO": (0.0, 0.08), "COLUMNA DERECHA": (0.0, 0.08)}
 PISTA_GRAFICOS = "SONIDO DE LOS GRAFICOS"
 LARGO_CADA_S = 90                     # en un largo, el mismo sonido otra vez, como poco tras esto…
+LARGO_LEJOS_S = 6.0                   # …ni a esto de otro sonido de gente que el programa ya puso ahí (VISTO: dos aplausos seguidos al entrar)
 LARGO_MIN_S = 2.4                     # …y ninguno más corto que esto (VISTO: un vítor de un segundo, cortado)
 SE_OYO = 0.6                          # …y lo de gente celebrando, si el oído lo oyó así de claro en ese trozo (sfx.OIDO_SFX_MIN)
 ULTIMO = []                           # los segundos de lo que se puso (para no encimarle un aire de cambio de capítulo)
@@ -331,13 +332,22 @@ def guion_de_largo(planos, dura, hay, evitar=()):
     return out
 
 
+def _se_ve_el_texto(tl, fps, t):
+    """¿Sigue encendida la frase que se escribió en ese segundo? En un largo, lo último de los textos apaga el que queda pegado a otro: sin él, sin lápiz."""
+    st = tl.GetStartFrame()
+    for k in range(2, int(tl.GetTrackCount("video") or 1) + 1):
+        if any(abs((x.GetStart() - st) / float(fps) - t) <= 0.1 and x.GetClipEnabled() for x in tl.GetItemListInTrack("video", k) or []):
+            return True
+    return False
+
+
 def de_largo(tl, mp, carpeta, fps, planos, graficos=(), a_mano=(), voces=(), log=print):
     """(27-dic, 3106 en los largos) Tras la mezcla: el lápiz de las frases que se escriben, el brillo de cada marco, un aire por columna y, solo donde manda la
     música, lo que se ve. planos: los de graficos_mov.planos_de_largo; voces: [(a, b)] en segundos. {tipo: cuántos}."""
     musica, cuenta = musica_de_la_linea(tl, fps), {}
     vivos = [(q["a"] / float(fps), q["b"] / float(fps)) for q in planos if q["vivo"] and not q["foto"]]
     evitar = sorted(list(voces) + vivos)
-    pide = [("LAPIZ", t + 0.08, e) for t, _n, mano, e in a_mano if mano]
+    pide = [("LAPIZ", t + 0.08, e) for t, _n, mano, e in a_mano if mano and _se_ve_el_texto(tl, fps, t)]
     for que, t, _n, gs in graficos or ():
         pide += [("BRILLO", t + 0.15, 1.8)] if que.startswith("marco") else [("COLUMNA " + n_c, t + g_, 0.9) for n_c, g_ in zip(("IZQUIERDA", "CENTRO", "DERECHA"), gs)]
     if pide:
@@ -346,7 +356,7 @@ def de_largo(tl, mp, carpeta, fps, planos, graficos=(), a_mano=(), voces=(), log
     st = tl.GetStartFrame()
     for t in range(1, int(tl.GetTrackCount("audio") or 0) + 1):
         if str(tl.GetTrackName("audio", t) or "").upper().startswith("SFX") and "WHOOSH" not in str(tl.GetTrackName("audio", t) or "").upper():
-            evitar += [((x.GetStart() - st) / float(fps), (x.GetEnd() - st) / float(fps)) for x in tl.GetItemListInTrack("audio", t) or []]
+            evitar += [((x.GetStart() - st) / float(fps) - LARGO_LEJOS_S, (x.GetEnd() - st) / float(fps) + LARGO_LEJOS_S) for x in tl.GetItemListInTrack("audio", t) or []]
     linea = [(q["a"] / float(fps), q["dur"], q["it"], q["s0"], None if q["foto"] else not q["vivo"]) for q in planos if q["zona"] != "APERTURA"]
     if linea:
         van = guion_de_largo(linea, max(t + d for t, d, _i, _s, _m in linea), familias(), sorted(evitar))

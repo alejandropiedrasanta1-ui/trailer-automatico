@@ -3229,6 +3229,19 @@ def _de_otra_hora_en(piezas, k, g):
     return f
 
 
+def _de_su_lado(plan, p):
+    """(27-dic, mejora 3103) vale(pieza): en un largo, un plano de la fiesta se cambia por otro de la fiesta, y uno de antes (la bendición en la casa, que
+    también es de FIESTA) por otro de antes. Es lo último que cambia planos: después nadie más lo mira."""
+    try:
+        if not plan.es_largo() or not _activa(3103):
+            return lambda _n: True
+        import largos_vivos
+        antes = largos_vivos.de_antes(p.get("item"))
+        return lambda n: largos_vivos.de_antes(n.get("item")) == antes
+    except Exception:
+        return lambda _n: True
+
+
 def _en_su_rato(plan, piezas, k, fps, g, fresco, evitar=(), vale=None):
     """(mejoras 2806 y 2807) El recambio del plano k que además no descoloque el día (_desordena y _de_otra_hora) y que pase `vale` si se da. (la pieza, None) o (None, un recambio bueno pero de otro rato)."""
     antes, fuera, otro = g["_estado_plan"](plan), set(evitar), None
@@ -4847,8 +4860,8 @@ def lo_no_visto(zonas, plan, fps, g, log=None):
 
     def recambio(ps, k):
         """Otro trozo que pase el juez, a su hora; con NO_VISTO_CUADROS miradas nuevas ya gastadas, solo de lo que él conoce."""
-        conocido = fresco.pedidos >= NO_VISTO_CUADROS
-        f, vale = (sabe_, lambda n: sabe_.visto(n["item"], *ventana(n))) if conocido else (fresco, None)
+        conocido, lado = fresco.pedidos >= NO_VISTO_CUADROS, _de_su_lado(plan, ps[k])
+        f, vale = (sabe_, lambda n: lado(n) and sabe_.visto(n["item"], *ventana(n))) if conocido else (fresco, lado)
         nueva, otro = _en_su_rato(plan, ps, k, fps, g, f, vale=vale)
         if nueva is None and otro is not None and not conocido and not plan.es_largo():
             nueva = _otro_que_pase(plan, ps, k, fps, g, f)       # en 1 y 3 min, mejor otro rato que un plano malo
