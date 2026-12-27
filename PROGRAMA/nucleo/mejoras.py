@@ -1315,6 +1315,12 @@ registrar(3108, "Un marco fino que se dibuja solo", True,
           "(27-dic) una línea blanca rodea la imagen y se va, con un icono de línea en medio: anillos en los votos, copas en el brindis, un corazón o una corona "
           "en los preparativos. Uno por capítulo (en un reel, uno), nunca sobre un texto. En los de 15, 30 y 45 min, al entrar cada una de esas escenas, en "
           "un plano que no vaya en vivo")
+registrar(3151, "Los videos horizontales, en 4K de verdad", False,
+          "(27-dic, la persona: «mejora la calidad del video») el material es 4K y el video salía en 1080p. Encendida, la línea entera se renderiza en 4K: más "
+          "detalle en la piel, la ropa y las flores. Pesa el doble y tarda casi igual. Los verticales, para redes, siguen en HD. En un equipo modesto no entra")
+registrar(3150, "Las tomas de pie llenan la pantalla en los videos largos", True,
+          "(27-dic, la persona: «mejora la calidad del video») lo grabado con el celular de pie llena la pantalla a la altura de la cara, como en las plantillas "
+          "cortas. Antes entraba entero y DaVinci estiraba los lados: brazos y piernas hechos una mancha. Una toma en 4K no pierde nitidez. Apagada, como antes")
 registrar(3130, "El de 45 min, sin la tarjeta final en medio del baile", True,
           "(27-dic, VISTO) el de 45 min se arma sobre la línea de 30, y su tarjeta con los nombres y la fecha salía en 29:53, encima del primer baile, con su "
           "brillo. Todos acaban en una toma que se funde a negro: esa tarjeta sobra. Apagada, como antes")

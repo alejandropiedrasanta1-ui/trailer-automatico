@@ -14253,6 +14253,7 @@ def fotos_que_caben(puestos, fps, mp, tl):
 # de DaVinci (visto el 2026-11-16: «Resolve FX/ResolveFX – Estilizado/Relleno»); en otro idioma no se encuentra y los
 # verticales siguen recortados + Smart Reframe.
 RELLENO_LADOS = ("blanking fill", "relleno")
+DE_PIE_LLENA_MIN = 1000       # (mejora 3150) lo angosto de una toma de pie desde donde llenar la pantalla no la deja blanda (la de 720, entera)
 
 
 def _efecto_relleno():
@@ -14295,6 +14296,40 @@ def enderezar(p, x):
         return False
 
 
+def de_pie_llenas(puestos, fps, items):
+    """(27-dic, mejora 3150; la persona: «mejora la calidad del video»; VISTO en los de 15, 30 y 45 min de la boda 62: el «Relleno» de DaVinci
+    estiraba a los lados los brazos y las piernas de quien sale en la toma de pie, 9 planos en el de 15) Lo grabado de pie LLENA la pantalla, a la altura de
+    la cara, como en las plantillas cortas (2608: juez_plan.de_pie y armar_ref._a_la_cara). No pierde nitidez: de un celular en 4K se ven 2160 x 1215 puntos,
+    más que los 1920 x 1080 del video. Devuelve cuántas; lo que no se pueda sigue como antes (vestir_verticales)."""
+    if VERTICAL or not _mejora(3150):
+        return 0
+    van = [(p, x) for p, x in puestos if p["tipo"] != "foto" and not p["item"].get("horizontal", True) and not p["item"].get("ladeada")
+           and not p.get("vestido") and min(float(p["item"].get("ancho") or 0), float(p["item"].get("alto") or 0)) >= DE_PIE_LLENA_MIN]
+    if not van:
+        return 0
+    try:
+        import armar_ref
+        import juez_plan
+        trozos = [(p["item"], _se_ve(p, fps)[0], max(0.2, _se_ve(p, fps)[1] - _se_ve(p, fps)[0])) for p, _x in van]
+        centros = juez_plan.de_pie(trozos, items or (), TIPO_EVENTO, print)
+    except Exception as ex:
+        aviso("las tomas de pie van enteras, con los lados llenos (%s)" % ex)
+        return 0
+    n = 0
+    for (p, x), c in zip(van, centros):
+        try:
+            if not x.SetProperty("Scaling", resolve.SCALE_FILL) and not x.SetProperties({"Scaling": resolve.SCALE_FILL}):
+                continue
+            if abs(c - 0.5) >= 0.01:
+                armar_ref._a_la_cara(x, p["item"], c, 1920.0, 1080.0)
+            p["vestido"], p["llena"], p["estabilizar"] = True, round(c, 3), False
+            p.pop("zoom", None)
+            n += 1
+        except Exception:
+            pass
+    return n
+
+
 def vestir_verticales(puestos):
     """Lo grabado en vertical dentro de la linea horizontal entra ENTERO (ajustado al alto: no se le corta la cabeza
     ni los pies a nadie) y los lados se llenan con su propia imagen ampliada y desenfocada (ResolveFX Blanking Fill),
@@ -14306,6 +14341,8 @@ def vestir_verticales(puestos):
             continue
         if p["tipo"] != "foto" and p["item"].get("ladeada"):
             enderezar(p, x)
+            continue
+        if p.get("llena"):                           # (3150) ya llena la pantalla, a la altura de la cara
             continue
         if efecto is None:
             efecto = _efecto_relleno() or ""
@@ -20857,6 +20894,9 @@ def main():
         info["camara_lenta"] = sum(1 for p, _ in puestos if p.get("lento_ok") and not p.get("conformado"))
         info["fotos_relleno"] = sum(1 for p, _ in puestos if p.get("relleno"))
         if not VERTICAL:                                # lo vertical, entero y con los lados llenos
+            info["de_pie_llenas"] = de_pie_llenas(puestos, fps, items)
+            if info["de_pie_llenas"]:
+                print("   %d tomas de pie llenan la pantalla, a la altura de la cara (sin los lados estirados)." % info["de_pie_llenas"])
             info["verticales_enteros"] = vestir_verticales(puestos)
         fase("estabilizando las tomas que tiemblan")
         info["estabilizados"] = estabilizar(puestos, fps) + sum(1 for p, _x in puestos if p.get("firme"))      # (3120: las que entraron ya firmes)
@@ -21230,6 +21270,8 @@ def main():
                 try:
                     import motor as _motor
                     k4 = bool(_motor.leer_estado().get("entrega_4k"))
+                    if not tam_v and _modulo("preajuste").en_4k():      # (3151) 4K de verdad: la línea entera, no la imagen agrandada
+                        k4 = _modulo("preajuste").linea_en_4k(tl, aviso)
                 except Exception:
                     pass
                 if k4:

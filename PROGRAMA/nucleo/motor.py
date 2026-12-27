@@ -966,7 +966,15 @@ class SinDormir:
 # de cuando DaVinci sacaba ~9,6 Mb/s) y x2,5 en 4K: el chequeo de espacio se quedaba corto.
 GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53, "pelicula": 3.7, "45min": 8.3}   # la película: 20 min
 GB_3MIN_PLANTILLA = 0.555
-FACTOR_4K = 3.2
+FACTOR_4K = 2.0                 # (27-dic, MEDIDO: los mismos siete trozos, 19,6 MB en 1080p y 39,3 en 4K de verdad con «H.265 Master»)
+
+
+def _en_4k():
+    try:
+        import preajuste
+        return preajuste.en_4k()
+    except Exception:
+        return False
 
 
 def gb_video(version, cuatro_k=False, tres_referencia=True):
@@ -988,7 +996,7 @@ def espacio_para_render(versiones):
         d = os.path.dirname(d)
     libre = shutil.disk_usage(d or rutas.BASE).free / 1e9
     est = leer_estado()
-    return libre, sum(gb_video(v, bool(est.get("entrega_4k")), est.get("tres_min_referencia") is True)
+    return libre, sum(gb_video(v, bool(est.get("entrega_4k")) or _en_4k(), est.get("tres_min_referencia") is True)
                       for v in versiones or VERSIONES) * 2 + 1.0
 
 
@@ -4266,7 +4274,8 @@ def encolar_render(project, tl, evento):
     try:                                         # (1.9.28) el preajuste de entrega (entrega/preajuste.py)
         import preajuste
         r = _conexion_viva() or _dvr().scriptapp("Resolve")
-        preajuste.poner(r, project, bool(leer_estado().get("entrega_4k")))
+        k4 = w > h and preajuste.en_4k() and preajuste.linea_en_4k(tl)      # (3151) lo editado, igual que lo armado
+        preajuste.poner(r, project, k4 or bool(leer_estado().get("entrega_4k")))
     except Exception:
         pass
     project.SetRenderSettings(ajustes)

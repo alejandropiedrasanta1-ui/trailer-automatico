@@ -9273,7 +9273,10 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             project.DeleteRenderJob(job.get("JobId"))
     try:                                   # (1.9.28) el preajuste de entrega, como las versiones (entrega/preajuste.py)
         import preajuste
-        preajuste.poner(resolve, project, False, log)
+        k4 = ancho > alto and preajuste.en_4k() and preajuste.linea_en_4k(tl, log)
+        if k4:
+            ancho, alto = 3840, 2160
+        preajuste.poner(resolve, project, k4, log)
     except Exception:
         pass
     project.SetRenderSettings({"SelectAllFrames": False, "MarkIn": st, "MarkOut": st + total - 1, "TargetDir": salida,
@@ -9281,7 +9284,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                                "FormatWidth": ancho,
                                "FormatHeight": alto})
     en_cola = bool(project.AddRenderJob())
-    if info.get("vertical", True):
+    if (ancho, alto) != (1920, 1080):
         project.SetRenderSettings({"FormatWidth": 1920, "FormatHeight": 1080})     # Entrega vuelve a lo de siempre
     try:                                         # (5-dic) para verla con doble clic antes del render
         import vista_previa
