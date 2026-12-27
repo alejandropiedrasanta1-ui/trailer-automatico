@@ -18469,6 +18469,59 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
     cada = next(s for hasta, s in CADA_FRASE if ver["seg"] <= hasta)
     marcas = {(mk.get("name") or "").strip().upper(): int(f) for f, mk in (tl.GetMarkers() or {}).items()}
     cierre = marca_cierre(marcas, ver, fps)
+    nuevo_f = nuevo_texto                        # (27-dic, mejora 3102) las frases, en movimiento (textos_movimiento)
+    if planos_t and _mejora(3101) and _mejora(3102) and os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio":
+        try:
+            en_v1 = {x.GetStart() - st: x for x in tl.GetItemListInTrack("video", 1) or []}
+            nuevo_f = _modulo("textos_movimiento").con(nuevo_texto, mp.GetRootFolder(), None, [
+                (en_v1[x0], q["item"], float(q.get("ini") or 0.0), float(q.get("vel") or 1.0) * (x1 - x0) / float(fps))
+                for x0, x1, q, _v in planos_t if x0 in en_v1 and q.get("item")], float(fps), print, vertical=bool(VERTICAL), total=float(ver["seg"]),
+                vale=lambda a_, b_: all(b_ <= x0 or a_ >= x1 for x0, x1 in voz + ocupado))
+        except Exception as ex:
+            aviso("Las frases salen con el texto de siempre (%s)." % ex)
+    if nuevo_f is not nuevo_texto and perfil.get("actos"):      # (27-dic, 3102) los fijos de la plantilla («Un sueño que empieza»), también; sin hueco, no salen
+        marcas_m = sorted((int(f), (mk.get("name") or "").upper()) for f, mk in (tl.GetMarkers() or {}).items() if (mk.get("name") or "").upper().startswith("ACTO"))
+        for x in list(actos):
+            x0, x1 = x.GetStart() - st, x.GetEnd() - st
+            etiqueta = ([e for f, e in marcas_m if f <= x0 + fps] or [""])[-1]
+            dice = next((perfil["actos"][k] for k in ORDEN_ACTOS if k in etiqueta and k in perfil["actos"]), None)
+            if not dice or not x.GetClipEnabled() or not tl.DeleteClips([x], False):
+                continue
+            actos.remove(x)
+            ocupado[:] = [o for o in ocupado if not (x0 <= o[0] and o[1] <= x1)]
+            frase_a = " ".join(str(q).capitalize() if str(q).isupper() else str(q) for q in (dice if isinstance(dice, (list, tuple)) else [dice]) if q).strip()      # (en mayúsculas, a mano no se lee)
+            d_a = max(x1 - x0, int(5.5 * fps))
+            if nuevo_f(tl, mp, png, pt, x0, d_a, "TEXTO FRASE ACTO", frase_a, "", True, fps):
+                ocupado.append((x0, x0 + d_a))
+                n += 1
+    if nuevo_f is not nuevo_texto:               # (27-dic, 3102; VISTO en el de 1 min) la frase de la entrada («Un sueño que empieza», «Te elijo hoy…»): una sola, en movimiento
+        fijos_m, rp_m = [], perfil.get("plantilla") or {}
+        claves_m = [_junto(z) for z in (rp_m.get("frase1"), rp_m.get("intro"), "UN SUEÑO QUE EMPIEZA", "TE ELIJO") if z]
+        for t in range(1, tl.GetTrackCount("video") + 1):
+            if t == pt or (tl.GetTrackName("video", t) or "").strip().upper() in (PISTA_VIDEOS, PISTA_FOTOS):
+                continue
+            for x in tl.GetItemListInTrack("video", t) or []:
+                try:
+                    comp_m = x.GetFusionCompByIndex(1) if x.GetMediaPoolItem() is None and x.GetClipEnabled() else None
+                    herr_m = list((comp_m.GetToolList(False) or {}).values()) if comp_m else []
+                except Exception:
+                    herr_m = []
+                for h in herr_m:
+                    try:
+                        dice = h.GetInput("StyledText")
+                    except Exception:
+                        dice = None
+                    if isinstance(dice, str) and any(c and c in _junto(dice) for c in claves_m):
+                        fijos_m.append((x.GetStart() - st, x.GetEnd() - st, dice.strip(), x))
+                        break
+        fijos_m.sort(key=lambda q: q[0])
+        if fijos_m and tl.DeleteClips([q[3] for q in fijos_m], False):
+            ocupado[:] = [o for o in ocupado if tuple(o) not in {(q[0], q[1]) for q in fijos_m}]
+            x0, dice = fijos_m[0][0], fijos_m[0][2]
+            d_m = max(max(q[1] for q in fijos_m) - x0, int(5.5 * fps))
+            if nuevo_f(tl, mp, png, pt, x0, d_m, "TEXTO FRASE ENTRADA", dice.capitalize() if dice.isupper() else dice, "", True, fps):
+                ocupado.append((x0, x0 + d_m))
+                n += 1
     titulos_puestos = set()                      # (1.9.34) el titulo de cada momento, una sola vez por version
     a_gracias = None
     if et is not None and fr_ve and perfil.get("gracias") and ver["seg"] >= 180:
@@ -18562,7 +18615,7 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
                         texto = frase_para(lista, usadas, vistas)
                     if texto is None:
                         continue                 # aqui no encaja ninguna: se prueba un poco mas alla
-                    if nuevo_texto(tl, mp, png, pt, a, d, "TEXTO FRASE %s %d" % (nombre, k + 1), texto, "", True, fps):
+                    if nuevo_f(tl, mp, png, pt, a, d, "TEXTO FRASE %s %d" % (nombre, k + 1), texto, "", True, fps):
                         ocupado.append((a, a + d))
                         usadas.add(texto)
                         n += 1
@@ -18578,7 +18631,7 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
             a = a_gracias
             ocupado.remove((a, a + d))
         if libre(a, a + d):
-            if nuevo_texto(tl, mp, png, pt, a, d, "TEXTO GRACIAS", gracias, "", False, fps):
+            if nuevo_f(tl, mp, png, pt, a, d, "TEXTO GRACIAS", gracias, "", False, fps):
                 n += 1
     return n
 

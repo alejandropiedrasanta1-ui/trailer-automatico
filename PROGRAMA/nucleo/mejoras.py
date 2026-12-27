@@ -1287,6 +1287,10 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
 registrar(3072, "Una sombra suave tras el título, si lo de detrás es claro", True,
           "(25-dic, la persona: «sombra sutil, leve») solo alrededor de las letras y solo donde lo que hay detrás es blanco o muy claro (el vestido, el "
           "velo): ahí un título blanco casi no se leía. La imagen no se apaga")
+registrar(3102, "Textos en movimiento en todas las plantillas", True,
+          "(27-dic, la persona: «agrega motion graphics a las plantillas») las frases escritas a mano y la palabra grande detrás de la gente, también en las "
+          "demás horizontales, en las verticales (dos como mucho en un reel) y en los videos del programa. Se apagan plantilla por plantilla con «Poner "
+          "captions». Apagada, solo en la Horizontal 2")
 registrar(3101, "Horizontal 2: los textos en movimiento", True,
           "(26-dic, la persona eligió «el 3 con el 2, variado, que se lea bien») las frases se escriben solas, como a mano, y en los momentos grandes la palabra "
           "fuerte sale enorme detrás de la gente. Cada una mira lo que tiene debajo y va donde mejor se lee; la grande solo entra si la gente tapa "

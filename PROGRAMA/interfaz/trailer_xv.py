@@ -2895,12 +2895,12 @@ def app():
                     # (30-nov) la portada de cada tarjeta y si tiene video para ver con ▶ (se buscan en un hilo)
                     "vistas": {str(k): {"portada": v[0], "video": bool(v[1])}
                                for k, v in self._vistas_plantillas().items()},
-                    "propias": self._plantillas_trailer(),
-                    "largas": self._plantillas_trailer("largo"),
+                    "propias": (propias := list(self._plantillas_trailer() or [])),
+                    "largas": (largas := list(self._plantillas_trailer("largo") or [])),
                     # (2-dic) «Poner captions»: las encendidas y si la Horizontal 2 trae los suyos
-                    "captions": list(self.est.get("captions_plantillas") or []),
+                    "captions": [x.get("nombre") for x in propias + largas if motor.lleva_captions(self.est, x.get("nombre"))],
                     "p2_captions": bool((getattr(self, "_trae_cap", None) or {}).get(motor.PLANTILLA_TRAILER_2)),
-                    "p2_con_captions": motor.PLANTILLA_TRAILER_2 in (self.est.get("captions_plantillas") or [])}
+                    "p2_con_captions": motor.lleva_captions(self.est, motor.PLANTILLA_TRAILER_2)}
 
         def _vistas_plantillas(self):
             """{1|2: (url de la portada, ruta del video)} de las tarjetas Plantilla 1 y 2. (30-nov, la persona: «tiene
@@ -3387,11 +3387,11 @@ def app():
                 nombre = motor.PLANTILLA_TRAILER_2
             with motor._CANDADO_ESTADO:
                 est = motor.leer_estado()
-                lista = set(est.get("captions_plantillas") or []) ^ {nombre}
-                est["captions_plantillas"] = self.est["captions_plantillas"] = sorted(lista)
+                clave = "captions_sin" if _mejora(3102) else "captions_plantillas"      # (3102) las llevan todas: se guarda la que se apaga
+                est[clave] = self.est[clave] = sorted(set(est.get(clave) or []) ^ {nombre})
                 motor.guardar_estado(est)
             nom = "Horizontal 2" if nombre == motor.PLANTILLA_TRAILER_2 else motor.titulo_plantilla(nombre)
-            self._ya_se_ve("Listo: «%s» %s." % (nom, "lleva captions" if nombre in lista else "sin captions"))
+            self._ya_se_ve("Listo: «%s» %s." % (nom, "lleva captions" if motor.lleva_captions(self.est, nombre) else "sin captions"))
 
         def _mirando_portada(self, url):
             """(1.9.34) La portada que se mira en Horizontal: de fondo en toda la ventana (Cielo.poner_portada)."""
@@ -3487,7 +3487,7 @@ def app():
                 seg = int(time.time() - self._pl_prepara_t0)
                 extra["prepara"] = "%s  ·  lleva %d:%02d" % (self._pl_prepara, seg // 60, seg % 60)
             return dict(extra, **{"lista": lista, "marcadas": sorted(self.plantillas.marcadas),
-                    "captions": list(self.est.get("captions_plantillas") or []),
+                    "captions": [x.get("nombre") for x in lista if motor.lleva_captions(self.est, x.get("nombre"))],
                     "opciones": [{"clave": k, "texto": self.PLANTILLAS_OPCIONES.get(k, k), "si": ch.isChecked()}
                                  for k, ch in self.ch_pl.items()],
                     # (1-dic, 1.9.29) el boton XV | Boda: cual se ve y cuantas hay de cada una

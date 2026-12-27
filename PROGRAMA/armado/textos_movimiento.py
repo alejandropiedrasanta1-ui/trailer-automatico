@@ -12,17 +12,19 @@ casi entera. Si algo falla, la frase sale como siempre (build_trailers.nuevo_tex
 """
 import hashlib
 import json
+import re
 import os
 import subprocess
 
 import rutas
 
-VERSION = 5
+VERSION = 7
 MANO, FINA, GRANDE = "GreatVibes-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-SemiBold.ttf"
 TAPADO_MAX, LETRA_MAX = 0.20, 0.72    # de la palabra entera, y de una sola letra
 GRANDE_MIN_S, GRANDE_MAX_S = 3.2, 5.0  # lo que dura la palabra grande (dentro de UN plano: los huecos son los de su gente)
 QUIETA_S = 2.9                        # lo que se queda entera una frase escrita
 GRANDES_POR_VIDEO = 2
+SITIOS_V = ((0.50, 0.72), (0.50, 0.25), (0.40, 0.68), (0.60, 0.68), (0.40, 0.29), (0.60, 0.29), (0.50, 0.58))      # en vertical, lejos de los botones de las redes
 SITIOS = ((0.50, 0.80), (0.29, 0.76), (0.71, 0.76), (0.29, 0.27), (0.71, 0.27), (0.50, 0.24), (0.50, 0.52))
 # la frase -> (a mano, la palabra grande, lo que sigue)
 FUERTES = {"recién casados": ("Recién", "Casados", ""), "que la fiesta nunca termine": ("Que la", "Fiesta", "nunca termine"), "hoy y para siempre": ("Hoy y para", "Siempre", ""),
@@ -32,8 +34,13 @@ FUERTES = {"recién casados": ("Recién", "Casados", ""), "que la fiesta nunca t
 _YA = {"grandes": 0, "sitio": None}
 
 
-def reiniciar():
-    _YA.update(grandes=0, sitio=None, puestos=[])
+def _chico(W, H):
+    """El tamaño con que se mira lo de debajo, en el formato del video."""
+    return (480, 270) if W >= H else (270, 480)
+
+
+def reiniciar(vertical=False):
+    _YA.update(grandes=0, sitio=None, puestos=[], vertical=bool(vertical))
 
 
 def _expo(x):
@@ -96,8 +103,9 @@ CARAS = {}                            # {cuadro de la línea: 0-1 donde hay una 
 CAJAS = {}                            # y las caras una a una: [(x0, y0, x1, y1)] de 0 a 1
 
 
-def _cajas(im):
-    """Las caras de ese cuadro (BGR), también las chicas del fondo (se mira a su tamaño y al doble): [(x0, y0, x1, y1)] de 0 a 1. Sin la red, ninguna."""
+def _cajas(im, minimo=0.0):
+    """Las caras de ese cuadro (BGR), también las chicas del fondo (se mira a su tamaño y al doble): [(x0, y0, x1, y1)] de 0 a 1.
+    minimo: lo segura que tiene que estar la red (en una toma sin nadie, unos zapatos le parecen una cara). Sin la red, ninguna."""
     import cv2
     out = []
     try:
@@ -106,7 +114,7 @@ def _cajas(im):
         red = red if os.path.isfile(red) else next(os.path.join(d, os.path.basename(red)) for b in (rutas.RECURSOS, rutas.DATOS) for d, _s, fs in os.walk(b) if os.path.basename(red) in fs)
         for esc, seguro in ((1.0, 0.42), (1.9, 0.5)):
             g = im if esc == 1.0 else cv2.resize(im, None, fx=esc, fy=esc, interpolation=cv2.INTER_CUBIC)
-            _n, f = cv2.FaceDetectorYN.create(red, "", (g.shape[1], g.shape[0]), seguro).detect(g)
+            _n, f = cv2.FaceDetectorYN.create(red, "", (g.shape[1], g.shape[0]), max(seguro, minimo)).detect(g)
             out += [(q[0] / g.shape[1], q[1] / g.shape[0], (q[0] + q[2]) / g.shape[1], (q[1] + q[3]) / g.shape[0]) for q in ([] if f is None else f)]
     except Exception:
         pass
@@ -124,6 +132,16 @@ def _caras(im, cajas=None):
     return m
 
 
+def _recorte(zoom, mw, mh):
+    """El trozo que se ve de una toma acercada en la línea, para ffmpeg."""
+    z, pan, tilt = zoom or (1.0, 0.0, 0.0)
+    if z <= 1.005 and abs(pan) < 1 and abs(tilt) < 1:
+        return ""
+    w, h, e = mw / max(1.0, z), mh / max(1.0, z), min(mw, mh) / 1080.0
+    x, y = min(mw - w, max(0.0, (mw - w) / 2 - pan * e / z)), min(mh - h, max(0.0, (mh - h) / 2 + tilt * e / z))
+    return ",crop=%d:%d:%d:%d,scale=%d:%d" % (int(w) // 2 * 2, int(h) // 2 * 2, int(x), int(y), mw, mh)
+
+
 def _debajo(planos, cuadros, fps, W=480, H=270, gente=True):
     """[(gris 0-1, gente 0-1, ¿el sitio de la gente es exacto?)] de la línea en esos cuadros. planos: [{a, b, ruta, s0, vel, limpio}]. De cada toma se
     saca UNA vez el trozo, en pequeño (abrir el original por cada cuadro eran 2 s cada uno)."""
@@ -131,7 +149,7 @@ def _debajo(planos, cuadros, fps, W=480, H=270, gente=True):
     import tempfile
     import cv2
     import numpy as np
-    por, visto = {}, {}
+    por, visto, (mw, mh) = {}, {}, (1024, 576) if W >= H else (576, 1024)
     for c in cuadros:
         k = next((i for i, q in enumerate(planos) if q["a"] <= c < q["b"]), None)
         por.setdefault(k, []).append(c)
@@ -144,7 +162,7 @@ def _debajo(planos, cuadros, fps, W=480, H=270, gente=True):
             ts = [p["s0"] + (c - p["a"]) / float(fps) * p["vel"] for c in cs]
             t0, chico = max(0.0, min(ts) - 0.4), os.path.join(tmp, "%d.mp4" % i)
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "%.3f" % t0, "-t", "%.3f" % (max(ts) - t0 + 0.4), "-i", p["ruta"], "-an", "-vf",
-                            "fps=30,scale=1024:576:force_original_aspect_ratio=increase,crop=1024:576", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-g", "8",
+                            "fps=30,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d%s" % (mw, mh, mw, mh, _recorte(p.get("zoom"), mw, mh)), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-g", "8",
                             "-pix_fmt", "yuv420p", chico], capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
             o = subprocess.run(["ffmpeg", "-v", "error", "-i", chico, "-vf", "scale=%d:%d:flags=area" % (W, H), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
                                capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
@@ -155,7 +173,7 @@ def _debajo(planos, cuadros, fps, W=480, H=270, gente=True):
             if gente and len(g):
                 try:
                     import recorte
-                    A = recorte.alfas(chico, r, previos=5 if len(r) <= 6 else 0) or {}      # (muchos seguidos: ya se suavizan entre ellos)
+                    A = recorte.alfas(chico, r, previos=0) or {}
                 except Exception:
                     A = {}
             for c, t in zip(cs, r):
@@ -165,11 +183,14 @@ def _debajo(planos, cuadros, fps, W=480, H=270, gente=True):
                 if im is not None and len(r) <= 10:             # (a tamaño grande: las caras de los invitados del fondo son chicas)
                     q = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.3f" % t, "-i", chico, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
                                                      capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA).stdout, np.uint8)
-                    q = q.reshape(576, 1024, 3) if q.size == 576 * 1024 * 3 else im
-                    CAJAS[c] = _cajas(q)
+                    q = q.reshape(mh, mw, 3) if q.size == mh * mw * 3 else im
+                    CAJAS[c] = _cajas(q, 0.0 if p.get("gente", True) else 0.8)
                     CARAS[c] = cv2.resize(_caras(q, CAJAS[c]), (W, H), interpolation=cv2.INTER_AREA)
-                    CARAS[c] = np.maximum(CARAS[c], _cabezas(a))
-                visto[c] = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255 if im is not None else np.full((H, W), 0.5, np.float32), a, bool(p["limpio"]) and bool(A))
+                    if CAJAS[c] or p.get("gente", True):         # (en un detalle sin nadie, lo recortado es el ramo o los zapatos: no tiene cabeza)
+                        CARAS[c] = np.maximum(CARAS[c], _cabezas(a))
+                    if p["limpio"] == 0.5:                       # (con un efecto encima puede moverse un poco)
+                        CARAS[c] = cv2.dilate(CARAS[c], np.ones((15, 15), np.uint8))
+                visto[c] = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255 if im is not None else np.full((H, W), 0.5, np.float32), a, p["limpio"] if A else False)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return [visto.get(c) or (np.full((H, W), 0.5, np.float32), np.zeros((H, W), np.float32), False) for c in cuadros]
@@ -193,7 +214,7 @@ def _a_mano(txt, vistas, W, H, caras=()):
     """Dónde y cómo va la frase escrita: {capas: [máscara de cada línea], x: [(desde, hasta)], fuerza}."""
     import cv2
     import numpy as np
-    k, lineas = H / 1080.0, en_lineas(txt)
+    k, lineas, vert = min(W, H) / 1080.0, en_lineas(txt), H > W
     tam = (232 if len(txt) <= 14 else 206 if len(lineas) == 1 else 184) * k
     L = [_letras(x, MANO, tam, gordo=2) for x in lineas]
     ancho = max(a for _m, a, _b in L)
@@ -206,9 +227,9 @@ def _a_mano(txt, vistas, W, H, caras=()):
     mejor = None
     # (26-dic, la persona: «el texto tapa caras») una cara no se tapa NUNCA, tampoco las del fondo: el sitio que roce una no vale; sin ninguno, no hay frase
     tapa = np.maximum.reduce([x for x in caras if x is not None]) if any(x is not None for x in caras) else None
-    for sx, sy, dx in [(x, y, d) for x, y in SITIOS for d in (0.0, -0.06, 0.06, -0.12, 0.12)]:
+    for sx, sy, dx in [(x, y, d) for x, y in (SITIOS_V if vert else SITIOS) for d in (0.0, -0.06, 0.06, -0.12, 0.12)]:
         cx = min(W * 0.95 - todo_w / 2, max(W * 0.05 + todo_w / 2, (sx + dx) * W))
-        cy = min(H * 0.91 - todo_h / 2, max(H * 0.11 + todo_h / 2, sy * H))
+        cy = min(H * (0.80 if vert else 0.91) - todo_h / 2, max(H * (0.13 if vert else 0.11) + todo_h / 2, sy * H))
         q, luz = 0.02 * abs(dx) / 0.06, 0.0
         if tapa is not None:
             h, w = tapa.shape
@@ -247,7 +268,8 @@ def _detras(partes, vistas, W, H, caras=(), cajas=()):
     import cv2
     import numpy as np
     mano, gran, fino = partes
-    k, e = H / 1080.0, 480.0 / W
+    vert, k, (ch, cw) = H > W, min(W, H) / 1080.0, vistas[0][0].shape
+    ex, ey = cw / float(W), ch / float(H)
     ms, an, base = _letras(gran.upper(), GRANDE, 330 * k)
     z = min(1.18, W * 0.92 / an)
     alto = 0.70 * 330 * k * z
@@ -256,37 +278,37 @@ def _detras(partes, vistas, W, H, caras=(), cajas=()):
 
     def toca(lado, largo, y0, y1):
         x0 = (W * 0.065 if lado == "izq" else W * 0.935 - largo) - 12 * k
-        a, b, c, d = max(0, int(y0 * e)), max(1, int(y1 * e) + 1), max(0, int(x0 * e)), int((x0 + largo + 24 * k) * e) + 1
+        a, b, c, d = max(0, int(y0 * ey)), max(1, int(y1 * ey) + 1), max(0, int(x0 * ex)), int((x0 + largo + 24 * k) * ex) + 1
         return any(x is not None and x[a:b, c:d].size and x[a:b, c:d].max() > 0.2 for x in caras)
 
     def pisa(toda):                              # una cara del fondo (de quien no va delante) bajo una letra grande
         for (_g, a, _l), cj in zip(vistas, cajas):
             for x0, y0, x1, y1 in cj or ():
                 w, h = x1 - x0, y1 - y0
-                nucleo = a[max(0, int(y0 * 270)):int(y1 * 270) + 1, max(0, int(x0 * 480)):int(x1 * 480) + 1]
+                nucleo = a[max(0, int(y0 * ch)):int(y1 * ch) + 1, max(0, int(x0 * cw)):int(x1 * cw) + 1]
                 if nucleo.size and nucleo.mean() > 0.5:
                     continue
-                s = (slice(max(0, int((y0 - 0.4 * h) * 270)), max(1, int((y1 + 0.2 * h) * 270) + 1)), slice(max(0, int((x0 - 0.25 * w) * 480)), max(1, int((x1 + 0.25 * w) * 480) + 1)))
+                s = (slice(max(0, int((y0 - 0.4 * h) * ch)), max(1, int((y1 + 0.2 * h) * ch) + 1)), slice(max(0, int((x0 - 0.25 * w) * cw)), max(1, int((x1 + 0.25 * w) * cw) + 1)))
                 if toda[s].size and (toda[s] * (1 - a[s])).max() > 0.25:
                     return True
         return False
     mejor = None
-    for cy in (0.32, 0.36, 0.42, 0.48, 0.54):
-        cubre, peor, toda = 0.0, 0.0, np.zeros((270, 480), np.float32)
+    for cy in ((0.21, 0.25, 0.29, 0.34, 0.40, 0.66) if vert else (0.32, 0.36, 0.42, 0.48, 0.54)):
+        cubre, peor, toda = 0.0, 0.0, np.zeros((ch, cw), np.float32)
         for m, x in ms:
             capa = np.zeros((H, W), np.float32)
             _pega(capa, cv2.resize(m, None, fx=z, fy=z), W / 2 - an * z / 2 + x * z, cy * H + alto / 2 - base * z)
-            c = cv2.resize(capa, (480, 270), interpolation=cv2.INTER_AREA)
+            c = cv2.resize(capa, (cw, ch), interpolation=cv2.INTER_AREA)
             toda = np.maximum(toda, c)
             t = float(np.mean([(c * a).sum() / (c.sum() + 1e-6) for _g, a, _l in vistas]))
             cubre += t / len(ms)
             peor = max(peor, t)
-        q = cubre + abs(cy - 0.42) * 0.25
+        q = cubre + abs(cy - (0.29 if vert else 0.42)) * 0.25
         if cubre > TAPADO_MAX or peor > LETRA_MAX or (mejor is not None and q >= mejor[0]) or pisa(cv2.dilate(toda, np.ones((3, 9), np.uint8))):
             continue
         y_m, y_f = cy * H - alto / 2 - 30 * k, cy * H + alto / 2 + 74 * k
-        z1, z2 = max(0, int((cy - 0.24) * 270)), int((cy - 0.10) * 270)
-        claro = {l: float(np.mean([g[z1:z2, s].mean() + a[z1:z2, s].mean() for g, a, _l in vistas])) for l, s in (("izq", slice(30, 200)), ("der", slice(280, 450)))}
+        z1, z2 = max(0, int((cy * H - 259 * k) * ey)), max(1, int((cy * H - 108 * k) * ey))
+        claro = {l: float(np.mean([g[z1:z2, s].mean() + a[z1:z2, s].mean() for g, a, _l in vistas])) for l, s in (("izq", slice(int(0.0625 * cw), int(0.417 * cw))), ("der", slice(int(0.583 * cw), int(0.9375 * cw))))}
         for l in (("izq", "der") if claro["izq"] <= claro["der"] + 0.12 else ("der", "izq")):
             otro = "der" if l == "izq" else "izq"
             f = next((x for x in (otro, l) if not fino or not toca(x, af, y_f - 40 * k, y_f + 14 * k)), None)
@@ -297,7 +319,7 @@ def _detras(partes, vistas, W, H, caras=(), cajas=()):
         return None
     _q, cy, cubre, peor, lado, fl = mejor
     return {"letras": ms, "an": an, "base": base, "z": z, "cy": cy * H, "alto": alto, "tapado": cubre, "peor": peor, "mano": mano, "fino": fino, "lado": lado, "fino_lado": fl,
-            "luz": float(np.mean([np.percentile(g[int((cy - 0.24) * 270):int((cy + 0.12) * 270)], 75) for g, _a, _l in vistas]))}
+            "luz": float(np.mean([np.percentile(g[max(0, int((cy * H - 259 * k) * ey)):max(2, int((cy * H + 130 * k) * ey))], 75) for g, _a, _l in vistas]))}
 
 
 def _encima(C, A, gris, a):
@@ -311,7 +333,7 @@ def dibujar(que, n, fps, W, H, sale, huecos=None):
     zona del texto, y los cuadros en que nada se mueve se repiten (la pantalla entera en cada cuadro: 67 s por frase; así, 3)."""
     import cv2
     import numpy as np
-    k, dur, escrito = H / 1080.0, n / float(fps), "capas" in que
+    k, dur, escrito = min(W, H) / 1080.0, n / float(fps), "capas" in que
     if escrito:
         ys, m_ = [y for _a, _b, y in que["x"]], 150 * k
         R = (int(max(0, min(ys) - que["tam"] - m_)), int(min(H, max(ys) + que["tam"] * 0.6 + m_)), int(max(0, min(a for a, _b, _y in que["x"]) - m_)), int(min(W, max(b for _a, b, _y in que["x"]) + m_)))
@@ -385,16 +407,16 @@ def dibujar(que, n, fps, W, H, sale, huecos=None):
     os.replace(sale + ".parte.mov", sale)
 
 
-def _candidatos(planos, a, d, minimo):
+def _candidatos(planos, a, d, minimo, vale=None):
     """Los planos donde podría ir esa frase: el suyo y los del mismo momento, sin acercar y con tiempo; primero donde menos gente hay, y luego los más cercanos."""
     suyo = max(planos, key=lambda q: min(q["b"], a + d) - max(q["a"], a))
     lejos = lambda q: abs((q["a"] + q["b"]) / 2.0 - a - d / 2.0)
-    out = [q for q in planos if q["limpio"] and q["b"] - q["a"] >= minimo and q.get("mom") == suyo.get("mom") and
+    out = [q for q in planos if q["limpio"] and q["b"] - q["a"] >= minimo and q.get("mom") == suyo.get("mom") and (vale is None or vale(q["a"] + 4, q["a"] + 4 + minimo)) and
            not any(q["a"] < y + 150 and q["b"] > x - 150 for x, y in _YA.setdefault("puestos", []))]
-    return sorted(out, key=lejos)[:7]
+    return sorted(out, key=lejos)[:5]
 
 
-def hacer(txt, a, d, planos, fps, W=1920, H=1080):
+def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None):
     """{mov, a, n, estilo, dice} de la frase que iba en los cuadros [a, a+d), dentro de UN plano y sin tapar una cara; None si no hay dónde. planos: ver _debajo."""
     import cv2
     import numpy as np
@@ -404,9 +426,9 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080):
     def ruta(que):
         return os.path.join(carpeta, hashlib.md5(json.dumps([VERSION, txt, que, W, H, fps], sort_keys=True).encode("utf-8")).hexdigest() + ".mov")
 
-    def mira(i0, n, xs):
-        cs = [i0 + int(n * x) for x in xs]
-        v = _debajo(planos, cs, fps)
+    def mira(i0, n, xs, ademas=()):
+        cs = sorted({i0 + int(n * x) for x in xs} | set(ademas))
+        v = _debajo(planos, cs, fps, *chico)
         return (v, [CARAS.get(c) for c in cs], [CAJAS.get(c) for c in cs]) if all(x[2] for x in v) else None
 
     def escrita(v):
@@ -416,18 +438,20 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080):
         return q
     partes = FUERTES.get(txt.strip().strip("«»\"“”.").lower())
     entera = int((1.1 + 0.7 * len(en_lineas(txt)) + QUIETA_S + 0.7) * fps)
+    vert, chico = H > W, _chico(W, H)
+    minimo = int((3.3 if len(en_lineas(txt)) == 1 else 4.4) * fps)       # (27-dic, VISTO en el de 1 min) escribirse, leerse y borrarse: con menos, no da tiempo
     grandes, frases = [], []
-    for p in _candidatos(planos, a, d, int(3.3 * fps)):            # una mirada rápida a cada plano…
+    for p in _candidatos(planos, a, d, int((2.6 if vert else 3.3) * fps), vale):            # una mirada rápida a cada plano…
         i0 = p["a"] + 4
         n = int(min(p["b"] - 3 - i0, entera))
         v = mira(i0, n, (0.08, 0.5, 0.92))
         if v is None:
             continue
-        if partes and _YA["grandes"] < GRANDES_POR_VIDEO:
+        if partes and _YA["grandes"] < _YA.get("tope_g", GRANDES_POR_VIDEO) and all(x[2] is True for x in v[0]):
             q = _detras(partes, v[0], W, H, v[1], v[2])
             if q is not None:
                 grandes.append((q["tapado"] + 0.002 * abs(i0 - a) / fps, i0, int(min(n, GRANDE_MAX_S * fps)), p))
-        q = escrita(v)
+        q = escrita(v) if n >= minimo else None
         if q is not None:
             frases.append((q["nota"] + 1.2 * float(np.mean([x[1].mean() for x in v[0]])) + 0.004 * abs(i0 - a) / fps, i0, n, p))
     for grande, lista in ((True, grandes), (False, frases)):       # …y la mejor, de verdad: nueve momentos, y si en uno roza una cara, la siguiente
@@ -456,45 +480,126 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080):
                 dibujar(q, n, fps, W, H, sale, huecos)
             _YA["grandes"] += 1
             return {"mov": sale, "a": i0, "n": n, "estilo": "detrás de ellos", "dice": "tapada un %d %%; %s" % (round(q["tapado"] * 100), vistas_)}
+    # (27-dic, mejora 3102) en un reel los planos duran 1 o 2 s: la frase cruza los cortes, y se mira también justo después de cada uno
+    n = max(minimo, min(int(d), entera))
+    for corre in (0.0, 0.6, -0.6, 1.4, -1.4, -2.7, 2.7):
+        i0 = int(a + corre * fps)
+        if i0 < 0 or i0 + n > planos[-1]["b"] or not (vale is None or vale(i0, i0 + n)) or any(i0 < y + 90 and i0 + n > x - 90 for x, y in _YA["puestos"]):
+            continue
+        v = mira(i0, n, (0.03, 0.18, 0.34, 0.5, 0.66, 0.82, 0.97), [q["a"] + 2 for q in planos if i0 < q["a"] < i0 + n])
+        q = None if v is None else escrita(v)
+        if q is not None:
+            _YA["puestos"].append((i0, i0 + n))
+            _YA["sitio"] = q["sitio"]
+            sale = ruta(["mano", [round(x) for x in q["x"][0]], round(q["fuerza"], 2), n])
+            if not os.path.isfile(sale):
+                dibujar(q, n, fps, W, H, sale)
+            return {"mov": sale, "a": i0, "n": n, "estilo": "a mano", "dice": "cruza %d cortes; %d caras miradas, ninguna debajo" % (sum(i0 < q_["a"] < i0 + n for q_ in planos), max([len(x or ()) for x in v[2]] or [0]))}
     return None
 
 
 def _limpio(x, it):
-    """¿El plano se ve tal cual es la toma? (sin acercar, girar ni recortar): solo así la gente recortada cae en su sitio."""
+    """¿Se sabe dónde cae cada cosa en ese plano? True: tal cual, o acercado con el zoom del clip (_zoom lo repite aquí); 0.5: lleva un efecto encima, que
+    lo mueve poco (vale para lo escrito a mano, con más margen); False: no se sabe."""
     try:
         w, h = float(it.get("ancho_visto") or it.get("ancho") or 0), float(it.get("alto_visto") or it.get("alto") or 0)
-        if not h or abs(w / h - 16 / 9.0) > 0.02 or it.get("tipo") == "foto":
+        if not h or abs(w / h - (9 / 16.0 if _YA.get("vertical") else 16 / 9.0)) > 0.02 or it.get("tipo") == "foto" or abs(float(x.GetProperty("RotationAngle") or 0)) > 0.001:
             return False
-        for k, v in (("ZoomX", 1.0), ("ZoomY", 1.0), ("Pan", 0.0), ("Tilt", 0.0), ("RotationAngle", 0.0)):
-            y = x.GetProperty(k)
-            if y not in (None, "") and abs(float(y) - v) > 0.001:
-                return False
-        return not (x.GetFusionCompCount() or 0)
+        if abs(float(x.GetProperty("ZoomX") or 1) - float(x.GetProperty("ZoomY") or 1)) > 0.01 or not 0.99 <= float(x.GetProperty("ZoomX") or 1) <= 2.0:
+            return False
+        return 0.5 if x.GetFusionCompCount() else True
     except Exception:
         return False
 
 
-def con(como_siempre, root, carpeta_de, con_toma, fps, log=print):
+def _zoom(x):
+    """(cuánto se acerca, pan, tilt) de ese clip, en px de la línea."""
+    try:
+        return tuple(float(x.GetProperty(k) or v) for k, v in (("ZoomX", 1.0), ("Pan", 0.0), ("Tilt", 0.0)))
+    except Exception:
+        return 1.0, 0.0, 0.0
+
+
+def _su_carpeta(mp, root):
+    for nombre in ("06 EFECTOS", "TEXTOS EN MOVIMIENTO"):
+        root = next((f for f in root.GetSubFolderList() or [] if (f.GetName() or "").upper() == nombre), None) or mp.AddSubFolder(root, nombre) or root
+    return root
+
+
+def _memoria(clave=None, r=None):
+    """Lo ya decidido para una frase sobre los mismos planos (rearmar no lo vuelve a mirar). Con r, lo guarda."""
+    p = os.path.join(rutas.DATOS, "textos_mov", "hechos.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        m = {}
+    if r is None:
+        return m.get(clave)
+    m[clave] = r
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".parte", "w", encoding="utf-8") as f:
+        json.dump(dict(list(m.items())[-400:]), f, ensure_ascii=False)
+    os.replace(p + ".parte", p)
+
+
+GENTE = re.compile(r"\b(novi[oa]|mujer|hombre|persona|niñ|invitad|gente|pareja|festejad|quinceañer|maquillador|madre|padre|mam[aá]|pap[aá]|abuel|señor|joven|jóven|dama|chambel|"
+                   r"sacerdote|pastor|cura|amig|famili|grupo|banda|cantante|músic|music|bail|manos?|alguien|cortejo|oficiante)")
+
+
+GENTE = re.compile(r"\b(novi[oa]|mujer|hombre|persona|niñ|invitad|gente|pareja|festejad|quinceañer|maquillador|madre|padre|mam[aá]|pap[aá]|abuel|señor|joven|jóven|dama|chambel|"
+                   r"sacerdote|pastor|cura|amig|famili|grupo|banda|cantante|músic|music|bail|manos?|alguien|cortejo|oficiante|meser|camarer|fot[oó]gr|animador)")
+
+
+GENTE = re.compile(r"\b(novi[oa]|mujer|hombre|persona|niñ|invitad|gente|pareja|festejad|quinceañer|maquillador|madre|padre|mam[aá]|pap[aá]|abuel|señor|joven|jóven|dama|chambel|"
+                   r"sacerdote|pastor|cura|amig|famili|grupo|banda|cantante|músic|music|bail|manos?|alguien|cortejo|oficiante|meser|camarer|fot[oó]gr|animador)")
+
+
+def _hay_gente(it):
+    """¿Sale alguien en esa toma? Solo es un detalle (zapatos, ramo, anillos) si no se reconoció a nadie Y lo que vio la IA no nombra a nadie: con «caras» vacío
+    había 30 tomas de una boda, varias con invitados de cara pequeña (MEDIDO el 27-dic)."""
+    if it.get("caras") is None or it["caras"]:
+        return True
+    ia = it.get("ia") or {}
+    dice = " ".join([str(ia.get("escena") or "")] + [str(x) for x in ia.get("etiquetas") or []]).lower()
+    cosa = r"\b(zapat\w*|tacones|ramo|vestido|velo|anillos?|corona|tiara|aretes|joyas?|perfume|liga|detalles?|accesorios?)( \w+)? (de|para) (la |una |su )?(novia|quinceañera|festejada)"
+    return not str(ia.get("escena") or "").strip() or bool(GENTE.search(re.sub(cosa, " ", dice)))
+
+
+def con(como_siempre, root, carpeta_de, con_toma, fps, log=print, vertical=False, vale=None, total=0.0):
     """La función que pone cada texto, con la misma firma que build_trailers.nuevo_texto."""
-    reiniciar()
-    planos = []
+    reiniciar(vertical)
+    _YA.update(tope_g=1 if vertical else 4 if total >= 480 else GRANDES_POR_VIDEO, tope=2 if vertical and 0 < total < 60 else 99)     # (en un reel, dos como mucho: el texto cansa)
+    planos, (W, H) = [], (1080, 1920) if vertical else (1920, 1080)
 
     def poner(tl, mp, png, pt, a, d, nombre, p1, p2, frase, fps_):
-        if not frase or p2:
+        if p2 or not (frase or str(nombre).startswith("TEXTO GRACIAS")):      # (las gracias también: VISTO en la Horizontal 1, encima de los invitados)
             return como_siempre(tl, mp, png, pt, a, d, nombre, p1, p2, frase, fps_)
         st = tl.GetStartFrame()
         if not planos:
             for x, it, s0, dur in con_toma:
                 i, j = x.GetStart() - st, x.GetEnd() - st
-                planos.append({"a": i, "b": j, "ruta": it.get("ruta"), "s0": float(s0), "vel": float(dur) * fps / max(1.0, float(j - i)), "limpio": _limpio(x, it), "mom": it.get("momento")})
+                planos.append({"a": i, "b": j, "ruta": it.get("ruta"), "s0": float(s0), "vel": float(dur) * fps / max(1.0, float(j - i)), "limpio": _limpio(x, it), "mom": it.get("momento"), "gente": _hay_gente(it), "zoom": _zoom(x)})
             planos.sort(key=lambda q: q["a"])
         try:
-            r = hacer(p1, int(a), int(d), planos, fps)
+            if len(_YA["puestos"]) >= _YA["tope"]:
+                return False
+            clave = hashlib.md5(json.dumps([VERSION, p1, int(a), int(d), W, fps, _YA["grandes"], _YA["puestos"], [[q["a"], q["b"], q["ruta"], round(q["s0"], 2), round(q["vel"], 3), q["limpio"], q["zoom"]]
+                                                                                                                  for q in planos]]).encode("utf-8")).hexdigest()
+            r = _memoria(clave)
+            if r and (r.get("no") or os.path.isfile(r.get("mov") or "")):
+                r = None if r.get("no") else r
+                if r:
+                    _YA["puestos"].append((r["a"], r["a"] + r["n"]))
+                    _YA["grandes"] += r["estilo"] != "a mano"
+            else:
+                r = hacer(p1, int(a), int(d), planos, fps, W, H, vale)
+                _memoria(clave, r or {"no": True})
             if r is None:
                 log("  plantilla: «%s» no sale: no hay un plano donde no tape una cara." % p1)
                 return False
             antes = mp.GetCurrentFolder()
-            mp.SetCurrentFolder(carpeta_de(mp, root))
+            mp.SetCurrentFolder((carpeta_de or _su_carpeta)(mp, root))
             c = (mp.ImportMedia([r["mov"]]) or [None])[0]
             if antes:
                 mp.SetCurrentFolder(antes)

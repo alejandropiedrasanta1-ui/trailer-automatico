@@ -38,4 +38,17 @@ vale("la palabra grande no va sobre la cara de alguien del fondo, pero sí detr�
 d = T._detras(P, vista(), 640, 360); s = os.path.join(rutas.DATOS, "a.mov"); T.dibujar(d, 96, 30.0, 640, 360, s, lambda f: np.pad(np.ones((360, 100), np.float32), ((0, 0), (270, 270))))
 x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-ss", "1.6", "-i", s, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], capture_output=True).stdout, np.uint8).reshape(360, 640, 4)[..., 3]
 vale("el clip sale con transparencia, y la gente queda delante", x.max() > 200 and x[int(d["cy"]) - 20:int(d["cy"]) + 20, 280:360].max() < 12 and x[-6:].max() < 6, (x.max(), x[int(d["cy"]) - 20:int(d["cy"]) + 20, 280:360].max()))
+# (27-dic, mejora 3102) en todas las plantillas: el formato vertical, los planos sin gente, el zoom del clip y quién los lleva
+def vista_v(gente=None):
+    a = np.zeros((480, 270), np.float32)
+    if gente: a[gente[1]:gente[3], gente[0]:gente[2]] = 1
+    return [(np.full((480, 270), 0.3, np.float32), a, True)] * 3
+T.reiniciar(True); q = T._a_mano("Un momento para siempre", vista_v(), 1080, 1920); y = np.max(q["capas"], 0); f, c_ = np.where(y.max(1) > 0.3)[0], np.where(y.max(0) > 0.3)[0]
+vale("en vertical, la frase cabe y queda lejos de los botones de las redes", y.shape == (1920, 1080) and c_[0] > 40 and c_[-1] < 1040 and f[0] > 190 and f[-1] < 1620, (c_[0], c_[-1], f[0], f[-1]))
+d_v = T._detras(P, vista_v(), 1080, 1920); vale("en vertical, la palabra grande también, y no sobre caras", d_v is not None and d_v["an"] * d_v["z"] <= 1000 and T._detras(P, vista_v(), 1080, 1920, [np.ones((480, 270), np.float32)] * 3) is None)
+vale("un detalle sin gente se distingue de una toma con invitados sin reconocer", not T._hay_gente({"caras": [], "ia": {"escena": "Zapatos de novia y detalles en mesa"}}) and T._hay_gente({"caras": [], "ia": {"escena": "Novios bailando en la pista"}}) and
+     T._hay_gente({"caras": [], "ia": {"escena": "Mesero sirviendo champán en copas."}}) and T._hay_gente({"caras": None}) and T._hay_gente({"caras": ["Persona 1"]}) and T._hay_gente({"caras": []}))
+vale("el zoom del clip se repite al mirar lo de debajo", T._recorte((1.0, 0, 0), 1024, 576) == "" and T._recorte((1.25, 0, 0), 1024, 576).startswith(",crop=818:460:102:57"), T._recorte((1.25, 0, 0), 1024, 576))
+import motor
+vale("los llevan todas las plantillas, menos la que la persona apague", motor.lleva_captions({}, "BODA 2") and motor.lleva_captions(None, "TRAILER PLANTILLA 4") and not motor.lleva_captions({"captions_sin": ["BODA 2"]}, "BODA 2"))
 print("TODO BIEN" if not MAL else "MAL: %d" % len(MAL)); sys.exit(1 if MAL else 0)
