@@ -855,7 +855,11 @@ def nuevas(u, base, lejos, toca):
         pm.poner(os.path.join(ias, "resumen.txt"), "formato=1\nias=31\nwindows=27600000000\n")
         ver(ventana(TRAILER_IA_NIVEL="w0")[2] == "31 27600000000", "con un paquete de antes de los niveles, el de siempre")
         shutil.rmtree(ias)
-        ver(ventana()[2] == "sin IA", "sin la carpeta IA, no dice nada")
+        # (27-dic, la persona: «que de verdad descargue las IA locales») antes no decía nada y nadie las ponía: ahora cuenta las que bajará de su página oficial
+        import ia_origen
+        toca_ = {n: [ia for ia in ia_origen.lista() if n in ia["en"] and not ia.get("cerrado")] for n in ("w0", "w4", "w6", "w10", "w12")}
+        ver([ventana(TRAILER_IA_NIVEL=n)[2] for n in toca_] == ["%d %d" % (len(v), sum(ia_origen.ocupa(ia) for ia in v)) for v in toca_.values()],
+            "sin la carpeta IA, las que bajará de internet para ese equipo")
 
     if toca("X", "UN PROCESO QUE NO SE SUELTA, Y DOS ACTUALIZACIONES SEGUIDAS: QUEDA LA NUEVA, ENTERA"):
         import mudanza
