@@ -800,6 +800,2346 @@
    ],
    "archivos": [
     {
+     "nombre": "python/Lib/site-packages/earshot/__init__.py",
+     "tam": 1714,
+     "sha256": "488f17ab1b285ac07d624da457b15ad13ae895bc2b80769e057a6a3833dfd24d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/__main__.py",
+     "tam": 51,
+     "sha256": "7afeadd4522552160b4980dc798d62c6351e23026023c4dc3f40ef0a286a8f3d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/__main__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/_callable.py",
+     "tam": 540,
+     "sha256": "0e19ae794f8c804aca6fbee34ae65d0da19779c6107bad84fa1ef0a4214537b0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/_callable.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/api.py",
+     "tam": 2935,
+     "sha256": "38783fc29bd1d98a4efbb74915ad7923ee5ac9df582568dd43f3da175918b504",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/api.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/audio.py",
+     "tam": 10421,
+     "sha256": "add15ed1489d333c45266e45c1461ca34312b80f32eee7fd483ed4338c31b3da",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/audio.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/brief.py",
+     "tam": 143028,
+     "sha256": "22178aabf4385938a3036dee2d723ad4a675ebef79a60ac1abd8c4d9d1e5f818",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/brief.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/build.py",
+     "tam": 93129,
+     "sha256": "d201357b9391fc129ca7e46823a6e2897d5e9756ff7680f3a9feeb0792e82566",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/build.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/cli.py",
+     "tam": 8995,
+     "sha256": "a123b09bc77b5449657abeaa7bb1a706a3f266a5e9e152538890f663db89fd30",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/cli.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/compare.py",
+     "tam": 16558,
+     "sha256": "3f3a62add240455417666026d3cb75c513b707a5bc3e07bedec32eff7474ffe3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/compare.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/config.py",
+     "tam": 4856,
+     "sha256": "51b87519af7f4b79534ec312bb16e4807a65b2a8d7c58969a8634069cb0930e3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/config.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/critique.py",
+     "tam": 40185,
+     "sha256": "ee8df57869d9f8d383294f963ad84af067465f7104346bfb7c72b40710fdc4d6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/critique.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/launch_profile.json",
+     "tam": 17141,
+     "sha256": "8568435e5fe0855fbd73aa2d360bc3f95174c641f8eb939a2d88658720665643",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/launch_profile.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/realness_model.json",
+     "tam": 44532,
+     "sha256": "a35bd2f82de72ce28783323edb448e10a6b8ebb0656b13ffa35388ac698b129e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/realness_model.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/alien_growl.json",
+     "tam": 465,
+     "sha256": "7eb3215883871a6e7a07d6c8b2a3c1ed7c9b18d803093dcb2357af8bddcdebd2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/alien_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/avalanche.json",
+     "tam": 681,
+     "sha256": "a3b84dbdfed84f7b9dca28f84e24338ed61ca21b734f8f5747774b764a04e455",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/avalanche.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/banshee_scream.json",
+     "tam": 565,
+     "sha256": "f4d0f63e54d987846ba773b0cadc1655e0e49ec56915254c6673ccb5813c098e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/banshee_scream.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/barrier_break.json",
+     "tam": 581,
+     "sha256": "04b561ad5e9dc3a6c664c8e5c697f78b5be58d8435021d460b15e1d7a1ea8d02",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/barrier_break.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/basketball.json",
+     "tam": 416,
+     "sha256": "2147c924aa4de7da34a808c096338ea0dffe35a410a6df743381c0bfdc3dc2e2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/basketball.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/blaster_reload.json",
+     "tam": 463,
+     "sha256": "470b55d59ee849d7d10e6f12fbff4c2b944ed84acc188dd938155b8ff6c77389",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/blaster_reload.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/blocks_falling.json",
+     "tam": 702,
+     "sha256": "558ba0f82d486a2df0c90b72baa881b2827b6b0085333b6e945febd20acb4170",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/blocks_falling.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/bowling_strike.json",
+     "tam": 759,
+     "sha256": "fb9d16f3fb2ef467fa55a8432c32bed478e84b4a0640bc9a9706efe67b369993",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/bowling_strike.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/campfire_wind.json",
+     "tam": 713,
+     "sha256": "bf484c6bec10e349dd6921aacdf151c87b2ff5c55de51060125da070b57427df",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/campfire_wind.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/cannon.json",
+     "tam": 439,
+     "sha256": "1e75f69964060c3708d1602e79fe29f6bbe96dd3acc3d73bda43fec8579bb8dc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/cannon.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/car_crash.json",
+     "tam": 607,
+     "sha256": "ad6b261f59cebcf28a5c54d02d5ab3e36488b54c698ba088e4068fe5c8f02e22",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/car_crash.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/car_on_gravel.json",
+     "tam": 519,
+     "sha256": "e15b900fbec82481a60313bb6740938464667fe365da0d66b3a97fcebdec7c3d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/car_on_gravel.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/castle_gate.json",
+     "tam": 587,
+     "sha256": "7f8893a2c0711caa309c998efc82470207ceb5532547368d1f6ce0baf773ffaf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/castle_gate.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/catapult.json",
+     "tam": 581,
+     "sha256": "9253e22a12d11b662fca8898992b779e2690377a5dd3362637c0329c2e3d0948",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/catapult.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/champagne.json",
+     "tam": 364,
+     "sha256": "eb92a18ee92a37d2944c62be0a373a43ee9ceefe259b71950eca4f3f3f6bdb35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/champagne.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/clockwork.json",
+     "tam": 513,
+     "sha256": "b7a05d5755c53bc3392e7c769f3c3fef6d9243c8cfbd55936d5527a88a6767df",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/clockwork.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/creaky_ship.json",
+     "tam": 623,
+     "sha256": "f38c8677e46f82ac637a7db4dd759cf1e0a996ac9b7cc303563fd6855b965282",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/creaky_ship.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/creature_steps.json",
+     "tam": 621,
+     "sha256": "30d26af258317e4b72f5140d619c17f397f6287d39e07e4fa9340bcb81095280",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/creature_steps.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/crowd_gasp.json",
+     "tam": 819,
+     "sha256": "4693c85e17f8a9d1432a67a533cdaeafdcb8265c9de549efe20748fb7d6525e7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/crowd_gasp.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/cryo_pod.json",
+     "tam": 516,
+     "sha256": "a50a94c3a21de954d1834fa36b4e2d4eafe7b1b1847e0f4e18b38ef195e2f320",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/cryo_pod.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/desk_fan.json",
+     "tam": 656,
+     "sha256": "fa69f34ea7187150e763b483c7c7980548cc0c2283202ca6aa04309179dc8961",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/desk_fan.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dog_growl.json",
+     "tam": 514,
+     "sha256": "39137369d11734d3757aa5eda5ad3598c9f1a684e7171c3bcc55ca04609988c2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dog_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/door_slam_hall.json",
+     "tam": 507,
+     "sha256": "42201015d02e01d485af25bdfd01b9f1797d4203624c52748147039006401671",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/door_slam_hall.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dragon_fire.json",
+     "tam": 497,
+     "sha256": "0a7a1e7d5c0847f93bf4483c2727bb1ac3530cb0d47b64f1fdc11b8190e15375",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dragon_fire.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dragon_roar.json",
+     "tam": 645,
+     "sha256": "57590d0823cdf7895917eda931e5d575a64ad166a45491bf906c22cc9eb7c1cf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dragon_roar.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dragon_wings.json",
+     "tam": 487,
+     "sha256": "8c086ed8c3e370fdb5ed916778fa114639c0fcec8d085f9414fb44fc951f7912",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dragon_wings.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dungeon_door.json",
+     "tam": 540,
+     "sha256": "c32d3965d475c053fc9a54cb3cfbeda7fbc78a9776a952ab302418838aa9f489",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dungeon_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/engine_room.json",
+     "tam": 788,
+     "sha256": "e4ade6dee9f7cd22eef5eef6ccae619206d3ebb7e81e61e5ac80679094203ed0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/engine_room.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/evil_laugh.json",
+     "tam": 437,
+     "sha256": "9a62244b5aadddacb1e5485998f6126ad8fd5c5778898f04998f1fc960d0eadb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/evil_laugh.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/film_projector.json",
+     "tam": 618,
+     "sha256": "df00492cf194119d35076af5809ac5e9de28e2bc24c3b5727c959912fb7b46c9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/film_projector.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/fireball_spell.json",
+     "tam": 481,
+     "sha256": "f860fc3e0c9d01667bf9a2b2b1114c4249e5fab0f597563e83fc62bf0d0bddcc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/fireball_spell.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/fireworks.json",
+     "tam": 709,
+     "sha256": "adea1b04373fef5144151f5153a555e91ac672eaca63bab211a9e79967f016bf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/fireworks.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/force_field.json",
+     "tam": 659,
+     "sha256": "33ac34c5856dc1db2d652aedebd7ac986d233664a2aaa31b9a144a9a397cb376",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/force_field.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/geiger_counter.json",
+     "tam": 505,
+     "sha256": "1f30cc6975f8b7962d537a7df438440e5f16f8405aff44d4bca458a508ea8b78",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/geiger_counter.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ghost_moan.json",
+     "tam": 433,
+     "sha256": "8e00472c087462bc039a6b6f20a881e063b2a278738970a4fe9d9225626c9add",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ghost_moan.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ghost_passing.json",
+     "tam": 523,
+     "sha256": "8adacb40d1d4dd0aa44dbf00c520fc51b58461e87a4039eb1623f8b58984b2c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ghost_passing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/giant_footsteps.json",
+     "tam": 678,
+     "sha256": "cebbac434883fd60006b34d43057c308e055b082404c2cbbe9f9e863a5e20800",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/giant_footsteps.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/goblin_cackle.json",
+     "tam": 345,
+     "sha256": "90e09a7c5f1894e7cbb75e0c8b466c6436311c197c74abb373c82ea2d85fd42d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/goblin_cackle.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/goblin_death.json",
+     "tam": 396,
+     "sha256": "c902c8a20576d7960f23e497bbf5377e77a1ee75066ffd80b0a974e5e5fbdf2e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/goblin_death.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/heartbeat_faster.json",
+     "tam": 434,
+     "sha256": "4854eee176580b3cfcc1af09053537fdb94e45769e6cacf35361b99d88396cff",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/heartbeat_faster.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/helicopter_landing.json",
+     "tam": 712,
+     "sha256": "99dab8240229e8c1f99f13f1360094495d41f88cdbd4cbb1d5fff0652257e90a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/helicopter_landing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ice_cracking.json",
+     "tam": 809,
+     "sha256": "33c139ffd7a53dbc588112df94471dcb41643172a4514fd13e66e5229a3ff2a4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ice_cracking.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ice_spell.json",
+     "tam": 542,
+     "sha256": "7e17e21fe24f08767996f98b06e2953a07f64dfbce758c673dc7e613a77225dd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ice_spell.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/jet_flyover.json",
+     "tam": 566,
+     "sha256": "4806fd6b628ab73c3b4318d8af583d6aea2b9d41c509181d50c32d249f7bed84",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/jet_flyover.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/laptop_lid.json",
+     "tam": 421,
+     "sha256": "da29e154a9e9091f1162ddb7ee64323ddc759349a6b0da403c9c75118cd7da82",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/laptop_lid.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/laser_door.json",
+     "tam": 462,
+     "sha256": "4279afbaeb255910f7281c36f3b63ad0bf0cd78836b0c894bb86ab8f5199eb75",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/laser_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/lightning_spell.json",
+     "tam": 618,
+     "sha256": "1b63e8115c9e836f6abcb40eefc16e6df12b9eb0b14513d2dce4d16cc7b91599",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/lightning_spell.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/lightsaber_swing.json",
+     "tam": 665,
+     "sha256": "16f9c689e8015372ee68d6ed0a6257d500fb17d105e0e81abd7c999b59ef13fd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/lightsaber_swing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/logs_tumbling.json",
+     "tam": 581,
+     "sha256": "b253f13c3f9aa0c3f4892b6d3afc5bd1ea9754387cbda57ee32241f7ecc56c92",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/logs_tumbling.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/machine_gun.json",
+     "tam": 478,
+     "sha256": "e9457a66dbb071c147cc70bbcd0402756b9ce51d57ecbc0c41082b725723bcb4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/machine_gun.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/magic_portal.json",
+     "tam": 603,
+     "sha256": "5fdcf723d9f3773b7e940b4170823813a04ef6cd7dba7e94bd64205312938c71",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/magic_portal.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/marbles_pouring.json",
+     "tam": 559,
+     "sha256": "ffef9785631f84bda58c02e9a06f54f0446664888991d6b50fd7363de92e47f6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/marbles_pouring.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/measuring_tape.json",
+     "tam": 456,
+     "sha256": "ef58b46501088c0c2c602f159a0f21cf55afd9334ba6b0b2c23210e67b354a2b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/measuring_tape.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/mech_steps.json",
+     "tam": 866,
+     "sha256": "2155a03976e6c79c961e5fc07fa816c4872cb61592ff05d36423f59ff19528cb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/mech_steps.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/monster_growl.json",
+     "tam": 528,
+     "sha256": "af794b7fdc4d42871c5ef3952b1b8af9f10ce824303ea88112ad83c109b9c6f6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/monster_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/orc_grunt.json",
+     "tam": 334,
+     "sha256": "a74f9b28601b697eb98e36d887a6e8af97e527873beb1042e91f2fe5115ff26d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/orc_grunt.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/plasma_shot.json",
+     "tam": 525,
+     "sha256": "1173774d8bf92d68d22cbe33efeb11721f29cd97883263a5325e38edc98f9ad3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/plasma_shot.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/potion_drink.json",
+     "tam": 494,
+     "sha256": "e1cfac5124773963fcbef560513411f8be733b348e3b0d5f3b22871f8ed8fdbb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/potion_drink.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/printer.json",
+     "tam": 619,
+     "sha256": "61a157f45b58218876b668a483e40656d86128e39cda3f6fede51cb4ad34f8c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/printer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/punch_whoosh.json",
+     "tam": 449,
+     "sha256": "5834fe0566fac3edf0f84de186e0e4b7810f459d4f44720b41c080e5bc0d0754",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/punch_whoosh.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ricochet.json",
+     "tam": 379,
+     "sha256": "66e2f9df6e21c0c5116f40dc5e4b9e8fe2902a67bb6fb4f5c3b442ea2105d98a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ricochet.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/robot_arm.json",
+     "tam": 526,
+     "sha256": "f8420c3250e0e6c6b53780b66be417dd504a3a9b9eefd4cfc1db878b66e8d6b7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/robot_arm.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/robot_power_down.json",
+     "tam": 791,
+     "sha256": "dc47aea409b81c3945a6888a5ec81d3d8358cc1e87ae62b509a824de381933ac",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/robot_power_down.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/rocket_launch.json",
+     "tam": 543,
+     "sha256": "0b8af490a55c652697c243ebc034100566814ac767249a7a6d47c282ecc202fc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/rocket_launch.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/rocks_tumbling.json",
+     "tam": 654,
+     "sha256": "3875d1aa31d72180a5dbd27291d18966a1f8eb432c43706ef0b617a494caecfb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/rocks_tumbling.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/sanding_wood.json",
+     "tam": 416,
+     "sha256": "f410e1585eeaa858fe8f05c12f04d01dfb834bc67422054a88481fc2580dcbc8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/sanding_wood.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/seagull.json",
+     "tam": 564,
+     "sha256": "ff2c741fdcae04d3ebba632a258ca1a53089f3fb1937ba8f3fd5cb4ea9ce3c90",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/seagull.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/shield_hit.json",
+     "tam": 532,
+     "sha256": "65452500b1126256837ee01275a4406f5a59a5528968691c82ef07b509e14a84",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/shield_hit.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/shield_up.json",
+     "tam": 656,
+     "sha256": "4cbf1965163e85b7fd2714da4765b54b59b581023c5c00613b3f3d9a5e1f6099",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/shield_up.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/skeleton_rattle.json",
+     "tam": 490,
+     "sha256": "e39342742a358818fbe4a0f7b4c3d58cffbf0d127756a680fd02203793607786",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/skeleton_rattle.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/slot_machine.json",
+     "tam": 638,
+     "sha256": "3aa17b3027d48a8ee9a5cacd90b87c49645f380c4a296e47fe68156a7c195e69",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/slot_machine.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_door.json",
+     "tam": 669,
+     "sha256": "277c16665ad05c072f3fcd2bb77ab07cc2febed0808a98b031db46843a987804",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_flyby.json",
+     "tam": 551,
+     "sha256": "5689c6bde080a60b4d01af143177017e76b889f43fa892eeb67892457d7d63d3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_flyby.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_landing.json",
+     "tam": 689,
+     "sha256": "62fb5e1a8a7479727a649b6f37781ed7f4396c27ba03e3d59d66ab5cb4b44416",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_landing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_takeoff.json",
+     "tam": 597,
+     "sha256": "c6b0dfd790440b4e58b7dab9f50cc38bf9ec550e2538786fd5d53113083675b4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_takeoff.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spell_impact.json",
+     "tam": 432,
+     "sha256": "052e5fc4dcd276f9aa26ae8a80931db2ae21951cc802ebd679012492b337814c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spell_impact.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/staple_gun.json",
+     "tam": 468,
+     "sha256": "82e1883b01912f8a5744f0277b7c4810041490fac38bada9a77fca14d9cc10df",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/staple_gun.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/stomach_growl.json",
+     "tam": 466,
+     "sha256": "aece9d3716f1edec2c80b3e9fafc65a70686d80730497ba2e5918ffa0997a093",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/stomach_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/stone_door.json",
+     "tam": 605,
+     "sha256": "c1901e876ea900797fcb053c38ee6a10a976cf5d2a435c122561c2f509dcb814",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/stone_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/sword_on_shield.json",
+     "tam": 690,
+     "sha256": "7e775e4fc925654a4f86f361262ad014f7d1916fbe262b50dcbfdfad1d1bb817",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/sword_on_shield.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/thunder_far.json",
+     "tam": 642,
+     "sha256": "1113cb24e714c879dba6dc06ef61690f4b335bb50268ebc0355cd7f8504908e9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/thunder_far.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/time_travel.json",
+     "tam": 488,
+     "sha256": "e47765c4d9d53eee80bd94a96071976459a42f008a00f11c8d78b3943dcdded9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/time_travel.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/tornado.json",
+     "tam": 601,
+     "sha256": "5e965619307df3c68601a38deb5a0cb65d51f475d90caa456f78504963ceb01c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/tornado.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/tractor_beam.json",
+     "tam": 558,
+     "sha256": "60b25bfcee00a1963003238fec6c39696bf9e07272aa23827319c17a7b358a35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/tractor_beam.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/typewriter_return.json",
+     "tam": 830,
+     "sha256": "6407c83eed7f1d1351fd756e7a2e046e0462aac56e884a2aa0aa3c952fb9f7b6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/typewriter_return.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ufo_hover.json",
+     "tam": 473,
+     "sha256": "7d434343fffda375f79c99678ea45527065ecfbb4e7159a23fad5229f97faf7b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ufo_hover.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/vampire_hiss.json",
+     "tam": 405,
+     "sha256": "1e1cd5d35f6beec9b0278ea9e4ce471bb1b8e915fda0f1ff96c2b78bae5eab9b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/vampire_hiss.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/vending_machine.json",
+     "tam": 555,
+     "sha256": "c958a5ee2907f12bdc973844a20cba693b7fc09bbdc1fd9f99260aa27e2bebc0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/vending_machine.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/warp_drive.json",
+     "tam": 690,
+     "sha256": "c4a246487b2242f9c57b5370de8cdc16f0c55be3f452473809f10b9f9b489d11",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/warp_drive.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/waterfall.json",
+     "tam": 692,
+     "sha256": "761a6328a4af4741c7fa8f62793a992a1ce19973a0659328b56dee8e9d7c0c35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/waterfall.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/welding_torch.json",
+     "tam": 639,
+     "sha256": "f32170cf131175c3d515cb635e9a86f9b3c04bdaed524f74aad6f0913d4fb0c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/welding_torch.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/werewolf_howl.json",
+     "tam": 529,
+     "sha256": "4f58eac96e28c936cd73469f941d0fb0cb5c0ce29c6a65b3c8f665c6b5ed77e5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/werewolf_howl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/whale_call.json",
+     "tam": 714,
+     "sha256": "653f7b865b87c04a82fe906b48c3cbaa8e0434a09e3306a624a4589e87d41da9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/whale_call.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/wind_up_toy.json",
+     "tam": 540,
+     "sha256": "188eac286845a919ff38ae67f670b451f44d6b64be6a64cb33343eb1cf7b9052",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/wind_up_toy.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/wizard_staff.json",
+     "tam": 476,
+     "sha256": "238968401c477eb23cb8ee66861dd8e001c821ba50a5bce4d9a75b48d4f309c5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/wizard_staff.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/wolf_pack.json",
+     "tam": 772,
+     "sha256": "797d2f3d3854236ddc6a0810cad057038b266265d49051d73190a2b4ab5f3257",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/wolf_pack.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/woodpecker.json",
+     "tam": 570,
+     "sha256": "5af713b1543e201f3a7cc73053c7c75c56ea325b49fe4a816d7af4b9c1296810",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/woodpecker.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/zombie_groan.json",
+     "tam": 418,
+     "sha256": "b8ecb25d8b7551d522125c1378fc09bc178da5e879cacebacd9165eef4ce8827",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/zombie_groan.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/zombie_horde.json",
+     "tam": 615,
+     "sha256": "33671237107e09d12aca0608e10a7cf306de76971742901dafe1f012bfac96e1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/zombie_horde.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/vocab.json",
+     "tam": 9002,
+     "sha256": "6e5ccf7b7d718caa1b3f896ae776f8fabd1540d41dd504e9c6c608740b65852a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/vocab.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/vocab_stats.json",
+     "tam": 19081,
+     "sha256": "a43adf61888fbc35162635c0c85a48b9ae5904b27c9eb8441a20f40a3e5eef6e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/vocab_stats.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/describe.py",
+     "tam": 12752,
+     "sha256": "910589eb23927370d02a8d162d3f58cf0e19e2bf9c0c72532cc238a6b2025726",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/describe.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/doctor.py",
+     "tam": 11094,
+     "sha256": "16e7626efd107c76307959fb3a3edbcfb7df9a283e712d71467164e919e68ce1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/doctor.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/extras.py",
+     "tam": 5670,
+     "sha256": "105fa7074211cbecff18bcc79a0090fc441a6a9b2b60c0a0a2034a0905875baf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/extras.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/features.py",
+     "tam": 15066,
+     "sha256": "d41f2a4ae6f772273d1d5c403180e0eb0c220d1c5bd1c629e34875cd0e134fab",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/features.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/__init__.py",
+     "tam": 52434,
+     "sha256": "818630d56f941833c706c8825119a678d9be53c1096d2124406da8d616faae85",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/bank.py",
+     "tam": 57124,
+     "sha256": "d1b35fa81ba381df21932109482a121e2f19b3d1dbec9b126aac09bac56868a9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/bank.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/critic.py",
+     "tam": 31493,
+     "sha256": "a673bc6c706d3351ecf9b871f2c18331bd07c54c093127c3e2c98d3411efd83b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/critic.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/dsp.py",
+     "tam": 25809,
+     "sha256": "3c8f60be1d5096b591af3154803bb9eea57be07279aa267801d2e8abcc3aeda7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/dsp.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/__init__.py",
+     "tam": 13985,
+     "sha256": "f054e2a30232784792ff6f9c3d964b4626bbd319f7a7103d33086a82af0a4549",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/auto.py",
+     "tam": 108045,
+     "sha256": "449eed18271fa5113dad157f232cd106533ac5859ac473e81be0233fd81b74d0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/auto.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/codegen.py",
+     "tam": 12044,
+     "sha256": "ef968fc0a77646cdd1a41d83a793a55a2c4449d86e7f12eb07f31de53a93d982",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/codegen.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/gesture.py",
+     "tam": 23252,
+     "sha256": "12479c07ac543027a4bc566cc90c71dd408bd2bbe212498649a298c98d662f88",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/gesture.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/modal.py",
+     "tam": 62938,
+     "sha256": "c0a39283eb28f9ca0b4af76012da6d9acd840a90ba5fd604e48fac6784b42484",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/modal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/quality.py",
+     "tam": 20437,
+     "sha256": "62bed8f5c70a88716cf7f8b3c0a8efcbf3c77da9187f356c315f21d85ad1d307",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/quality.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/sines.py",
+     "tam": 70407,
+     "sha256": "d6e5dbc85784d85f0b032d90971f4fc007a4cb332d778ad52fcff4ab7796cc35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/sines.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/space.py",
+     "tam": 24803,
+     "sha256": "3b879127bec854496e474dba26e1e4d33f16793b349deeb699e0ffadd85ec35a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/space.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/spectral.py",
+     "tam": 72425,
+     "sha256": "e5248349faa84cbf549c54654e74dabdb5cb28475e7cfa7837a2b0de72f50a1b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/spectral.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fx.py",
+     "tam": 42246,
+     "sha256": "678d3fcce4a89e4af3bc4260d1fd681364a3c85dff0df3eae75a08cd1d03e568",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fx.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/kit.py",
+     "tam": 44618,
+     "sha256": "a528a5d9a23ff5c2a1e9818ae52a363824929de0d2c81a1bc4fae7acc1d843be",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/kit.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/knobs.py",
+     "tam": 43541,
+     "sha256": "e880b3d72c68101466f62877f37498169e2e371ff8dfb27195c7fc2f0a771be8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/knobs.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/polish.py",
+     "tam": 39484,
+     "sha256": "c1e88f927ddcd0aca8b1b0bd92da8b66bfd8321929beec4be5aa2e7d316f6db0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/polish.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/__init__.py",
+     "tam": 315,
+     "sha256": "0050ef7da06c0ac0edeb786343d7b648701051c79c3aa0d452440485a9edf96d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/_tonal.py",
+     "tam": 11286,
+     "sha256": "eb4c102586d9f2bf42b81740c32842e5f75da7523420eb93f2ead3af0fd322c3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/_tonal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/brightswish.py",
+     "tam": 7656,
+     "sha256": "ee39aeaa6c73bc3ec6349afd2734a5ad1e3d92c8fa327cd68581124f20095a8b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/brightswish.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/burstglitch.py",
+     "tam": 11223,
+     "sha256": "eb88365c00d0e126a8bdc70f76ca045a8e7ef4b44d2afbca93bcc019d7cbf2da",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/burstglitch.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/click.py",
+     "tam": 19042,
+     "sha256": "efa9b18ce7cb3a217ea462da0cab8450bca723c29b21b2a9dbdd3f3cb8733520",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/click.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/cuthit.py",
+     "tam": 16632,
+     "sha256": "0a34546af9236890bb945cfdcfddb622e26cc21b90e58627973f169c8ad4abf2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/cuthit.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/darkriser.py",
+     "tam": 9359,
+     "sha256": "3cd8478a1701a2ec6c944d4e7004f785be72bfa599681d0b4839e0ae7b28e33d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/darkriser.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/downlifter.py",
+     "tam": 13892,
+     "sha256": "6c24617c3e891ff823e9a9689874b1b9997edac4e5874146b426a8b0403c8332",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/downlifter.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/drip.py",
+     "tam": 10521,
+     "sha256": "83311f77bccf3840514c12fed43bb3fb37a46ec0701e3ab9dd4a8246db1a893f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/drip.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/glitch.py",
+     "tam": 31843,
+     "sha256": "9c9b6ebeda3943ce4af512cce7f427ca493e63ffd5245b09b0e8f9f024613c87",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/glitch.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/hover.py",
+     "tam": 12799,
+     "sha256": "5ae90ed7b49eb7f448bac4c31ccf794a03d5ed161725b4604c2772717396aedb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/hover.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/impact.py",
+     "tam": 79737,
+     "sha256": "530925fde17375e907a17d2598a066e3a83c096f5712e7abad2e9d9fc9ad92eb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/impact.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/keypress.py",
+     "tam": 27004,
+     "sha256": "0164fcba5e8a2e92b9f15f5fab9dfad9a8cee992fa6439ba49a19b062251397d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/keypress.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/knock.py",
+     "tam": 12760,
+     "sha256": "8341a028e2bab9a1671f54c221e5482e15f070ae599b7a9897c3c9a182cfe58e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/knock.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/mallet.py",
+     "tam": 16362,
+     "sha256": "4f4e0ef7a692bb9ef440e876c4eb38873c304649bbdd9373b892a0932e9c76b8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/mallet.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/notify.py",
+     "tam": 47380,
+     "sha256": "9604397cb9e40fa51652112a277c3ed16968ce648e0653d56eaacaec95e5b67c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/notify.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/pluck.py",
+     "tam": 11887,
+     "sha256": "53cddd7e1e571db829133b2c821227abbc6f2ab39a4332a93f30fe2b7e6dd996",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/pluck.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/pop.py",
+     "tam": 54726,
+     "sha256": "06fbea973725fe715d2cbde1b9c64da92f58271a00e407af06e712d2cb28683f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/pop.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/popin.py",
+     "tam": 23219,
+     "sha256": "9a7a4cf55c5035bdff395e56a4de02422aaa5c8c02f58f1cca30cfa16f80e706",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/popin.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/revcymbal.py",
+     "tam": 10671,
+     "sha256": "bcbf5cdfabee5ecd8f4a1cea2770a894c8e3e54a133a98e417d1d42568ce369d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/revcymbal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/riser.py",
+     "tam": 48264,
+     "sha256": "e942a8d94997bf5501c15f5ffed2138339affa41d130176ade1a79b7188266ad",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/riser.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/shimmer.py",
+     "tam": 24940,
+     "sha256": "f03133e71ab527dd3305100c80d950115a8332bdb43a77980a60033688935ab1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/shimmer.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/shutter.py",
+     "tam": 9110,
+     "sha256": "a6da16498374665aac2d4528435e24df20ddd48d2e547c3ee59ef52b1477f1d5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/shutter.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/sting.py",
+     "tam": 64004,
+     "sha256": "7e573cb53e445d38de2d49a9503c6cb69c0430e051c789882d106e1ccfcdb95b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/sting.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/subdrop.py",
+     "tam": 12856,
+     "sha256": "ed2ec787e92be314dd01eefdf8f6c92dd57016e5ea5754d10a4d5023cfbb7b2b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/subdrop.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/swipe.py",
+     "tam": 8017,
+     "sha256": "463ba23dfcc70ec68009703bd35efdd758f3f9edbdcd61d671bb197a63a1af20",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/swipe.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/swish.py",
+     "tam": 7034,
+     "sha256": "f6a4d2fafeeea9280dc1f3f1c8bb98068c5522bef4f6df521f540ba2b7170bc6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/swish.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/thump.py",
+     "tam": 7035,
+     "sha256": "55c293a2a94cd1dfb0d509c11e60b4823c6fbdc37a5ccaa7df4b235d704d9469",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/thump.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/toggle.py",
+     "tam": 11187,
+     "sha256": "318ede4c5075eefe16d8667c343f04d90c0284f9fe5c0d3f506ee930ce05a6c1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/toggle.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/typing.py",
+     "tam": 17474,
+     "sha256": "dd6b7af48a264ac3e312feb3786b162fc61618ab408c9e5b874b9727aaa30de8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/typing.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/ui_pop.py",
+     "tam": 12513,
+     "sha256": "3fa07766448c9685228d95c06b1ee25882a6ee8178b5a3290b503b3333f0ee09",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/ui_pop.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/whoosh.py",
+     "tam": 46624,
+     "sha256": "4185369cf5e8ba33e953bce2193def222a26dfce3ac4da7a5d88bcddb7ae447f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/whoosh.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/zip.py",
+     "tam": 18635,
+     "sha256": "ec2192a5fce3287e03f6df1b9741a24e0d9ce54b76c7633d76c36f642d807cfb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/zip.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/refsets.py",
+     "tam": 8533,
+     "sha256": "19e4845257e85c497fe62a4f9a69a83bb87b969c6f5716e8ce1fba263b49e6c3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/refsets.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/schema.py",
+     "tam": 16223,
+     "sha256": "0cd9f693a926bdb41a90d8faba38345f1dd6f5f84374d863e3945c6df9931069",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/schema.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/search.py",
+     "tam": 45718,
+     "sha256": "5689110a72f1a7f3d2ae96f30a0a957b86cb20c9a08b0210cb5a622404c4f9c1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/search.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/sfx.py",
+     "tam": 19350,
+     "sha256": "a5083eb99ff81bd3b9d79169afd7c2e803bcc6c2faf30dc2d356482dc2bec1d3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/sfx.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/tone.py",
+     "tam": 20734,
+     "sha256": "2187a0ec5cef7d3dce0606b182a3911fb6d9e997d9eca5ff2fd644bb63ea7bed",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/tone.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/viz.py",
+     "tam": 5743,
+     "sha256": "4ac60a05c9c19d7f6ae8d9343a62502bb11f48a041b3b87df45626855e270d34",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/viz.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/gallery.py",
+     "tam": 86414,
+     "sha256": "2a84836dd262340bf1c87a2151e8cde646bd22f67f89ad145d3dc4ec8bc3684b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/gallery.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/llm.py",
+     "tam": 28977,
+     "sha256": "f133b7bcf9931221eef94f5457ca21c27f6e38ae3113311eacf2c7c20e9bc5bf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/llm.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/make.py",
+     "tam": 78608,
+     "sha256": "c45481f50117aa8b4596a27059104f583a65d1f7330d4a8079d12cc6d1a1ac07",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/make.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/match.py",
+     "tam": 8491,
+     "sha256": "4e78dcf0160d12688eb6bd712609b8efa7a500f61186469a48e315635398e300",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/match.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/mcp_server.py",
+     "tam": 67057,
+     "sha256": "6c42eb0a04122360b4aed2ca3a72c19f3058f0b9cfedcc534dfbf408695d5ead",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/mcp_server.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/__init__.py",
+     "tam": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/ast.py",
+     "tam": 5054,
+     "sha256": "0e5f6c9b00ba9f5eba18e3c0a1597e36879fcea0185c0e0939fb9482640de4f5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/ast.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/clap.py",
+     "tam": 12955,
+     "sha256": "a95791076466060ab24c7cd2bb6118d4bc08904eccdec111298e8a3f54648044",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/clap.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/hub.py",
+     "tam": 12867,
+     "sha256": "40a114c6df3ab053a3e720674a1d1c038a4f08a337398c3c03fd4dc093714589",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/hub.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/pack.py",
+     "tam": 5388,
+     "sha256": "1cb745d3714dfceb6c343cfaebd318a0b152cbfea15500fa4374f49dd33a3618",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/pack.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/profile.py",
+     "tam": 29514,
+     "sha256": "e07af0aff0d69d3ae24848ec8053c3ed605e699271189311ddadb0894a8f97c0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/profile.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/realness.py",
+     "tam": 33316,
+     "sha256": "03f675c76eab42d7eb1b12e57e313c5929233aa616c13b5bac1e1661ecda230a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/realness.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/recipe.py",
+     "tam": 61136,
+     "sha256": "8ca54e700ad0acd42ab2739adcbb4fc56b4d60fb07868aad558a34af7dfeb614",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/recipe.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/report.py",
+     "tam": 3506,
+     "sha256": "2344955038de5a533c4fce5fb44e9e7750bbaabb933ab01a8344cac5e58720ff",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/report.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/search.py",
+     "tam": 26076,
+     "sha256": "8ac80737c82e0bc23cdbbf9ba00ca546ee6446a80e871067ca3cd70e3380d505",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/search.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sheet.py",
+     "tam": 19358,
+     "sha256": "5018efdac2d5831b91476d42110e9224858953a12bca9aa80df5630f36d56856",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sheet.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/__init__.py",
+     "tam": 390,
+     "sha256": "ef099e50bfa1044e2f3ab664ec925593dd6ce9afdaa2b7eb97f458bede5a3b8d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/action.py",
+     "tam": 93369,
+     "sha256": "60be7d3c37637ad404717b64a59770714c380f71f69d23b0cef34ffa1f902cdb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/action.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/atlas.py",
+     "tam": 14828,
+     "sha256": "45bf0b9d63e9644ce618211aeed590550f29d90bf846e185f47da44fcce3a343",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/atlas.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/bank.py",
+     "tam": 6636,
+     "sha256": "f8f5032713239cb105f3a449178461d8c60b25d4daed3ddaec513b5e1dfa570d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/bank.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/beds.py",
+     "tam": 6239,
+     "sha256": "9e8a02069646da300256f5374af7487cf613107f3b942745444b54637b5e9f90",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/beds.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/brand.py",
+     "tam": 2927,
+     "sha256": "df28f872b32fdc3fa52a68e3874603956dccb420daf04580685f9370265af769",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/brand.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/drums.py",
+     "tam": 24151,
+     "sha256": "e13c8128bd9901effacc5f1040f4cc15de6332d7d058c36a4f9a1d314a65bb42",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/drums.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/figure.py",
+     "tam": 13798,
+     "sha256": "1c5c8cdc8c1e4a7fbcdc902a5305a4fc3193981c539153f3c75c4dd51dd50ab5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/figure.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/game.py",
+     "tam": 7314,
+     "sha256": "25a2304d48f83035ff437fda7d65edf043a855271b267291a3bfd6807acab7c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/game.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/interface.py",
+     "tam": 22041,
+     "sha256": "7348aea27fbbc6089b1032168a936c924173210e85cab9d156b4cc8b5d4a486f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/interface.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/learned.py",
+     "tam": 29741,
+     "sha256": "7b1389eb1298ff2f4810fba1715391f129c125949db523bfa78cd63dc7f9d46f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/learned.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/lexicon.py",
+     "tam": 100294,
+     "sha256": "d7a2b157039bbaa17363fb924b2c7ba21f0c838d862e8750cf89dce2e3af66c1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/lexicon.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/motion.py",
+     "tam": 116797,
+     "sha256": "cea2dcf472a179eed12acd96e1ea4796bbdc0db212ae0fa08ebcdf17378b0bdd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/motion.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/nature.py",
+     "tam": 21087,
+     "sha256": "46dd50ca8a5bd63c1d06ce2dac7c8533c868887b27b4fc323e0a81bda4b57be9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/nature.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/object.py",
+     "tam": 91962,
+     "sha256": "f7069b210a1e40001f979b132d4ac7e24e72778b3249668b225ae3add959a022",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/object.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/registry.py",
+     "tam": 18834,
+     "sha256": "722795d12893ca82d72a42241888d6d6751bc88f0ef36f509d74244e70cdf4a4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/registry.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/retro.py",
+     "tam": 3775,
+     "sha256": "c690f760009f25ded00299b18a23149c6c74ba838d0f890a93f465db641f5891",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/retro.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/sets.py",
+     "tam": 5646,
+     "sha256": "ecc2c747f6d15669580451de1572dcba7ccb8ccfef517c1107e204d8f0a9e7b9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/sets.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/synth.py",
+     "tam": 5688,
+     "sha256": "7cbc8208e9d166b89c1d3d800d59af6119077444c176eeb92ba054d8425ed8fc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/synth.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/theme.py",
+     "tam": 3817,
+     "sha256": "ae4d9702bdc81d1195e81cb2c93ac18a2d81585c613e21734ecb6f02897cf92c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/theme.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/tonal.py",
+     "tam": 2150,
+     "sha256": "05b1724dc78f240e727daf463190e409c3da0188f291ddcab6157050a56db6aa",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/tonal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/ui.py",
+     "tam": 14619,
+     "sha256": "7f9d5c3f4d8e748985f4a3787f0e2741dec223bcb371b6b4800eca7fd0ef477d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/ui.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/__init__.py",
+     "tam": 224,
+     "sha256": "22ff21e17d458133203d6044fc977213a0e25d928e5c9820e27139c25ac32cdd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/chip.py",
+     "tam": 47882,
+     "sha256": "2b0aea9c2a42a6baa986ce2f051e4b394e152c551ec4d98a7f485f1aa1940c9b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/chip.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/design.py",
+     "tam": 13303,
+     "sha256": "4dcfbe2697e60109c56cc28d63621a85c03f620bd1af7847a94f4562d197ccf0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/design.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/drums.py",
+     "tam": 26896,
+     "sha256": "f7ddd5c6dee734f5a3cc4be3ab605dad2c8d575e3476e1d3adb3fca5ad324061",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/drums.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/master.py",
+     "tam": 10531,
+     "sha256": "608c60ae8abf8837a8fb1f01acad0fed8fabf794b4130cefa9cd4738b07439ec",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/master.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/modal.py",
+     "tam": 32285,
+     "sha256": "9dba4cd8f42e7d3831a33a8b0a0fd1bedda085bbc93e021c45677603a96de385",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/modal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/music.py",
+     "tam": 48160,
+     "sha256": "2df770641045a287d1656f135624c59bc8e5c6cbbe3f8a6b6f0fcabef07664b7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/music.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/patches.py",
+     "tam": 40769,
+     "sha256": "e1428565326907a8c78cd6e82547b02ac23737afd9ac3e063591c59193d637a6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/patches.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/perform.py",
+     "tam": 24808,
+     "sha256": "8d6f66c737fb5e2842f3eea6487af0d2d3d859e90965ce78dc6a660884718c4a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/perform.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/phrase.py",
+     "tam": 2862,
+     "sha256": "a185ac48b9e9d02a2cb930804b42500835f5d85096e74a7a8ff71bea85b1bb6a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/phrase.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/played.py",
+     "tam": 12279,
+     "sha256": "b26f0c8bad37fe99161679bb9b66c9649cf66816987ab0c6e28f8327e1170d29",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/played.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/quilt.py",
+     "tam": 26843,
+     "sha256": "fcc7f79e9d77e20e19910c42b8a08848ba5ea45ddb93647132108c02cd1b4d56",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/quilt.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/resyn.py",
+     "tam": 57994,
+     "sha256": "9baa192acf82fbcfe000e75a9502cda3b92ed7f9e67152abc092b9166101fb67",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/resyn.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/space.py",
+     "tam": 4827,
+     "sha256": "906d0b4adcca004fea386f86e707a0d45752605806bbe6655532bfbaac3ce4a2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/space.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/strings.py",
+     "tam": 59980,
+     "sha256": "12b4530f25ccad80c1b3d3091957a847cb14d3d484e8be314d416bbd01af4ae6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/strings.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/struck.py",
+     "tam": 47890,
+     "sha256": "b612927cc7e1b7d18a0cac80126a5fa7befb18b907a77ac280742fd8c63f9026",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/struck.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/texture.py",
+     "tam": 71942,
+     "sha256": "83de93ccc7228efd63d4186a8c7b79f38fbf31ef18a7e1ea18b9205471386b63",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/texture.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/voice.py",
+     "tam": 36223,
+     "sha256": "673bb1b971740cc94ddabb191a074ee6fe1395c073d14ae6cf67bfb4804c9d9f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/voice.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/voices.py",
+     "tam": 5537,
+     "sha256": "305e4a5e651aa94a74a403617d54aa3e23676862fc190dfb36d9f3c2f80cd4ea",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/voices.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/timeline.py",
+     "tam": 78085,
+     "sha256": "214fd738509c61259419cc10bf283f7652f0dc9ec6241e1cc049edaf33b0bc08",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/timeline.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/video.py",
+     "tam": 6475,
+     "sha256": "3724daf2e4d09b873026b9ffafeb24a74df3508539df10dbabbd19895686a8ec",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/video.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/vocab.py",
+     "tam": 17972,
+     "sha256": "304b79c53ab4c845325f0833c085d2181ecfad42ffb2a994eb43f92bc2af332c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/vocab.py"
+      }
+     ]
+    },
+    {
      "nombre": "python/Lib/site-packages/earshot/LICENSE",
      "tam": 1065,
      "sha256": "d9177365c7471d18ecd623ce7b8849e26ab8d7e7fea13e1fcbda62397ecb9db8",
@@ -1510,6 +3850,2346 @@
     }
    ],
    "archivos": [
+    {
+     "nombre": "python/Lib/site-packages/earshot/__init__.py",
+     "tam": 1714,
+     "sha256": "488f17ab1b285ac07d624da457b15ad13ae895bc2b80769e057a6a3833dfd24d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/__main__.py",
+     "tam": 51,
+     "sha256": "7afeadd4522552160b4980dc798d62c6351e23026023c4dc3f40ef0a286a8f3d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/__main__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/_callable.py",
+     "tam": 540,
+     "sha256": "0e19ae794f8c804aca6fbee34ae65d0da19779c6107bad84fa1ef0a4214537b0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/_callable.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/api.py",
+     "tam": 2935,
+     "sha256": "38783fc29bd1d98a4efbb74915ad7923ee5ac9df582568dd43f3da175918b504",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/api.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/audio.py",
+     "tam": 10421,
+     "sha256": "add15ed1489d333c45266e45c1461ca34312b80f32eee7fd483ed4338c31b3da",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/audio.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/brief.py",
+     "tam": 143028,
+     "sha256": "22178aabf4385938a3036dee2d723ad4a675ebef79a60ac1abd8c4d9d1e5f818",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/brief.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/build.py",
+     "tam": 93129,
+     "sha256": "d201357b9391fc129ca7e46823a6e2897d5e9756ff7680f3a9feeb0792e82566",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/build.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/cli.py",
+     "tam": 8995,
+     "sha256": "a123b09bc77b5449657abeaa7bb1a706a3f266a5e9e152538890f663db89fd30",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/cli.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/compare.py",
+     "tam": 16558,
+     "sha256": "3f3a62add240455417666026d3cb75c513b707a5bc3e07bedec32eff7474ffe3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/compare.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/config.py",
+     "tam": 4856,
+     "sha256": "51b87519af7f4b79534ec312bb16e4807a65b2a8d7c58969a8634069cb0930e3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/config.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/critique.py",
+     "tam": 40185,
+     "sha256": "ee8df57869d9f8d383294f963ad84af067465f7104346bfb7c72b40710fdc4d6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/critique.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/launch_profile.json",
+     "tam": 17141,
+     "sha256": "8568435e5fe0855fbd73aa2d360bc3f95174c641f8eb939a2d88658720665643",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/launch_profile.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/realness_model.json",
+     "tam": 44532,
+     "sha256": "a35bd2f82de72ce28783323edb448e10a6b8ebb0656b13ffa35388ac698b129e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/realness_model.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/alien_growl.json",
+     "tam": 465,
+     "sha256": "7eb3215883871a6e7a07d6c8b2a3c1ed7c9b18d803093dcb2357af8bddcdebd2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/alien_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/avalanche.json",
+     "tam": 681,
+     "sha256": "a3b84dbdfed84f7b9dca28f84e24338ed61ca21b734f8f5747774b764a04e455",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/avalanche.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/banshee_scream.json",
+     "tam": 565,
+     "sha256": "f4d0f63e54d987846ba773b0cadc1655e0e49ec56915254c6673ccb5813c098e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/banshee_scream.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/barrier_break.json",
+     "tam": 581,
+     "sha256": "04b561ad5e9dc3a6c664c8e5c697f78b5be58d8435021d460b15e1d7a1ea8d02",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/barrier_break.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/basketball.json",
+     "tam": 416,
+     "sha256": "2147c924aa4de7da34a808c096338ea0dffe35a410a6df743381c0bfdc3dc2e2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/basketball.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/blaster_reload.json",
+     "tam": 463,
+     "sha256": "470b55d59ee849d7d10e6f12fbff4c2b944ed84acc188dd938155b8ff6c77389",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/blaster_reload.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/blocks_falling.json",
+     "tam": 702,
+     "sha256": "558ba0f82d486a2df0c90b72baa881b2827b6b0085333b6e945febd20acb4170",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/blocks_falling.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/bowling_strike.json",
+     "tam": 759,
+     "sha256": "fb9d16f3fb2ef467fa55a8432c32bed478e84b4a0640bc9a9706efe67b369993",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/bowling_strike.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/campfire_wind.json",
+     "tam": 713,
+     "sha256": "bf484c6bec10e349dd6921aacdf151c87b2ff5c55de51060125da070b57427df",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/campfire_wind.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/cannon.json",
+     "tam": 439,
+     "sha256": "1e75f69964060c3708d1602e79fe29f6bbe96dd3acc3d73bda43fec8579bb8dc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/cannon.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/car_crash.json",
+     "tam": 607,
+     "sha256": "ad6b261f59cebcf28a5c54d02d5ab3e36488b54c698ba088e4068fe5c8f02e22",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/car_crash.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/car_on_gravel.json",
+     "tam": 519,
+     "sha256": "e15b900fbec82481a60313bb6740938464667fe365da0d66b3a97fcebdec7c3d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/car_on_gravel.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/castle_gate.json",
+     "tam": 587,
+     "sha256": "7f8893a2c0711caa309c998efc82470207ceb5532547368d1f6ce0baf773ffaf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/castle_gate.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/catapult.json",
+     "tam": 581,
+     "sha256": "9253e22a12d11b662fca8898992b779e2690377a5dd3362637c0329c2e3d0948",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/catapult.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/champagne.json",
+     "tam": 364,
+     "sha256": "eb92a18ee92a37d2944c62be0a373a43ee9ceefe259b71950eca4f3f3f6bdb35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/champagne.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/clockwork.json",
+     "tam": 513,
+     "sha256": "b7a05d5755c53bc3392e7c769f3c3fef6d9243c8cfbd55936d5527a88a6767df",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/clockwork.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/creaky_ship.json",
+     "tam": 623,
+     "sha256": "f38c8677e46f82ac637a7db4dd759cf1e0a996ac9b7cc303563fd6855b965282",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/creaky_ship.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/creature_steps.json",
+     "tam": 621,
+     "sha256": "30d26af258317e4b72f5140d619c17f397f6287d39e07e4fa9340bcb81095280",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/creature_steps.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/crowd_gasp.json",
+     "tam": 819,
+     "sha256": "4693c85e17f8a9d1432a67a533cdaeafdcb8265c9de549efe20748fb7d6525e7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/crowd_gasp.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/cryo_pod.json",
+     "tam": 516,
+     "sha256": "a50a94c3a21de954d1834fa36b4e2d4eafe7b1b1847e0f4e18b38ef195e2f320",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/cryo_pod.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/desk_fan.json",
+     "tam": 656,
+     "sha256": "fa69f34ea7187150e763b483c7c7980548cc0c2283202ca6aa04309179dc8961",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/desk_fan.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dog_growl.json",
+     "tam": 514,
+     "sha256": "39137369d11734d3757aa5eda5ad3598c9f1a684e7171c3bcc55ca04609988c2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dog_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/door_slam_hall.json",
+     "tam": 507,
+     "sha256": "42201015d02e01d485af25bdfd01b9f1797d4203624c52748147039006401671",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/door_slam_hall.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dragon_fire.json",
+     "tam": 497,
+     "sha256": "0a7a1e7d5c0847f93bf4483c2727bb1ac3530cb0d47b64f1fdc11b8190e15375",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dragon_fire.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dragon_roar.json",
+     "tam": 645,
+     "sha256": "57590d0823cdf7895917eda931e5d575a64ad166a45491bf906c22cc9eb7c1cf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dragon_roar.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dragon_wings.json",
+     "tam": 487,
+     "sha256": "8c086ed8c3e370fdb5ed916778fa114639c0fcec8d085f9414fb44fc951f7912",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dragon_wings.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/dungeon_door.json",
+     "tam": 540,
+     "sha256": "c32d3965d475c053fc9a54cb3cfbeda7fbc78a9776a952ab302418838aa9f489",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/dungeon_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/engine_room.json",
+     "tam": 788,
+     "sha256": "e4ade6dee9f7cd22eef5eef6ccae619206d3ebb7e81e61e5ac80679094203ed0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/engine_room.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/evil_laugh.json",
+     "tam": 437,
+     "sha256": "9a62244b5aadddacb1e5485998f6126ad8fd5c5778898f04998f1fc960d0eadb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/evil_laugh.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/film_projector.json",
+     "tam": 618,
+     "sha256": "df00492cf194119d35076af5809ac5e9de28e2bc24c3b5727c959912fb7b46c9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/film_projector.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/fireball_spell.json",
+     "tam": 481,
+     "sha256": "f860fc3e0c9d01667bf9a2b2b1114c4249e5fab0f597563e83fc62bf0d0bddcc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/fireball_spell.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/fireworks.json",
+     "tam": 709,
+     "sha256": "adea1b04373fef5144151f5153a555e91ac672eaca63bab211a9e79967f016bf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/fireworks.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/force_field.json",
+     "tam": 659,
+     "sha256": "33ac34c5856dc1db2d652aedebd7ac986d233664a2aaa31b9a144a9a397cb376",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/force_field.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/geiger_counter.json",
+     "tam": 505,
+     "sha256": "1f30cc6975f8b7962d537a7df438440e5f16f8405aff44d4bca458a508ea8b78",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/geiger_counter.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ghost_moan.json",
+     "tam": 433,
+     "sha256": "8e00472c087462bc039a6b6f20a881e063b2a278738970a4fe9d9225626c9add",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ghost_moan.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ghost_passing.json",
+     "tam": 523,
+     "sha256": "8adacb40d1d4dd0aa44dbf00c520fc51b58461e87a4039eb1623f8b58984b2c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ghost_passing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/giant_footsteps.json",
+     "tam": 678,
+     "sha256": "cebbac434883fd60006b34d43057c308e055b082404c2cbbe9f9e863a5e20800",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/giant_footsteps.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/goblin_cackle.json",
+     "tam": 345,
+     "sha256": "90e09a7c5f1894e7cbb75e0c8b466c6436311c197c74abb373c82ea2d85fd42d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/goblin_cackle.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/goblin_death.json",
+     "tam": 396,
+     "sha256": "c902c8a20576d7960f23e497bbf5377e77a1ee75066ffd80b0a974e5e5fbdf2e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/goblin_death.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/heartbeat_faster.json",
+     "tam": 434,
+     "sha256": "4854eee176580b3cfcc1af09053537fdb94e45769e6cacf35361b99d88396cff",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/heartbeat_faster.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/helicopter_landing.json",
+     "tam": 712,
+     "sha256": "99dab8240229e8c1f99f13f1360094495d41f88cdbd4cbb1d5fff0652257e90a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/helicopter_landing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ice_cracking.json",
+     "tam": 809,
+     "sha256": "33c139ffd7a53dbc588112df94471dcb41643172a4514fd13e66e5229a3ff2a4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ice_cracking.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ice_spell.json",
+     "tam": 542,
+     "sha256": "7e17e21fe24f08767996f98b06e2953a07f64dfbce758c673dc7e613a77225dd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ice_spell.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/jet_flyover.json",
+     "tam": 566,
+     "sha256": "4806fd6b628ab73c3b4318d8af583d6aea2b9d41c509181d50c32d249f7bed84",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/jet_flyover.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/laptop_lid.json",
+     "tam": 421,
+     "sha256": "da29e154a9e9091f1162ddb7ee64323ddc759349a6b0da403c9c75118cd7da82",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/laptop_lid.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/laser_door.json",
+     "tam": 462,
+     "sha256": "4279afbaeb255910f7281c36f3b63ad0bf0cd78836b0c894bb86ab8f5199eb75",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/laser_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/lightning_spell.json",
+     "tam": 618,
+     "sha256": "1b63e8115c9e836f6abcb40eefc16e6df12b9eb0b14513d2dce4d16cc7b91599",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/lightning_spell.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/lightsaber_swing.json",
+     "tam": 665,
+     "sha256": "16f9c689e8015372ee68d6ed0a6257d500fb17d105e0e81abd7c999b59ef13fd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/lightsaber_swing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/logs_tumbling.json",
+     "tam": 581,
+     "sha256": "b253f13c3f9aa0c3f4892b6d3afc5bd1ea9754387cbda57ee32241f7ecc56c92",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/logs_tumbling.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/machine_gun.json",
+     "tam": 478,
+     "sha256": "e9457a66dbb071c147cc70bbcd0402756b9ce51d57ecbc0c41082b725723bcb4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/machine_gun.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/magic_portal.json",
+     "tam": 603,
+     "sha256": "5fdcf723d9f3773b7e940b4170823813a04ef6cd7dba7e94bd64205312938c71",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/magic_portal.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/marbles_pouring.json",
+     "tam": 559,
+     "sha256": "ffef9785631f84bda58c02e9a06f54f0446664888991d6b50fd7363de92e47f6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/marbles_pouring.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/measuring_tape.json",
+     "tam": 456,
+     "sha256": "ef58b46501088c0c2c602f159a0f21cf55afd9334ba6b0b2c23210e67b354a2b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/measuring_tape.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/mech_steps.json",
+     "tam": 866,
+     "sha256": "2155a03976e6c79c961e5fc07fa816c4872cb61592ff05d36423f59ff19528cb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/mech_steps.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/monster_growl.json",
+     "tam": 528,
+     "sha256": "af794b7fdc4d42871c5ef3952b1b8af9f10ce824303ea88112ad83c109b9c6f6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/monster_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/orc_grunt.json",
+     "tam": 334,
+     "sha256": "a74f9b28601b697eb98e36d887a6e8af97e527873beb1042e91f2fe5115ff26d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/orc_grunt.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/plasma_shot.json",
+     "tam": 525,
+     "sha256": "1173774d8bf92d68d22cbe33efeb11721f29cd97883263a5325e38edc98f9ad3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/plasma_shot.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/potion_drink.json",
+     "tam": 494,
+     "sha256": "e1cfac5124773963fcbef560513411f8be733b348e3b0d5f3b22871f8ed8fdbb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/potion_drink.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/printer.json",
+     "tam": 619,
+     "sha256": "61a157f45b58218876b668a483e40656d86128e39cda3f6fede51cb4ad34f8c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/printer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/punch_whoosh.json",
+     "tam": 449,
+     "sha256": "5834fe0566fac3edf0f84de186e0e4b7810f459d4f44720b41c080e5bc0d0754",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/punch_whoosh.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ricochet.json",
+     "tam": 379,
+     "sha256": "66e2f9df6e21c0c5116f40dc5e4b9e8fe2902a67bb6fb4f5c3b442ea2105d98a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ricochet.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/robot_arm.json",
+     "tam": 526,
+     "sha256": "f8420c3250e0e6c6b53780b66be417dd504a3a9b9eefd4cfc1db878b66e8d6b7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/robot_arm.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/robot_power_down.json",
+     "tam": 791,
+     "sha256": "dc47aea409b81c3945a6888a5ec81d3d8358cc1e87ae62b509a824de381933ac",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/robot_power_down.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/rocket_launch.json",
+     "tam": 543,
+     "sha256": "0b8af490a55c652697c243ebc034100566814ac767249a7a6d47c282ecc202fc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/rocket_launch.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/rocks_tumbling.json",
+     "tam": 654,
+     "sha256": "3875d1aa31d72180a5dbd27291d18966a1f8eb432c43706ef0b617a494caecfb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/rocks_tumbling.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/sanding_wood.json",
+     "tam": 416,
+     "sha256": "f410e1585eeaa858fe8f05c12f04d01dfb834bc67422054a88481fc2580dcbc8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/sanding_wood.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/seagull.json",
+     "tam": 564,
+     "sha256": "ff2c741fdcae04d3ebba632a258ca1a53089f3fb1937ba8f3fd5cb4ea9ce3c90",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/seagull.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/shield_hit.json",
+     "tam": 532,
+     "sha256": "65452500b1126256837ee01275a4406f5a59a5528968691c82ef07b509e14a84",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/shield_hit.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/shield_up.json",
+     "tam": 656,
+     "sha256": "4cbf1965163e85b7fd2714da4765b54b59b581023c5c00613b3f3d9a5e1f6099",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/shield_up.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/skeleton_rattle.json",
+     "tam": 490,
+     "sha256": "e39342742a358818fbe4a0f7b4c3d58cffbf0d127756a680fd02203793607786",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/skeleton_rattle.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/slot_machine.json",
+     "tam": 638,
+     "sha256": "3aa17b3027d48a8ee9a5cacd90b87c49645f380c4a296e47fe68156a7c195e69",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/slot_machine.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_door.json",
+     "tam": 669,
+     "sha256": "277c16665ad05c072f3fcd2bb77ab07cc2febed0808a98b031db46843a987804",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_flyby.json",
+     "tam": 551,
+     "sha256": "5689c6bde080a60b4d01af143177017e76b889f43fa892eeb67892457d7d63d3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_flyby.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_landing.json",
+     "tam": 689,
+     "sha256": "62fb5e1a8a7479727a649b6f37781ed7f4396c27ba03e3d59d66ab5cb4b44416",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_landing.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spaceship_takeoff.json",
+     "tam": 597,
+     "sha256": "c6b0dfd790440b4e58b7dab9f50cc38bf9ec550e2538786fd5d53113083675b4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spaceship_takeoff.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/spell_impact.json",
+     "tam": 432,
+     "sha256": "052e5fc4dcd276f9aa26ae8a80931db2ae21951cc802ebd679012492b337814c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/spell_impact.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/staple_gun.json",
+     "tam": 468,
+     "sha256": "82e1883b01912f8a5744f0277b7c4810041490fac38bada9a77fca14d9cc10df",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/staple_gun.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/stomach_growl.json",
+     "tam": 466,
+     "sha256": "aece9d3716f1edec2c80b3e9fafc65a70686d80730497ba2e5918ffa0997a093",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/stomach_growl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/stone_door.json",
+     "tam": 605,
+     "sha256": "c1901e876ea900797fcb053c38ee6a10a976cf5d2a435c122561c2f509dcb814",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/stone_door.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/sword_on_shield.json",
+     "tam": 690,
+     "sha256": "7e775e4fc925654a4f86f361262ad014f7d1916fbe262b50dcbfdfad1d1bb817",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/sword_on_shield.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/thunder_far.json",
+     "tam": 642,
+     "sha256": "1113cb24e714c879dba6dc06ef61690f4b335bb50268ebc0355cd7f8504908e9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/thunder_far.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/time_travel.json",
+     "tam": 488,
+     "sha256": "e47765c4d9d53eee80bd94a96071976459a42f008a00f11c8d78b3943dcdded9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/time_travel.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/tornado.json",
+     "tam": 601,
+     "sha256": "5e965619307df3c68601a38deb5a0cb65d51f475d90caa456f78504963ceb01c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/tornado.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/tractor_beam.json",
+     "tam": 558,
+     "sha256": "60b25bfcee00a1963003238fec6c39696bf9e07272aa23827319c17a7b358a35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/tractor_beam.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/typewriter_return.json",
+     "tam": 830,
+     "sha256": "6407c83eed7f1d1351fd756e7a2e046e0462aac56e884a2aa0aa3c952fb9f7b6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/typewriter_return.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/ufo_hover.json",
+     "tam": 473,
+     "sha256": "7d434343fffda375f79c99678ea45527065ecfbb4e7159a23fad5229f97faf7b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/ufo_hover.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/vampire_hiss.json",
+     "tam": 405,
+     "sha256": "1e1cd5d35f6beec9b0278ea9e4ce471bb1b8e915fda0f1ff96c2b78bae5eab9b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/vampire_hiss.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/vending_machine.json",
+     "tam": 555,
+     "sha256": "c958a5ee2907f12bdc973844a20cba693b7fc09bbdc1fd9f99260aa27e2bebc0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/vending_machine.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/warp_drive.json",
+     "tam": 690,
+     "sha256": "c4a246487b2242f9c57b5370de8cdc16f0c55be3f452473809f10b9f9b489d11",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/warp_drive.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/waterfall.json",
+     "tam": 692,
+     "sha256": "761a6328a4af4741c7fa8f62793a992a1ce19973a0659328b56dee8e9d7c0c35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/waterfall.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/welding_torch.json",
+     "tam": 639,
+     "sha256": "f32170cf131175c3d515cb635e9a86f9b3c04bdaed524f74aad6f0913d4fb0c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/welding_torch.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/werewolf_howl.json",
+     "tam": 529,
+     "sha256": "4f58eac96e28c936cd73469f941d0fb0cb5c0ce29c6a65b3c8f665c6b5ed77e5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/werewolf_howl.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/whale_call.json",
+     "tam": 714,
+     "sha256": "653f7b865b87c04a82fe906b48c3cbaa8e0434a09e3306a624a4589e87d41da9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/whale_call.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/wind_up_toy.json",
+     "tam": 540,
+     "sha256": "188eac286845a919ff38ae67f670b451f44d6b64be6a64cb33343eb1cf7b9052",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/wind_up_toy.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/wizard_staff.json",
+     "tam": 476,
+     "sha256": "238968401c477eb23cb8ee66861dd8e001c821ba50a5bce4d9a75b48d4f309c5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/wizard_staff.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/wolf_pack.json",
+     "tam": 772,
+     "sha256": "797d2f3d3854236ddc6a0810cad057038b266265d49051d73190a2b4ab5f3257",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/wolf_pack.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/woodpecker.json",
+     "tam": 570,
+     "sha256": "5af713b1543e201f3a7cc73053c7c75c56ea325b49fe4a816d7af4b9c1296810",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/woodpecker.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/zombie_groan.json",
+     "tam": 418,
+     "sha256": "b8ecb25d8b7551d522125c1378fc09bc178da5e879cacebacd9165eef4ce8827",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/zombie_groan.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/recipes/zombie_horde.json",
+     "tam": 615,
+     "sha256": "33671237107e09d12aca0608e10a7cf306de76971742901dafe1f012bfac96e1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/recipes/zombie_horde.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/vocab.json",
+     "tam": 9002,
+     "sha256": "6e5ccf7b7d718caa1b3f896ae776f8fabd1540d41dd504e9c6c608740b65852a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/vocab.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/data/vocab_stats.json",
+     "tam": 19081,
+     "sha256": "a43adf61888fbc35162635c0c85a48b9ae5904b27c9eb8441a20f40a3e5eef6e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/data/vocab_stats.json"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/describe.py",
+     "tam": 12752,
+     "sha256": "910589eb23927370d02a8d162d3f58cf0e19e2bf9c0c72532cc238a6b2025726",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/describe.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/doctor.py",
+     "tam": 11094,
+     "sha256": "16e7626efd107c76307959fb3a3edbcfb7df9a283e712d71467164e919e68ce1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/doctor.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/extras.py",
+     "tam": 5670,
+     "sha256": "105fa7074211cbecff18bcc79a0090fc441a6a9b2b60c0a0a2034a0905875baf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/extras.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/features.py",
+     "tam": 15066,
+     "sha256": "d41f2a4ae6f772273d1d5c403180e0eb0c220d1c5bd1c629e34875cd0e134fab",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/features.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/__init__.py",
+     "tam": 52434,
+     "sha256": "818630d56f941833c706c8825119a678d9be53c1096d2124406da8d616faae85",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/bank.py",
+     "tam": 57124,
+     "sha256": "d1b35fa81ba381df21932109482a121e2f19b3d1dbec9b126aac09bac56868a9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/bank.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/critic.py",
+     "tam": 31493,
+     "sha256": "a673bc6c706d3351ecf9b871f2c18331bd07c54c093127c3e2c98d3411efd83b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/critic.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/dsp.py",
+     "tam": 25809,
+     "sha256": "3c8f60be1d5096b591af3154803bb9eea57be07279aa267801d2e8abcc3aeda7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/dsp.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/__init__.py",
+     "tam": 13985,
+     "sha256": "f054e2a30232784792ff6f9c3d964b4626bbd319f7a7103d33086a82af0a4549",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/auto.py",
+     "tam": 108045,
+     "sha256": "449eed18271fa5113dad157f232cd106533ac5859ac473e81be0233fd81b74d0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/auto.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/codegen.py",
+     "tam": 12044,
+     "sha256": "ef968fc0a77646cdd1a41d83a793a55a2c4449d86e7f12eb07f31de53a93d982",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/codegen.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/gesture.py",
+     "tam": 23252,
+     "sha256": "12479c07ac543027a4bc566cc90c71dd408bd2bbe212498649a298c98d662f88",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/gesture.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/modal.py",
+     "tam": 62938,
+     "sha256": "c0a39283eb28f9ca0b4af76012da6d9acd840a90ba5fd604e48fac6784b42484",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/modal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/quality.py",
+     "tam": 20437,
+     "sha256": "62bed8f5c70a88716cf7f8b3c0a8efcbf3c77da9187f356c315f21d85ad1d307",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/quality.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/sines.py",
+     "tam": 70407,
+     "sha256": "d6e5dbc85784d85f0b032d90971f4fc007a4cb332d778ad52fcff4ab7796cc35",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/sines.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/space.py",
+     "tam": 24803,
+     "sha256": "3b879127bec854496e474dba26e1e4d33f16793b349deeb699e0ffadd85ec35a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/space.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fit/spectral.py",
+     "tam": 72425,
+     "sha256": "e5248349faa84cbf549c54654e74dabdb5cb28475e7cfa7837a2b0de72f50a1b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fit/spectral.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/fx.py",
+     "tam": 42246,
+     "sha256": "678d3fcce4a89e4af3bc4260d1fd681364a3c85dff0df3eae75a08cd1d03e568",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/fx.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/kit.py",
+     "tam": 44618,
+     "sha256": "a528a5d9a23ff5c2a1e9818ae52a363824929de0d2c81a1bc4fae7acc1d843be",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/kit.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/knobs.py",
+     "tam": 43541,
+     "sha256": "e880b3d72c68101466f62877f37498169e2e371ff8dfb27195c7fc2f0a771be8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/knobs.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/polish.py",
+     "tam": 39484,
+     "sha256": "c1e88f927ddcd0aca8b1b0bd92da8b66bfd8321929beec4be5aa2e7d316f6db0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/polish.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/__init__.py",
+     "tam": 315,
+     "sha256": "0050ef7da06c0ac0edeb786343d7b648701051c79c3aa0d452440485a9edf96d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/_tonal.py",
+     "tam": 11286,
+     "sha256": "eb4c102586d9f2bf42b81740c32842e5f75da7523420eb93f2ead3af0fd322c3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/_tonal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/brightswish.py",
+     "tam": 7656,
+     "sha256": "ee39aeaa6c73bc3ec6349afd2734a5ad1e3d92c8fa327cd68581124f20095a8b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/brightswish.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/burstglitch.py",
+     "tam": 11223,
+     "sha256": "eb88365c00d0e126a8bdc70f76ca045a8e7ef4b44d2afbca93bcc019d7cbf2da",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/burstglitch.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/click.py",
+     "tam": 19042,
+     "sha256": "efa9b18ce7cb3a217ea462da0cab8450bca723c29b21b2a9dbdd3f3cb8733520",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/click.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/cuthit.py",
+     "tam": 16632,
+     "sha256": "0a34546af9236890bb945cfdcfddb622e26cc21b90e58627973f169c8ad4abf2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/cuthit.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/darkriser.py",
+     "tam": 9359,
+     "sha256": "3cd8478a1701a2ec6c944d4e7004f785be72bfa599681d0b4839e0ae7b28e33d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/darkriser.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/downlifter.py",
+     "tam": 13892,
+     "sha256": "6c24617c3e891ff823e9a9689874b1b9997edac4e5874146b426a8b0403c8332",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/downlifter.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/drip.py",
+     "tam": 10521,
+     "sha256": "83311f77bccf3840514c12fed43bb3fb37a46ec0701e3ab9dd4a8246db1a893f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/drip.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/glitch.py",
+     "tam": 31843,
+     "sha256": "9c9b6ebeda3943ce4af512cce7f427ca493e63ffd5245b09b0e8f9f024613c87",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/glitch.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/hover.py",
+     "tam": 12799,
+     "sha256": "5ae90ed7b49eb7f448bac4c31ccf794a03d5ed161725b4604c2772717396aedb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/hover.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/impact.py",
+     "tam": 79737,
+     "sha256": "530925fde17375e907a17d2598a066e3a83c096f5712e7abad2e9d9fc9ad92eb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/impact.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/keypress.py",
+     "tam": 27004,
+     "sha256": "0164fcba5e8a2e92b9f15f5fab9dfad9a8cee992fa6439ba49a19b062251397d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/keypress.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/knock.py",
+     "tam": 12760,
+     "sha256": "8341a028e2bab9a1671f54c221e5482e15f070ae599b7a9897c3c9a182cfe58e",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/knock.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/mallet.py",
+     "tam": 16362,
+     "sha256": "4f4e0ef7a692bb9ef440e876c4eb38873c304649bbdd9373b892a0932e9c76b8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/mallet.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/notify.py",
+     "tam": 47380,
+     "sha256": "9604397cb9e40fa51652112a277c3ed16968ce648e0653d56eaacaec95e5b67c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/notify.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/pluck.py",
+     "tam": 11887,
+     "sha256": "53cddd7e1e571db829133b2c821227abbc6f2ab39a4332a93f30fe2b7e6dd996",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/pluck.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/pop.py",
+     "tam": 54726,
+     "sha256": "06fbea973725fe715d2cbde1b9c64da92f58271a00e407af06e712d2cb28683f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/pop.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/popin.py",
+     "tam": 23219,
+     "sha256": "9a7a4cf55c5035bdff395e56a4de02422aaa5c8c02f58f1cca30cfa16f80e706",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/popin.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/revcymbal.py",
+     "tam": 10671,
+     "sha256": "bcbf5cdfabee5ecd8f4a1cea2770a894c8e3e54a133a98e417d1d42568ce369d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/revcymbal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/riser.py",
+     "tam": 48264,
+     "sha256": "e942a8d94997bf5501c15f5ffed2138339affa41d130176ade1a79b7188266ad",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/riser.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/shimmer.py",
+     "tam": 24940,
+     "sha256": "f03133e71ab527dd3305100c80d950115a8332bdb43a77980a60033688935ab1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/shimmer.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/shutter.py",
+     "tam": 9110,
+     "sha256": "a6da16498374665aac2d4528435e24df20ddd48d2e547c3ee59ef52b1477f1d5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/shutter.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/sting.py",
+     "tam": 64004,
+     "sha256": "7e573cb53e445d38de2d49a9503c6cb69c0430e051c789882d106e1ccfcdb95b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/sting.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/subdrop.py",
+     "tam": 12856,
+     "sha256": "ed2ec787e92be314dd01eefdf8f6c92dd57016e5ea5754d10a4d5023cfbb7b2b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/subdrop.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/swipe.py",
+     "tam": 8017,
+     "sha256": "463ba23dfcc70ec68009703bd35efdd758f3f9edbdcd61d671bb197a63a1af20",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/swipe.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/swish.py",
+     "tam": 7034,
+     "sha256": "f6a4d2fafeeea9280dc1f3f1c8bb98068c5522bef4f6df521f540ba2b7170bc6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/swish.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/thump.py",
+     "tam": 7035,
+     "sha256": "55c293a2a94cd1dfb0d509c11e60b4823c6fbdc37a5ccaa7df4b235d704d9469",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/thump.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/toggle.py",
+     "tam": 11187,
+     "sha256": "318ede4c5075eefe16d8667c343f04d90c0284f9fe5c0d3f506ee930ce05a6c1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/toggle.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/typing.py",
+     "tam": 17474,
+     "sha256": "dd6b7af48a264ac3e312feb3786b162fc61618ab408c9e5b874b9727aaa30de8",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/typing.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/ui_pop.py",
+     "tam": 12513,
+     "sha256": "3fa07766448c9685228d95c06b1ee25882a6ee8178b5a3290b503b3333f0ee09",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/ui_pop.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/whoosh.py",
+     "tam": 46624,
+     "sha256": "4185369cf5e8ba33e953bce2193def222a26dfce3ac4da7a5d88bcddb7ae447f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/whoosh.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/recipes/zip.py",
+     "tam": 18635,
+     "sha256": "ec2192a5fce3287e03f6df1b9741a24e0d9ce54b76c7633d76c36f642d807cfb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/recipes/zip.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/refsets.py",
+     "tam": 8533,
+     "sha256": "19e4845257e85c497fe62a4f9a69a83bb87b969c6f5716e8ce1fba263b49e6c3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/refsets.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/schema.py",
+     "tam": 16223,
+     "sha256": "0cd9f693a926bdb41a90d8faba38345f1dd6f5f84374d863e3945c6df9931069",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/schema.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/search.py",
+     "tam": 45718,
+     "sha256": "5689110a72f1a7f3d2ae96f30a0a957b86cb20c9a08b0210cb5a622404c4f9c1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/search.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/sfx.py",
+     "tam": 19350,
+     "sha256": "a5083eb99ff81bd3b9d79169afd7c2e803bcc6c2faf30dc2d356482dc2bec1d3",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/sfx.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/tone.py",
+     "tam": 20734,
+     "sha256": "2187a0ec5cef7d3dce0606b182a3911fb6d9e997d9eca5ff2fd644bb63ea7bed",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/tone.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/forge/viz.py",
+     "tam": 5743,
+     "sha256": "4ac60a05c9c19d7f6ae8d9343a62502bb11f48a041b3b87df45626855e270d34",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/forge/viz.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/gallery.py",
+     "tam": 86414,
+     "sha256": "2a84836dd262340bf1c87a2151e8cde646bd22f67f89ad145d3dc4ec8bc3684b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/gallery.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/llm.py",
+     "tam": 28977,
+     "sha256": "f133b7bcf9931221eef94f5457ca21c27f6e38ae3113311eacf2c7c20e9bc5bf",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/llm.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/make.py",
+     "tam": 78608,
+     "sha256": "c45481f50117aa8b4596a27059104f583a65d1f7330d4a8079d12cc6d1a1ac07",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/make.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/match.py",
+     "tam": 8491,
+     "sha256": "4e78dcf0160d12688eb6bd712609b8efa7a500f61186469a48e315635398e300",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/match.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/mcp_server.py",
+     "tam": 67057,
+     "sha256": "6c42eb0a04122360b4aed2ca3a72c19f3058f0b9cfedcc534dfbf408695d5ead",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/mcp_server.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/__init__.py",
+     "tam": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/ast.py",
+     "tam": 5054,
+     "sha256": "0e5f6c9b00ba9f5eba18e3c0a1597e36879fcea0185c0e0939fb9482640de4f5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/ast.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/clap.py",
+     "tam": 12955,
+     "sha256": "a95791076466060ab24c7cd2bb6118d4bc08904eccdec111298e8a3f54648044",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/clap.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/models/hub.py",
+     "tam": 12867,
+     "sha256": "40a114c6df3ab053a3e720674a1d1c038a4f08a337398c3c03fd4dc093714589",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/models/hub.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/pack.py",
+     "tam": 5388,
+     "sha256": "1cb745d3714dfceb6c343cfaebd318a0b152cbfea15500fa4374f49dd33a3618",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/pack.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/profile.py",
+     "tam": 29514,
+     "sha256": "e07af0aff0d69d3ae24848ec8053c3ed605e699271189311ddadb0894a8f97c0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/profile.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/realness.py",
+     "tam": 33316,
+     "sha256": "03f675c76eab42d7eb1b12e57e313c5929233aa616c13b5bac1e1661ecda230a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/realness.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/recipe.py",
+     "tam": 61136,
+     "sha256": "8ca54e700ad0acd42ab2739adcbb4fc56b4d60fb07868aad558a34af7dfeb614",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/recipe.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/report.py",
+     "tam": 3506,
+     "sha256": "2344955038de5a533c4fce5fb44e9e7750bbaabb933ab01a8344cac5e58720ff",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/report.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/search.py",
+     "tam": 26076,
+     "sha256": "8ac80737c82e0bc23cdbbf9ba00ca546ee6446a80e871067ca3cd70e3380d505",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/search.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sheet.py",
+     "tam": 19358,
+     "sha256": "5018efdac2d5831b91476d42110e9224858953a12bca9aa80df5630f36d56856",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sheet.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/__init__.py",
+     "tam": 390,
+     "sha256": "ef099e50bfa1044e2f3ab664ec925593dd6ce9afdaa2b7eb97f458bede5a3b8d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/action.py",
+     "tam": 93369,
+     "sha256": "60be7d3c37637ad404717b64a59770714c380f71f69d23b0cef34ffa1f902cdb",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/action.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/atlas.py",
+     "tam": 14828,
+     "sha256": "45bf0b9d63e9644ce618211aeed590550f29d90bf846e185f47da44fcce3a343",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/atlas.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/bank.py",
+     "tam": 6636,
+     "sha256": "f8f5032713239cb105f3a449178461d8c60b25d4daed3ddaec513b5e1dfa570d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/bank.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/beds.py",
+     "tam": 6239,
+     "sha256": "9e8a02069646da300256f5374af7487cf613107f3b942745444b54637b5e9f90",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/beds.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/brand.py",
+     "tam": 2927,
+     "sha256": "df28f872b32fdc3fa52a68e3874603956dccb420daf04580685f9370265af769",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/brand.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/drums.py",
+     "tam": 24151,
+     "sha256": "e13c8128bd9901effacc5f1040f4cc15de6332d7d058c36a4f9a1d314a65bb42",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/drums.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/figure.py",
+     "tam": 13798,
+     "sha256": "1c5c8cdc8c1e4a7fbcdc902a5305a4fc3193981c539153f3c75c4dd51dd50ab5",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/figure.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/game.py",
+     "tam": 7314,
+     "sha256": "25a2304d48f83035ff437fda7d65edf043a855271b267291a3bfd6807acab7c7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/game.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/interface.py",
+     "tam": 22041,
+     "sha256": "7348aea27fbbc6089b1032168a936c924173210e85cab9d156b4cc8b5d4a486f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/interface.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/learned.py",
+     "tam": 29741,
+     "sha256": "7b1389eb1298ff2f4810fba1715391f129c125949db523bfa78cd63dc7f9d46f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/learned.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/lexicon.py",
+     "tam": 100294,
+     "sha256": "d7a2b157039bbaa17363fb924b2c7ba21f0c838d862e8750cf89dce2e3af66c1",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/lexicon.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/motion.py",
+     "tam": 116797,
+     "sha256": "cea2dcf472a179eed12acd96e1ea4796bbdc0db212ae0fa08ebcdf17378b0bdd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/motion.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/nature.py",
+     "tam": 21087,
+     "sha256": "46dd50ca8a5bd63c1d06ce2dac7c8533c868887b27b4fc323e0a81bda4b57be9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/nature.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/object.py",
+     "tam": 91962,
+     "sha256": "f7069b210a1e40001f979b132d4ac7e24e72778b3249668b225ae3add959a022",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/object.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/registry.py",
+     "tam": 18834,
+     "sha256": "722795d12893ca82d72a42241888d6d6751bc88f0ef36f509d74244e70cdf4a4",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/registry.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/retro.py",
+     "tam": 3775,
+     "sha256": "c690f760009f25ded00299b18a23149c6c74ba838d0f890a93f465db641f5891",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/retro.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/sets.py",
+     "tam": 5646,
+     "sha256": "ecc2c747f6d15669580451de1572dcba7ccb8ccfef517c1107e204d8f0a9e7b9",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/sets.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/synth.py",
+     "tam": 5688,
+     "sha256": "7cbc8208e9d166b89c1d3d800d59af6119077444c176eeb92ba054d8425ed8fc",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/synth.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/theme.py",
+     "tam": 3817,
+     "sha256": "ae4d9702bdc81d1195e81cb2c93ac18a2d81585c613e21734ecb6f02897cf92c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/theme.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/tonal.py",
+     "tam": 2150,
+     "sha256": "05b1724dc78f240e727daf463190e409c3da0188f291ddcab6157050a56db6aa",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/tonal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/sounds/ui.py",
+     "tam": 14619,
+     "sha256": "7f9d5c3f4d8e748985f4a3787f0e2741dec223bcb371b6b4800eca7fd0ef477d",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/sounds/ui.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/__init__.py",
+     "tam": 224,
+     "sha256": "22ff21e17d458133203d6044fc977213a0e25d928e5c9820e27139c25ac32cdd",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/__init__.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/chip.py",
+     "tam": 47882,
+     "sha256": "2b0aea9c2a42a6baa986ce2f051e4b394e152c551ec4d98a7f485f1aa1940c9b",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/chip.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/design.py",
+     "tam": 13303,
+     "sha256": "4dcfbe2697e60109c56cc28d63621a85c03f620bd1af7847a94f4562d197ccf0",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/design.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/drums.py",
+     "tam": 26896,
+     "sha256": "f7ddd5c6dee734f5a3cc4be3ab605dad2c8d575e3476e1d3adb3fca5ad324061",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/drums.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/master.py",
+     "tam": 10531,
+     "sha256": "608c60ae8abf8837a8fb1f01acad0fed8fabf794b4130cefa9cd4738b07439ec",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/master.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/modal.py",
+     "tam": 32285,
+     "sha256": "9dba4cd8f42e7d3831a33a8b0a0fd1bedda085bbc93e021c45677603a96de385",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/modal.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/music.py",
+     "tam": 48160,
+     "sha256": "2df770641045a287d1656f135624c59bc8e5c6cbbe3f8a6b6f0fcabef07664b7",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/music.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/patches.py",
+     "tam": 40769,
+     "sha256": "e1428565326907a8c78cd6e82547b02ac23737afd9ac3e063591c59193d637a6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/patches.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/perform.py",
+     "tam": 24808,
+     "sha256": "8d6f66c737fb5e2842f3eea6487af0d2d3d859e90965ce78dc6a660884718c4a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/perform.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/phrase.py",
+     "tam": 2862,
+     "sha256": "a185ac48b9e9d02a2cb930804b42500835f5d85096e74a7a8ff71bea85b1bb6a",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/phrase.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/played.py",
+     "tam": 12279,
+     "sha256": "b26f0c8bad37fe99161679bb9b66c9649cf66816987ab0c6e28f8327e1170d29",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/played.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/quilt.py",
+     "tam": 26843,
+     "sha256": "fcc7f79e9d77e20e19910c42b8a08848ba5ea45ddb93647132108c02cd1b4d56",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/quilt.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/resyn.py",
+     "tam": 57994,
+     "sha256": "9baa192acf82fbcfe000e75a9502cda3b92ed7f9e67152abc092b9166101fb67",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/resyn.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/space.py",
+     "tam": 4827,
+     "sha256": "906d0b4adcca004fea386f86e707a0d45752605806bbe6655532bfbaac3ce4a2",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/space.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/strings.py",
+     "tam": 59980,
+     "sha256": "12b4530f25ccad80c1b3d3091957a847cb14d3d484e8be314d416bbd01af4ae6",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/strings.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/struck.py",
+     "tam": 47890,
+     "sha256": "b612927cc7e1b7d18a0cac80126a5fa7befb18b907a77ac280742fd8c63f9026",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/struck.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/texture.py",
+     "tam": 71942,
+     "sha256": "83de93ccc7228efd63d4186a8c7b79f38fbf31ef18a7e1ea18b9205471386b63",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/texture.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/voice.py",
+     "tam": 36223,
+     "sha256": "673bb1b971740cc94ddabb191a074ee6fe1395c073d14ae6cf67bfb4804c9d9f",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/voice.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/synth/voices.py",
+     "tam": 5537,
+     "sha256": "305e4a5e651aa94a74a403617d54aa3e23676862fc190dfb36d9f3c2f80cd4ea",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/synth/voices.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/timeline.py",
+     "tam": 78085,
+     "sha256": "214fd738509c61259419cc10bf283f7652f0dc9ec6241e1cc049edaf33b0bc08",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/timeline.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/video.py",
+     "tam": 6475,
+     "sha256": "3724daf2e4d09b873026b9ffafeb24a74df3508539df10dbabbd19895686a8ec",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/video.py"
+      }
+     ]
+    },
+    {
+     "nombre": "python/Lib/site-packages/earshot/vocab.py",
+     "tam": 17972,
+     "sha256": "304b79c53ab4c845325f0833c085d2181ecfad42ffb2a994eb43f92bc2af332c",
+     "fuentes": [
+      {
+       "url": "https://raw.githubusercontent.com/Leonxlnx/earshot/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97/earshot/vocab.py"
+      }
+     ]
+    },
     {
      "nombre": "python/Lib/site-packages/earshot/LICENSE",
      "tam": 1065,

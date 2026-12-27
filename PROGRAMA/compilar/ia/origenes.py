@@ -109,6 +109,8 @@ def de_github(repo, commit, en, vale=lambda p: True, pre=""):
     sha = json.load(pide("https://api.github.com/repos/%s/commits/%s" % (repo, commit)))["sha"]
     arbol = json.load(pide("https://api.github.com/repos/%s/git/trees/%s?recursive=1" % (repo, sha)))["tree"]
     ps = [x["path"] for x in arbol if x["type"] == "blob" and x["path"].startswith(pre) and vale(x["path"][len(pre):])]
+    if not ps:
+        raise SystemExit("%s: ahí no hay nada de lo que se pide (%s)" % (repo, pre))
 
     def uno(p):
         url = "https://raw.githubusercontent.com/%s/%s/%s" % (repo, sha, urllib.parse.quote(p))
@@ -129,7 +131,7 @@ def de_motor(r):
         return {"ruedas": [py] + ruedas(["-r", os.path.join(AQUI, "motor_voz.txt")], SITIO), "escribe": {SITIO + "/av.py": pi.PYAV_VACIO}}
     var = "win-cpu" if r["id"] == "motor_cpu" else "win-cuda"
     indice, eti = pi.INDICE_TORCH[var]
-    oido = de_github(*EARSHOT, en=SITIO + "/earshot", pre="src/earshot/",
+    oido = de_github(*EARSHOT, en=SITIO + "/earshot", pre="earshot/",
                      vale=lambda p: p.endswith(".py") or p.endswith(".json") and not re.match(r"data/(drums|notes|resyn|textures)/|forge/", p)) + \
         de_github(*EARSHOT, en=SITIO + "/earshot", vale=lambda p: p == "LICENSE")
     return {"ruedas": [py] + ruedas(["torch==" + pi.TORCH + eti, "torchvision==" + pi.TORCHVISION + eti, "-r", os.path.join(AQUI, "motor.txt")] + pi.EXTRA_VARIANTE.get(var, []),

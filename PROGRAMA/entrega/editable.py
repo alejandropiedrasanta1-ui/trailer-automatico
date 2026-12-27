@@ -797,6 +797,22 @@ def _hacer_y_enlazar(project, videos, log):
     return n
 
 
+def cache_en_casa(project):
+    """(27-dic, la persona: «en esa carpeta tiene que estar todo, la caché, los proxies…») Con casa, la caché de DaVinci y las fotos de su galería de CADA
+    proyecto nuestro van dentro (<casa>/Datos/cache/davinci); de fábrica las deja en la carpeta Videos del equipo. Solo ese proyecto: los de la persona, no."""
+    if not rutas.CASA:
+        return
+    base = os.path.join(rutas.DATOS, "cache", "davinci")
+    for ajuste, sub in (("perfCacheClipsLocation", "CacheClip"), ("colorGalleryStillsLocation", "galeria")):
+        d = os.path.join(base, sub)
+        try:
+            if os.path.normcase(os.path.normpath(project.GetSetting(ajuste) or ".")) != os.path.normcase(os.path.normpath(d)):
+                os.makedirs(d, exist_ok=True)
+                project.SetSetting(ajuste, d)
+        except Exception:
+            pass
+
+
 def recordar_cache(project):
     """(17-nov) Anota donde guarda DaVinci la cache de render de este proyecto (<perfCacheClipsLocation>/<id>), para
     que «Borrar caché» de Ajustes la pueda borrar aunque DaVinci este cerrado (limpieza.py). En la boda: 18 GB."""
@@ -826,7 +842,10 @@ def sin_cache_render(project, log=None):
     proyecto que el programa crea o abre (el del evento, el de cada video) queda con la caché de render en «Ninguna» y
     sin la automática: el molde EVENTOS CINEMA la trae en «Inteligente» (VISTO en XV 2026-11-21: smart + auto 1) y
     `cache()` no se llamaba en ningún lado. Solo con Ajustes > «Caché de render para editar» encendido se deja."""
-    if project is None or rutas.cache_activa():
+    if project is None:
+        return 0
+    cache_en_casa(project)                       # (aun apagada, DaVinci deja ahí las ondas del sonido y lo suyo)
+    if rutas.cache_activa():
         return 0
     hechos = 0
     for k, v in (("perfRenderCacheMode", "none"), ("perfAutoRenderCacheEnable", "0")):
@@ -843,6 +862,7 @@ def sin_cache_render(project, log=None):
 def cache(project, log=print):
     """Usar los proxies cuando hay + cache de render inteligente y automatica. (1.9.28) Con «Caché de render para
     editar» apagado (rutas.cache_activa), el proyecto queda SIN cache de render (no ocupa disco)."""
+    cache_en_casa(project)
     recordar_cache(project)
     hechos = []
     con_cache = rutas.cache_activa()
