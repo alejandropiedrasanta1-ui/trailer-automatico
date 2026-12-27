@@ -220,11 +220,14 @@ def _ruedas(ia, obra, tmp, av, log):
 def _sueltos(ia, obra, tmp, av, log):
     import ia_propia
     for a in ia.get("archivos") or []:
-        # (a medias, con un nombre corto: con el suyo entero dentro de «bajando», una carpeta elegida algo larga se pasaba de 260 letras)
+        # (a medias, con un nombre corto: con el suyo entero dentro de «bajando», una carpeta elegida algo larga se pasaría de 260 letras)
         dest, ya = os.path.join(tmp, a["sha256"][:20]), os.path.join(_larga(obra), *a["nombre"].split("/"))
         os.makedirs(os.path.dirname(ya), exist_ok=True)
         if os.path.isfile(ya) and os.path.getsize(ya) == a["tam"]:
             av.sumar(a["tam"])
+            continue
+        if not a["tam"]:                             # un __init__.py vacío: no hay nada que bajar
+            open(ya, "wb").close()
             continue
         c = _de_la_cache(ia, a)
         if c and not os.path.exists(dest):
