@@ -153,10 +153,15 @@ class _Av:
             raise ia_propia.Cancelado()
 
 
+def _larga(ruta):
+    """La misma ruta, sin el tope de 260 letras de Windows."""
+    return "\\\\?\\" + os.path.abspath(ruta) if os.name == "nt" else ruta
+
+
 def _abrir(archivo, raiz, en, fuera, av):
     """Una pieza de Python (una rueda es un zip): sus paquetes, a «en»; lo de «.data», donde lo pondría pip. Con rutas largas: algunas pasan de 260 letras."""
     import zipfile
-    base = "\\\\?\\" + os.path.abspath(raiz) if os.name == "nt" else raiz
+    base = _larga(raiz)
     hechas = set()
     with zipfile.ZipFile(archivo) as z:
         for k, i in enumerate(z.infolist()):
@@ -215,8 +220,8 @@ def _ruedas(ia, obra, tmp, av, log):
 def _sueltos(ia, obra, tmp, av, log):
     import ia_propia
     for a in ia.get("archivos") or []:
-        dest, ya = os.path.join(tmp, *a["nombre"].split("/")), os.path.join(obra, *a["nombre"].split("/"))
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        # (a medias, con un nombre corto: con el suyo entero dentro de «bajando», una carpeta elegida algo larga se pasaba de 260 letras)
+        dest, ya = os.path.join(tmp, a["sha256"][:20]), os.path.join(_larga(obra), *a["nombre"].split("/"))
         os.makedirs(os.path.dirname(ya), exist_ok=True)
         if os.path.isfile(ya) and os.path.getsize(ya) == a["tam"]:
             av.sumar(a["tam"])
@@ -253,7 +258,7 @@ def _una(ia, av, log):
             _ruedas(ia, nuevo, tmp, av, log)
         _sueltos(ia, nuevo, tmp, av, log)
         for n, texto in (ia.get("escribe") or {}).items():
-            d = os.path.join(nuevo, *n.split("/"))
+            d = os.path.join(_larga(nuevo), *n.split("/"))
             os.makedirs(os.path.dirname(d), exist_ok=True)
             with open(d, "w", encoding="utf-8", newline="\n") as f:
                 f.write(texto)
