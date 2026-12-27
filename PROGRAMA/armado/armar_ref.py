@@ -966,6 +966,15 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 vertical, analisis.get("items") or (), tipo_evento, solo_vertical if vertical else None, log)
         except Exception as ex:
             log("  plantilla: sin mirar el plan entero de corrido (%s)" % ex)
+    if info.get("automatico") and info.get("solo") != "dron" and plan is not None and _mejora_n(3105):
+        try:                                         # (27-dic) de la bata al vestido, nunca al revés
+            import reparto
+            n_po = reparto.preparativos_en_orden(__import__("sys").modules[__name__], plan, elegidas, huecos,
+                                                 set(getattr(elegir_tomas, "fotos", None) or ()) | set(calcados) | del_avance, vertical)
+            if n_po:
+                log("  plantilla: %d cambio%s de sitio entre los planos de los preparativos: ella, de la bata al vestido." % (n_po, "" if n_po == 1 else "s"))
+        except Exception as ex:
+            log("  plantilla: los preparativos, como estaban (%s)" % ex)
     for it_e, ini_e, dur_e in elegidas:                 # (1.8.7) para que las siguientes plantillas usen otras
         if it_e.get("ruta"):
             try:
@@ -7835,9 +7844,12 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print, evento=""):
         return False
 
     puestas, ocupado = [], []
+    entra_f = int(entra_la_fiesta(info) * fps) if con_lado else None
     for v in voces:
         for pos, sincro in v.pop("_opciones"):
             largo = v["_largo"]
+            if entra_f is not None and pos < entra_f < pos + largo - int(0.3 * fps):
+                continue                              # (VISTO: la bendición seguía sonando 4 s sobre la entrada al salón) ninguna voz pisa la entrada de la fiesta
             sep = int(VOZ_CLAVE_SEPARA_S * fps)
             if pos < desde or pos + largo > hasta or any(pos < b + sep and pos + largo > a - sep for a, b in ocupado) \
                     or a_destiempo(v, pos, largo):

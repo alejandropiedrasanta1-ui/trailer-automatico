@@ -41,6 +41,7 @@ REGLAS = (
 # (27-dic, mejora 3106; la persona: «mejora los SFX» de todas las plantillas) lo que es cada toma ya lo sabe escenas_dia: con los planos cortos de la fiesta, el
 # ramo son tres planos seguidos y solo uno decía «lanza el ramo»
 POR_ESCENA = {"ramo": "RAMO VUELA", "entrada a la recepción": "ENTRAN", "pastel": "APLAUSO"}
+FIESTA_DB = 4.0                       # la canción de fiesta es densa: ahí los sonidos van esto más fuertes (MEDIDO con el AST: a -6 no se oía a la gente en la entrada)
 DE_ESCENA = {"RAMO VUELA": (0.0, 7.0, 40, 9), "ENTRAN": (1.0, 4.0, 60, 9), "APLAUSO": (0.0, 4.5, 40, 5)}      # tipo: (dB, segundos, cada cuánto, prioridad)
 # los de los gráficos (graficos_mov) y los textos escritos a mano (textos_movimiento): (dB, segundos antes)
 DE_GRAFICO = {"LAPIZ": (-6.0, 0.0), "BRILLO": (-4.0, 0.25), "COLUMNA IZQUIERDA": (0.0, 0.08), "COLUMNA CENTRO": (0.0, 0.08), "COLUMNA DERECHA": (0.0, 0.08)}
@@ -112,6 +113,7 @@ def que_suena(it, dur, ini=0.0):
         if tipo and tipo not in [x[1] for x in out]:
             db, largo, cada, pri = DE_ESCENA[tipo]
             out.append((pri, tipo, db, largo, cada))
+        out = [(p_, t_, db_ + FIESTA_DB * (t_ in DE_ESCENA), l_, c_) for p_, t_, db_, l_, c_ in out]
     return sorted(out, reverse=True)
 
 

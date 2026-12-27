@@ -54,6 +54,26 @@ ve(len(r) == 1 and r[0][0] <= 4.5 <= r[0][1], "de la hora loca, solo el instante
 el, hq, mo = [(toma("t%d" % i, "FIESTA", "ramo", 16), 0.0, h["dur"]) for i, h in enumerate(hu[:20])], [dict(h) for h in hu[:20]], ["FIESTA"] * 20
 n = armar_ref.partir_avance(el, hq, mo, {"automatico": True, "ritmo": ritmo})
 ve(n >= 1 and len(el) == len(hq) == len(mo) and max(h["dur"] for h in hq[:3]) <= 2.1, "el avance, sin planos de compás y medio o más")
+# ella, de la bata al vestido, aunque un plano no quepa donde tocaría; los detalles no se mueven
+hh = lambda n, h, d, **m: toma(n, "MAQUILLAJE", "preparativos", 1, hora="2026-11-14T%s:00" % h, dur=d, ia={"escena": m.pop("dice", "La novia sonríe")}, **m)
+v1, v2, v3, ob = hh("vestido", "15:24", 30.0), hh("bata", "12:47", 30.0), hh("maquillaje", "13:42", 30.0), hh("zapatos", "11:46", 30.0, dice="Zapatos y ramo sobre la cama")
+
+
+class PlanH:
+    _mapas = {}
+    @staticmethod
+    def utiles(v, _m=None):
+        return [(0.5, v["dur"] - 0.5)]
+    @staticmethod
+    def vista(_v):
+        return None
+
+
+ep = [(v1, 5.0, 3.0), (ob, 1.0, 2.0), (v3, 4.0, 2.0), (v2, 3.0, 4.0), (v1, 12.0, 3.0), (v1, 20.0, 3.0)]
+hp = [{"ini": 0.0, "fin": 3.0, "dur": 3.0}] * 6
+reparto.preparativos_en_orden(armar_ref, PlanH, ep, hp)
+ve([e[0]["nombre"] for e in ep] == ["bata", "zapatos", "maquillaje", "vestido", "vestido", "vestido"] and [e[2] for e in ep] == [3.0, 2.0, 2.0, 4.0, 3.0, 3.0],
+   "ella, de la bata al vestido, y los detalles en su sitio (%s)" % [e[0]["nombre"] for e in ep])
 # los gráficos
 ve(all(graficos_mov.icono_de(m, t) in graficos_mov.ICONOS for m in ("MAQUILLAJE", "IGLESIA", "FIESTA", "") for t in ("boda", "xv", "bautizo", "graduacion", "cumpleanos", "otro")),
    "cada capítulo de cada evento tiene su icono")

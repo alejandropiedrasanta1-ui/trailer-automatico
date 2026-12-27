@@ -872,6 +872,45 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
     return cuentas(ps, sitios, dura, ps, ps, ps, list(sitios), range(len(es)))[1], nuevas, ho, _componer.dichos
 
 
+def preparativos_en_orden(ar, plan, elegidas, huecos, fijos=(), vertical=False):
+    """(3105; VISTO en el AUTOMATICO 1 armado de verdad: vestida de novia a los 13 s y otra vez en camiseta, maquillándose, a los 22) Lo último del plan: los
+    planos de ella en los preparativos, a su hora; los de solo cosas se quedan donde están. Cambia de sitio las tomas, no los cortes. Cuántos cambió."""
+    sabe, n = _sabe(plan), 0
+
+    def es_suyo(k):
+        v = elegidas[k][0] or {}
+        return k not in fijos and not huecos[k].get("foto_intro") and v.get("tipo") == "video" and v.get("momento") == "MAQUILLAJE" and not solo_cosas(v) and \
+            v.get("reloj") != "dudoso" and ar._instante(v, 0.0) is not None and not (vertical and k == 0)
+
+    def cabe(e, d):
+        """Dónde empieza ese trozo si dura d, dentro de lo bueno de su toma y cerca de donde estaba; None si no cabe."""
+        x, mejor = float(e[1] or 0.0), None
+        for a, b in _ratos(plan, e[0], sabe, True):
+            if b - a >= d - 0.01:
+                y = min(max(x, a), b - d)
+                if mejor is None or abs(y - x) < abs(mejor - x):
+                    mejor = y
+        largo = float(e[0].get("dur") or 0.0)
+        if mejor is None and largo >= d + 0.8:       # (en lo bueno faltaba una décima, y ella seguía al revés) manda el orden
+            mejor = min(max(x, 0.4), largo - d - 0.4)
+        return mejor
+    ks = [k for k in range(min(len(elegidas), len(huecos)) - 1) if es_suyo(k)]
+    for _v in ks:
+        movio = False
+        for i, j in zip(ks, ks[1:]):
+            a, b = elegidas[i], elegidas[j]
+            if ar._instante(a[0], float(a[1] or 0.0)) <= ar._instante(b[0], float(b[1] or 0.0)) + 60.0:
+                continue
+            x, y = cabe(b, float(a[2])), cabe(a, float(b[2]))
+            if x is None or y is None:
+                continue
+            elegidas[i], elegidas[j] = (b[0], round(x, 3), a[2]), (a[0], round(y, 3), b[2])
+            n, movio = n + 1, True
+        if not movio:
+            break
+    return n
+
+
 def _dicho(v, t):
     """-1..1: la nota que la IA grande le puso al instante de ese segundo (ia.instantes_dicho, uno cada 3 s): 10 = 1, 6,5 = 0, 3 = -1. Sin instante
     cerca, un poco menos que nada: lo que nadie miró no gana a lo que se vio bien."""
