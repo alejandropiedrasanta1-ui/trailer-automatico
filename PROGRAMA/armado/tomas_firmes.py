@@ -505,9 +505,28 @@ def original_de(nombre, hay=None):
     return None
 
 
+def rehacer(nombres, log=print):
+    """Hace otra vez, en su sitio y con su mismo nombre, los archivos corregidos que ya no estan (se borraron con la cache): el video ya
+    armado queda como estaba. Devuelve los nombres que volvieron."""
+    de, van = _json(os.path.join(carpeta(), "indice.json"), {}), {}
+    for n in nombres:
+        n = os.path.basename(n)
+        x = de.get(n)
+        if not x or not os.path.isfile(x[0]):
+            continue
+        for t in _memoria(_toma_id(x[0]))["tramos"]:
+            if t.get("archivo") and os.path.basename(t["archivo"]) == n:
+                van[n] = {"ruta": x[0], "ini": t["ini"], "dur": t["dur"], "cola": float(t.get("cola") or 0.0), "tipo": t.get("tipo")}
+    if not van:
+        return []
+    log("Faltan %d tomas firmes: se hacen otra vez (unos %d s)..." % (len(van), 6 * len(van)))
+    hechas = preparar(list(van.values()), log, tope_s=max(TOPE_S, 20.0 * len(van)))
+    return [n for n, g in zip(van, hechas) if g and os.path.basename(g["archivo"]) == n and os.path.isfile(g["archivo"])]
+
+
 def de_otros_eventos(carpetas):
     """Los archivos corregidos que no son de esas carpetas (las del evento de ahora): lo que «Borrar cache» puede quitar. Al volver a abrir
-    uno de esos eventos van las tomas originales (motor.reenlazar), y al rearmarlo se hacen otra vez."""
+    uno de esos eventos se hacen otra vez, solos (motor.reenlazar, rehacer)."""
     d, suyas = carpeta_archivos(), tuple(os.path.normcase(os.path.normpath(c)) + os.sep for c in carpetas or [])
     if not suyas or not os.path.isdir(d):
         return []
@@ -559,7 +578,7 @@ def hacer(ruta, med, d, ini, dur, idt, tarjeta=(), cola=0.0):
     if not bien:
         return {"modo": "NADA", "por": "no se pudo hacer el archivo", "ini": ini, "dur": dur, "pasajero": True}
     return {"modo": d["modo"], "zoom": d["zoom"], "ini": ini, "dur": dur, "archivo": sal, "desde": i0, "fps": fps, "n": n,
-            "a": i0 / fps, "b": (i0 + n) / fps, "ruta": ruta, "numeros": d["numeros"]}
+            "a": i0 / fps, "b": (i0 + n) / fps, "ruta": ruta, "cola": cola, "numeros": d["numeros"]}
 
 
 def _uno(v, p, idt):
@@ -576,7 +595,7 @@ def _uno(v, p, idt):
         with rendimiento.decodificar(p["ruta"]) as gpu:
             g = hacer(p["ruta"], med, d, ini, dur, idt, tarjeta=gpu, cola=cola)
     t.append(time.time())
-    return dict(g, seg=[round(b - a, 1) for a, b in zip(t, t[1:])])       # medir, decidir y hacer: para saber en que se va el tiempo
+    return dict(g, tipo=p.get("tipo"), seg=[round(b - a, 1) for a, b in zip(t, t[1:])])       # medir, decidir y hacer: para saber en que se va el tiempo
 
 
 HILOS = int(os.environ.get("FIRMES_HILOS") or 4)
@@ -586,9 +605,12 @@ _SENIA = "FIRME-HECHA "
 def obrero():
     """Un proceso que hace las cuentas (trailer_xv.py --firmes): una linea JSON por plano en la entrada, una por la salida. Las cuentas de
     Python van de una en una dentro de un proceso (MEDIDO: 59 planos, 10 min con cuatro hilos)."""
-    import sys
+    import io
+    import mcp_puente
     cv2.setNumThreads(HILOS)
-    for linea in sys.stdin:
+    ent, sal = mcp_puente._std()                 # (27-dic) el programa instalado no tiene consola: ahi sys.stdin y sys.stdout pueden no estar
+    sal = io.BufferedWriter(sal) if isinstance(sal, io.FileIO) else sal
+    for linea in iter(ent.readline, b""):
         t = json.loads(linea)
         try:
             with np.load(t["vista"]) as z:
@@ -596,8 +618,8 @@ def obrero():
             g = _uno(v, t["p"], t["idt"])
         except Exception as ex:
             g = {"modo": "NADA", "por": "fallo: %s" % str(ex)[:80], "pasajero": True}
-        sys.stdout.write(_SENIA + json.dumps({"g": g}, default=float) + "\n")
-        sys.stdout.flush()
+        sal.write((_SENIA + json.dumps({"g": g}, default=float) + "\n").encode("ascii"))
+        sal.flush()
     return 0
 
 

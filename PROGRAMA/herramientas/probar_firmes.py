@@ -4,6 +4,7 @@ una escena inventada «grabada» con una cámara que tiembla y lee línea a lín
 
     python PROGRAMA/herramientas/probar_firmes.py
 """
+import json
 import os
 import subprocess
 import sys
@@ -17,6 +18,7 @@ os.environ.update(TRAILER_DATOS=TMP, TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_C
 sys.path[:0] = [os.path.join(P, d) for d in ("nucleo", "armado")]
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
+import rutas  # noqa: E402
 import firme as F  # noqa: E402
 import firme_archivo as A  # noqa: E402
 import tomas_firmes as TF  # noqa: E402
@@ -163,6 +165,18 @@ def main():
     f = {"clip": "C", "fps": 30000 / 1001.0, "desde": 290, "n": 170}
     di(TF.usar(f, "O", 300, 420, 29.97) == ("C", 10, 130) and TF.usar(f, "O", 250, 400, 29.97) == ("O", 250, 400) and
        TF.usar(None, "O", 1, 2, 30.0) == ("O", 1, 2), "la línea usa el archivo solo si lo cubre entero")
+    # 9) el proceso de las cuentas, como en el programa instalado: sin consola y con Python sin entrada ni salida propias
+    pide = (json.dumps({"vista": "no existe.npz", "p": {}, "idt": "x"}) + "\n").encode()
+    prog = os.path.join(rutas.PROGRAMA, "interfaz", "trailer_xv.py")
+    como = {"con Python normal": [sys.executable, prog, "--firmes"],
+            "sin entrada ni salida de Python": [sys.executable, "-c", "import sys, runpy; sys.stdin = sys.stdout = None; sys.argv = [%r, '--firmes']; "
+                                                "runpy.run_path(%r, run_name='__main__')" % (prog, prog)]}
+    sin = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if os.path.isfile(sin):
+        como["sin consola (pythonw)"] = [sin, prog, "--firmes"]
+    for nom_, orden in como.items():
+        r = subprocess.run(orden, input=pide * 2, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60, creationflags=rutas.SIN_VENTANA)
+        di(r.stdout.decode("utf-8", "replace").count(TF._SENIA) == 2, "el proceso de las cuentas contesta, %s" % nom_)
     # 8) si falta el archivo, su toma; y «Borrar caché» solo ve las de otros eventos
     toma, otra = os.path.join(TMP, "evento", "VIDEO 1.mov"), os.path.join(TMP, "viejo", "VIDEO 2.mov")
     for q in (toma, otra):

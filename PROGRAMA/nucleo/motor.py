@@ -3789,8 +3789,13 @@ def reenlazar(project, log=print):
             for x in fs:
                 hay.setdefault(x.lower(), d)
     por_carpeta = {}
-    try:                                        # (27-dic, 3120) una toma firme cuyo archivo ya no está: su toma original, en el mismo instante
-        import tomas_firmes
+    try:                                        # (27-dic, 3120) una toma firme cuyo archivo ya no está: se hace otra vez en su sitio; si no
+        import tomas_firmes                     # se puede, va su toma original (PROBADO: en el mismo instante, salvo las que van en cámara lenta)
+        firmes = {nombre for _c, nombre in perdidos if " - FIRME " in nombre}
+        vuelven = set(tomas_firmes.rehacer(sorted(firmes), log)) if firmes else set()
+        if vuelven:
+            n += _reenlazar_lote(mp, [x for x in perdidos if x[1] in vuelven], tomas_firmes.carpeta_archivos())
+            perdidos = [x for x in perdidos if x[1] not in vuelven]
         quedan = []
         for c, nombre in perdidos:
             suya = tomas_firmes.original_de(nombre, None if id(c) in por_carpeta_solo else hay) if " - FIRME " in nombre else None
