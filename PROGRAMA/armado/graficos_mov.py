@@ -38,6 +38,7 @@ NOTA_TRES = 7                         # la nota que la IA le puso al instante de
 SEPARA_S = 1.5                        # de lo que ya sale de esa toma
 MIRADAS = 6                           # las veces que se busca la cara en el trozo de una columna
 CARA_MIN = 0.075                      # …y lo alta que tiene que ser (parte del alto de la toma)
+ELLA_SUMA = 1.5                       # que la de la columna sea ella (la novia), si se sabe cuál de los dos es
 AIRE_ZOOM = 1.06                      # el acercamiento lento de cada columna
 # los videos largos
 LARGO_MARCO_S = (2.7, 5.2)            # lo que dura un marco
@@ -213,9 +214,9 @@ def _columna(vertical, ancho, alto):
     return min(1.0, (ancho / float(alto)) / (9 / 16.0 if vertical else 16 / 9.0))
 
 
-def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
+def _seguir(v, a, dur, ancho, alto, vt, ps, tipo, suya=False):
     """([x], cuánto gusta) por dónde va la columna (centro 0-1 en MIRADAS momentos del trozo) siguiendo a los novios o a la festejada, con lo que ya usa el
-    video vertical (vertical.medir y vertical.camino: su cara reconocida, sin partir ninguna). (None, 0) si no se le ve la cara casi todo el trozo."""
+    video vertical (vertical.medir y vertical.camino: su cara reconocida, sin partir ninguna). (None, 0) si no se le ve la cara casi todo el trozo. suya: solo vale la de ps."""
     import numpy as np
     ver = v.get("horizontal") is False
     m = vt.medir(v, a, dur, ps, tipo, ia=False)
@@ -227,7 +228,7 @@ def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
     n = float(len(filas))
     es_de_ella = sum(1 for x in suyas if x >= CARA_MIN) / n
     grande = sum(1 for x in todas if x >= 1.7 * CARA_MIN) / n
-    if es_de_ella < 0.6 and grande < 0.8:
+    if es_de_ella < 0.6 and (suya or grande < 0.8):
         return None, 0.0
     cam = None if ver else vt.camino(m, _columna(ver, ancho, alto), dur)
     if cam is None:
@@ -242,7 +243,7 @@ def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
     parte, ts = _columna(ver, ancho, alto), [float(t) for t in m.get("t") or []]
     ts = [t - (a if ts[0] >= a - 0.01 else 0.0) for t in ts]
     cx = np.interp(ts, [(k + 0.5) * dur / MIRADAS for k in range(MIRADAS)], xs)
-    dentro = [any((c[5] or c[4] >= 1.7 * CARA_MIN) and c[4] >= 0.8 * CARA_MIN and c[1] >= x - parte / 2 - 0.012 and c[2] <= x + parte / 2 + 0.012 for c in q) for q, x in zip(filas, cx)]
+    dentro = [any((c[5] or not suya and c[4] >= 1.7 * CARA_MIN) and c[4] >= 0.8 * CARA_MIN and c[1] >= x - parte / 2 - 0.012 and c[2] <= x + parte / 2 + 0.012 for c in q) for q, x in zip(filas, cx)]
     if sum(dentro) < 0.8 * len(dentro) or not any(dentro[-2:]) or not any(dentro[:2]):
         return None, 0.0
     return xs, 2.5 * es_de_ella + min(3.0, 14.0 * sorted(todas)[len(todas) // 2])
@@ -253,7 +254,7 @@ def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=108
     None. items: las tomas de la fiesta de verdad; puestos: [(ruta, a, b)] lo que ya se ve; sirve(v, a, b): ¿está nítido ese trozo?; todos: el
     material entero (de ahí sale cómo son los novios)."""
     buenos = caben_en_columna(items, puestos, dur, sirve, tipo, todos, W, H)
-    elegir_tres.vistos = [(round(q, 1), v.get("nombre"), round(a, 1)) for q, v, a, _x in buenos]
+    elegir_tres.vistos = [(round(c[0], 1), c[1].get("nombre"), round(c[2], 1)) for c in buenos]
     out = _tres_de(buenos, dur)
     if len(out) < 3:
         if log:
@@ -262,9 +263,22 @@ def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=108
     return [out[1], out[0], out[2]]                  # la mejor, en medio
 
 
-def caben_en_columna(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=1080, cuantos=36, por_toma=3):
-    """[(cuánto gusta, toma, segundo, [centros])] los instantes de NOTA_TRES o más, nítidos y sin estrenar, en los que la cara cabe en una columna de principio a
-    fin, el mejor primero. Mira los `cuantos` de más nota, hasta `por_toma` de cada toma."""
+def _cual_es_ella(todos):
+    """(boda) 0 o 1: cuál de los dos que más salen es la novia: a la que más se ve en los preparativos. None si no está claro, o si solo hay una."""
+    cuenta, antes = {}, {}
+    for it in todos:
+        for n in set(it.get("caras") or ()):
+            cuenta[n] = cuenta.get(n, 0) + 1
+            antes[n] = antes.get(n, 0) + (it.get("momento") == "MAQUILLAJE")
+    dos = sorted(cuenta, key=lambda n: -cuenta[n])[:2]
+    a, b = ([antes[n] for n in dos] + [0, 0])[:2]
+    return None if len(dos) < 2 or max(a, b) < 5 or max(a, b) < 1.5 * min(a, b) else int(b > a)
+
+
+def caben_en_columna(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=1080, cuantos=36, por_toma=3, ella=None):
+    """[(cuánto gusta, toma, segundo, [centros], ¿es ella?)] los instantes de NOTA_TRES o más, nítidos y sin estrenar, en los que la cara cabe en una columna de
+    principio a fin, el mejor primero. Mira los `cuantos` de más nota, hasta `por_toma` de cada toma. ella: cuál de los dos es la novia (_cual_es_ella): si se
+    sabe, primero se la busca a ella, y ¿es ella? lo dice su cara; si no, None (lo dirá lo que la IA escribió)."""
     from concurrent.futures import ThreadPoolExecutor
     import vertical as vt
     ps = vt.protas(todos or items, tipo)
@@ -289,23 +303,32 @@ def caben_en_columna(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, 
 
     def uno(c):
         try:
-            return _seguir(c[1], c[2], dur, an, H, vt, ps, tipo)
+            if ella is not None and len(ps) > 1:
+                xs, gusta = _seguir(c[1], c[2], dur, an, H, vt, [ps[ella]], tipo, True)
+                if xs:
+                    return xs, gusta + ELLA_SUMA, True
+            return _seguir(c[1], c[2], dur, an, H, vt, ps, tipo) + ((False if ella is not None and len(ps) > 1 else None),)
         except Exception:
-            return None, 0.0
+            return None, 0.0, None
     with ThreadPoolExecutor(4) as ex:
         hecho = list(ex.map(uno, mirar))
-    return sorted(((nota + gusta, v, a, xs) for (nota, v, a), (xs, gusta) in zip(mirar, hecho) if xs), key=lambda c: -c[0])
+    return sorted(((nota + gusta, v, a, xs, suya) for (nota, v, a), (xs, gusta, suya) in zip(mirar, hecho) if xs), key=lambda c: -c[0])
 
 
-def _tres_de(buenos, dur):
-    """[(toma, segundo, [centros])] hasta tres de los que caben: de tomas distintas y, si se puede, de escenas distintas; ella, en dos como poco."""
+def _tres_de(buenos, dur, sin_ella=3):
+    """[(toma, segundo, [centros])] hasta tres de los que caben: de tomas distintas y, si se puede, de escenas distintas; ella, en dos como poco (si no hay con
+    qué, hasta `sin_ella` columnas sin ella)."""
+    sabe = {(c[1]["ruta"], c[2]): c[4] for c in buenos if len(c) > 4 and c[4] is not None}
+
     def con_ella(v, a):
-        """¿Sale ella (o los dos)? Lo dice el instante; si no, la escena."""
+        """¿Sale ella (o los dos)? Lo dice su cara en la columna; si no se sabe cuál es, el instante; si no, la escena."""
+        if (v["ruta"], a) in sabe:
+            return sabe[(v["ruta"], a)]
         dicho = [str(x[1]) for q, x in ((v.get("ia") or {}).get("instantes_dicho") or {}).items() if a - 0.5 <= float(q) <= a + dur + 0.5 and len(x) > 1]
         return bool(re.search(r"novia|novios|pareja|quincea|festejad", " ".join(dicho or [str((v.get("ia") or {}).get("escena") or "")]), re.I))
     out = []
-    for escena_distinta, solos in ((True, 0), (True, 1), (False, 1), (False, 3)):      # (VISTO: el novio solo en las tres) ella, en dos como poco
-        for _n, v, a, xs in buenos:
+    for escena_distinta, solos in ((True, 0), (True, 1), (False, 1), (False, sin_ella)):      # (VISTO: el novio solo en las tres) ella, en dos como poco
+        for v, a, xs in (c[1:4] for c in buenos):
             n_e = ((v.get("der") or {}).get("escena") or {}).get("n")
             if not con_ella(v, a) and sum(1 for o in out if not con_ella(o[0], o[1])) >= solos:
                 continue
@@ -686,7 +709,7 @@ def plan_de_largo(zonas, fps, ver, tipo, items, ocupa, golpes=(), reservado=None
                                   max(1, int(float(ver.get("seg") or 0) / LARGO_TRES_CADA + 0.5)))
         largo = max([n for _a, n, _t in sitios] or [0]) / float(fps)       # se miran las caras una sola vez, con lo que dura la más larga
         if sitios and buenos is None:
-            buenos = [c for c in caben_en_columna(de_verdad, reserva, largo, sirve, tipo, items, W, H, *LARGO_MIRA) if c[0] >= LARGO_GUSTA]
+            buenos = [c for c in caben_en_columna(de_verdad, reserva, largo, sirve, tipo, items, W, H, *LARGO_MIRA, _cual_es_ella(items)) if c[0] >= LARGO_GUSTA]
         def reparte(orden):
             """{sitio: sus tres} llenándolos en ese orden, siempre con otras tomas; y lo que valen."""
             out, ya, vale = {}, set(), 0.0
@@ -697,7 +720,7 @@ def plan_de_largo(zonas, fps, ver, tipo, items, ocupa, golpes=(), reservado=None
                                (cerca is None or abs(q["a"] - a) <= cerca * fps or q["a"] <= a <= q["b"])]
                     if len(t) < 3:
                         t = _tres_de([c for c in buenos if c[1]["ruta"] not in ya and not any(
-                            r == c[1]["ruta"] and c[2] < y + SEPARA_S and c[2] + largo > x - SEPARA_S for r, x, y in puestos)], largo)
+                            r == c[1]["ruta"] and c[2] < y + SEPARA_S and c[2] + largo > x - SEPARA_S for r, x, y in puestos)], largo, 2)
                 if len(t) == 3:
                     out[k], ya = t, ya | {v["ruta"] for v, _a, _x in t}
                     vale += sum(c[0] for c in buenos if any(c[1] is v and c[2] == x for v, x, _y in t))
