@@ -57,6 +57,8 @@ def linea_en_4k(tl, log=None):
     MEDIDO en DaVinci 21.2 con el de 15 min de la boda 62: pedir 4K solo en Entrega agranda la imagen de 1080 (el mismo detalle fino, aunque el archivo diga
     4K); con la línea en 4K gana de 3 a 8,6 dB de detalle, todo queda en su sitio (intro, frases, marcos, columnas y fotos: 1,2 de 255) y tarda igual. Va lo
     último porque Pan y Tilt se pusieron en píxeles de la de 1080: DaVinci los lleva él."""
+    if type(tl).__module__.split(".")[-1].startswith("davinci_virtual"):      # sin DaVinci (motor propio, Premiere…): lo de siempre, que es lo probado
+        return False
     try:
         w, h = int(tl.GetSetting("timelineResolutionWidth")), int(tl.GetSetting("timelineResolutionHeight"))
         if (w, h) == (3840, 2160):
