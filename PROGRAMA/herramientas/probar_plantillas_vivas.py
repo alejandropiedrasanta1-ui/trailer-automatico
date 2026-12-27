@@ -164,5 +164,41 @@ ra = lambda **k: dict(toma("r", "FIESTA", "ramo", 9), **k)      # noqa: E731
 g_l = lambda it, s0, muda=True: [c["tipo"] for c in sonido_visto.guion_de_largo([(100.0, 6.0, it, s0, muda), (110.0, 200.0, toma("z", "FIESTA", "baile", 3), 0.0, True)], 900.0, {"RAMO VUELA": ["x"]})]      # noqa: E731
 ve(g_l(ra(oido=oido), 8.0) == ["RAMO VUELA"] and not g_l(ra(oido=oido), 0.0) and not g_l(ra(), 8.0) and not g_l(ra(oido=oido), 8.0, False),
    "largo: gente celebrando, solo donde el oído la oyó y la toma va muda")
+# ---- las tomas de pie llenan la pantalla en los largos, y nunca sin cabeza (27-dic, mejora 3150)
+import types  # noqa: E402
+import bt_suelto  # noqa: E402
+import juez_plan  # noqa: E402
+_f = bt_suelto.funciones(("_de_pie", "de_pie_llenas")) if hasattr(bt_suelto, "funciones") else None
+if _f is None:
+    import re as _re
+    _s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "armado", "build_trailers.py"), encoding="utf-8").read().replace("\r\n", "\n")
+    _g = {"DE_PIE_LLENA_MIN": 1000, "VERTICAL": False, "_mejora": lambda n: True, "TIPO_EVENTO": "boda", "aviso": print, "_se_ve": lambda p, fps: (p["ini"], p["ini"] + 3.0),
+          "resolve": types.SimpleNamespace(SCALE_FILL=3)}
+    for _n in ("_de_pie", "de_pie_llenas"):
+        exec(_re.search(r"^def %s\(.*?(?=^\S)" % _n, _s, _re.S | _re.M).group(0), _g)
+    _f = _g
+
+
+class _Clip:
+    def __init__(self):
+        self.d = {}
+
+    def SetProperty(self, k, v):
+        self.d[k] = v
+        return True
+
+
+def _pie(**m):
+    return dict({"tipo": "video", "ini": 1.0, "zoom": 1.1, "item": dict({"horizontal": False, "ancho": 2160, "alto": 3840}, **m)})
+
+
+_ps = [(_pie(), _Clip()), (_pie(), _Clip()), (_pie(ancho=720, alto=1280), _Clip()), (_pie(horizontal=True, ancho=3840, alto=2160), _Clip()), (_pie(ladeada=90), _Clip())]
+_antes, juez_plan.de_pie = juez_plan.de_pie, lambda t, i=(), tipo="", log=None, sin_saber=0.5: [0.3, sin_saber][:len(t)]
+_n = _f["de_pie_llenas"](_ps, 30.0, [])
+juez_plan.de_pie = _antes
+ve(_n == 1 and _ps[0][0].get("llena") == 0.3 and _ps[0][1].d.get("Scaling") == 3 and _ps[0][1].d.get("Tilt", 0) < 0, "la toma de pie llena la pantalla a la altura de la cara: %s" % _ps[0][1].d)
+ve(not _ps[1][0].get("llena") and not _ps[1][1].d, "sin saber dónde está la cabeza, no se recorta")
+ve(not any(_p[0].get("llena") for _p in _ps[2:]), "ni la de pocos puntos, ni la acostada, ni la que se endereza")
+
 print("TODO BIEN" if not MAL else "FALLAN %d" % len(MAL))
 sys.exit(1 if MAL else 0)
