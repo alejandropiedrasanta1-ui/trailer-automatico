@@ -279,6 +279,24 @@ def musica_de_la_linea(tl, fps, sr=24000):
     return suena
 
 
+def pedidos(graficos):
+    """[(TIPO, segundo, segundos)] el sonido de cada gráfico puesto [(qué, segundo, segundos, [golpes])]: un brillo cuando una línea se dibuja, un aire por cada imagen que
+    entra —desde su lado— o por lo que se abre, y el lápiz mientras se escriben las iniciales. Solo los que ya hay, que son grabaciones de verdad."""
+    out = []
+    for que, t, _n, gs in graficos or ():
+        if que.startswith("marco"):
+            out.append(("BRILLO", t + 0.15, 1.8))
+        elif que == "anillo":
+            out += [("BRILLO", t + 0.10, 1.6), ("COLUMNA CENTRO", t + gs[0], 0.9)]
+        elif que == "mosaico":
+            out += [("COLUMNA " + lado, t + g, 0.9) for lado, g in zip(("IZQUIERDA", "DERECHA", "DERECHA", "IZQUIERDA", "CENTRO"), gs)]
+        elif que == "monograma":
+            out += [("LAPIZ", t + 0.30, 1.3), ("BRILLO", t + 1.25, 1.6)]
+        else:
+            out += [("COLUMNA " + lado, t + g, 0.9) for lado, g in zip(("IZQUIERDA", "CENTRO", "DERECHA"), gs)]
+    return out
+
+
 def de_graficos(tl, mp, carpeta, fps, pedidos, musica, evitar=(), vol_musica=0.0, log=print):
     """El sonido de los gráficos y de las frases que se escriben: pedidos = [(TIPO, segundo, segundos)]. En su pista; nunca sobre una voz. {tipo: cuántos}."""
     import banco_sfx
@@ -348,8 +366,7 @@ def de_largo(tl, mp, carpeta, fps, planos, graficos=(), a_mano=(), voces=(), log
     vivos = [(q["a"] / float(fps), q["b"] / float(fps)) for q in planos if q["vivo"] and not q["foto"]]
     evitar = sorted(list(voces) + vivos)
     pide = [("LAPIZ", t + 0.08, e) for t, _n, mano, e in a_mano if mano and _se_ve_el_texto(tl, fps, t)]
-    for que, t, _n, gs in graficos or ():
-        pide += [("BRILLO", t + 0.15, 1.8)] if que.startswith("marco") else [("COLUMNA " + n_c, t + g_, 0.9) for n_c, g_ in zip(("IZQUIERDA", "CENTRO", "DERECHA"), gs)]
+    pide += pedidos(graficos)
     if pide:
         cuenta.update(de_graficos(tl, mp, carpeta, fps, pide, musica, evitar, 0.0, log))
     # los sonidos que el programa ya puso ahí (campanas, un aplauso donde el oído lo oyó): uno encima de otro, no

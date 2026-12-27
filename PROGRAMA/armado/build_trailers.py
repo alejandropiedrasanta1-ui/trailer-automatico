@@ -21021,7 +21021,7 @@ def main():
         except Exception as ex:
             aviso("%s: no se pudieron acomodar los textos (%s)" % (nombre, ex))
         grafs, con_davinci = [], os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio"
-        if plan.es_largo() and not VERTICAL and con_davinci and (_mejora(3107) or _mejora(3108)):
+        if plan.es_largo() and not VERTICAL and con_davinci and any(_mejora(n_g) for n_g in (3107, 3108, 3160, 3161, 3162)):
             try:                                 # (27-dic; la persona: «falta el 15 y 30 y 45») el marco que se dibuja y las tres
                 import graficos_mov              # imágenes a la vez, con los textos ya en su sitio
                 efe_g = carpeta_raiz(mp, root, "EFECTOS")
@@ -21030,7 +21030,7 @@ def main():
                 suena = {k: [(v["pos"], v["pos"] + int(round((v["fin"] - v["ini"]) * fps))) for v in voces_plan or []
                              if v.get("pos") is not None and (v.get("papel") == "vivo") == k] for k in (True, False)}
                 grafs = graficos_mov.de_largo(tl, mp, dir_g, zonas, fps, ver, TIPO_EVENTO, items, suena[False], suena[True],
-                                              ver.get("golpes_f") or (), plan.reservado, print)
+                                              ver.get("golpes_f") or (), plan.reservado, print, NOMBRE_XV or "")
                 info["graficos_mov"] = ["%s %s" % (_min_seg(t_g), que_g) for que_g, t_g, _d_g, _g_g in grafs]
             except Exception as ex:
                 aviso("%s: sin gráficos en movimiento (%s)" % (nombre, ex))

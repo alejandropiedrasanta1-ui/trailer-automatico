@@ -6526,12 +6526,11 @@ def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print, item
             if _mejora_n(3106):                          # las frases que se escriben, el marco que se dibuja y las columnas que entran
                 import textos_movimiento
                 pide = [("LAPIZ", t + 0.08, e) for t, _n, a_mano, e in textos_movimiento.PUESTOS if a_mano]
-                for que, t, _n, gs in info.get("_graficos") or []:
-                    pide += [("BRILLO", t + 0.15, 1.8)] if que.startswith("marco") else \
-                        [("COLUMNA " + n_c, t + g_, 0.9) for n_c, g_ in zip(("IZQUIERDA", "CENTRO", "DERECHA"), gs)]
+                pide += sonido_visto.pedidos(info.get("_graficos"))
                 sonido_visto.de_graficos(tl, mp, efe, fps, pide, mus, [(a / float(fps), b / float(fps)) for a, b in voces], banco_sfx._volumen_musica(tl, mus), log)
             if visto or _mejora_n(3106):
-                trans = [(c, m) for c, m in trans if m == "suave" and not any(a - 0.8 < c / float(fps) < b + 0.8 for a, b in sonido_visto.ULTIMO)]
+                abren = [(t + gs[-1],) * 2 for que, t, _n, gs in info.get("_graficos") or [] if que in ("anillo", "mosaico")]      # (ese corte ya lleva su aire)
+                trans = [(c, m) for c, m in trans if m == "suave" and not any(a - 0.8 < c / float(fps) < b + 0.8 for a, b in list(sonido_visto.ULTIMO) + abren)]
                 final = None
         except Exception as ex:
             log("  plantilla: sin el sonido de lo que pasa (%s)" % ex)
@@ -8836,12 +8835,13 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         except Exception as ex:
             log("  plantilla: sin captions del programa (%s)" % ex)
     info.pop("_graficos", None)
-    if info.get("automatico") and info.get("solo") in (None, "", "vertical") and (_mejora_n(3107) or _mejora_n(3108)) and \
+    if info.get("automatico") and info.get("solo") in (None, "", "vertical") and any(_mejora_n(n_g) for n_g in (3107, 3108, 3160, 3161, 3162)) and \
             os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio":
         try:                                         # (27-dic, mejoras 3107 y 3108) el marco que se dibuja y las tres imágenes a la vez
             import sys
             import graficos_mov
-            info["_graficos"] = graficos_mov.de_plantilla(sys.modules[__name__], tl, mp, root, info, fps, con_toma, tipo_evento, analisis.get("items") or [], log)
+            info["_graficos"] = graficos_mov.de_plantilla(sys.modules[__name__], tl, mp, root, info, fps, con_toma, tipo_evento, analisis.get("items") or [], log,
+                                                          nombre_xv or "")
         except Exception as ex:
             log("  plantilla: sin gráficos en movimiento (%s)" % ex)
     if con_destellos and not _hay_pack():            # (1.9.10) los destellos que la referencia tiene DENTRO de una toma
