@@ -35,6 +35,8 @@ MARGEN_S = 0.7                   # lo que se mira de mas a cada lado (el recorri
 ASAS_S = 0.55                    # lo que lleva de mas el archivo: para fundidos y para recortarlo a mano
 RELLENO = True                   # rellenar el borde con cuadros vecinos (flujo optico) donde el recorte no alcanza
 LARGO_MAX_S = 24.0               # un discurso o un baile entero se queda como se grabo
+TOPE_S = 900.0                   # lo que como mucho se lleva un video: los planos que falten van como se grabaron (y la proxima vez, firmes)
+LIBRE_GB = 25.0                  # lo que siempre queda libre en el disco: el render y DaVinci tambien lo necesitan
 QUIETA = (0.45, 3.5)             # temblor y balanceo (px de 1920) por debajo de los que ya esta firme: no se toca
 AREA_MIN = 0.06                  # parte del cuadro que ha de ocupar la persona para seguirla (o para que cuente si tiembla)
 CAMARAS = os.path.join(rutas.DATOS, "tomas_firmes", "camaras.json")
@@ -343,6 +345,9 @@ def _vale(med, z, S, extra=0.0):
     # con la camara como en un tripode, lo que se mueva la persona es suyo (baila, camina): no es un defecto
     quieta = d["tiembla"] <= 0.7 and d["balancea"] <= 8.0 and d["balancea"] <= 0.6 * a["balancea"]
     mitad = d["tiembla"] <= 0.5 * a["tiembla"]     # la camara tiembla la mitad o menos: lo que baile la gente de cerca pesa menos
+    # (27-dic, VISTO en un paneo por las mesas: el fondo temblaba 61 % menos y los que pasaban andando tapaban la mejora) si el fondo
+    # mejora de verdad en las dos cosas, basta con que la gente no salga perdiendo (su propio tope va aparte)
+    claro = mitad and d["balancea"] <= 0.75 * a["balancea"]
     if sale > (100.0 * firme.EXTRA + 1.0 if extra else 0.02):
         porque = "se veria el borde"
     elif z > firme.ZOOM_MAX + 1e-6:
@@ -353,7 +358,7 @@ def _vale(med, z, S, extra=0.0):
         porque = "la persona tiembla mas"
     elif d["balancea"] > 1.15 * a["balancea"] + 2.5 or d.get("p_balancea", 0.0) > 1.4 * a.get("p_balancea", 0.0) + 4.0:
         porque = "se balancea mas"
-    elif not quieta and nd > (0.95 if mitad else 0.8) * na:
+    elif not quieta and nd > (1.05 if claro else 0.95 if mitad else 0.8) * na:
         porque = "casi no mejora"
     elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1 and abs(gd[2]) > 0.2:      # (sin relacion clara con la camara, es ruido)
         porque = "queda mas gelatina"
@@ -425,6 +430,18 @@ def carpeta_archivos():
     return os.path.join(rutas.carpeta_videos(), "TOMAS FIRMES TRAILER AUTOMATICO")
 
 
+def _cabe():
+    """Si en el disco de los archivos queda sitio para seguir haciendolos."""
+    import shutil
+    d = carpeta_archivos()
+    while not os.path.isdir(d) and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+    try:
+        return shutil.disk_usage(d).free > LIBRE_GB * 1e9
+    except OSError:
+        return True
+
+
 def _nombre(ruta, a, idt):
     n = os.path.splitext(os.path.basename(ruta))[0]
     return "%s - FIRME %s S %s.mov" % (n[:64].strip(), ("%.1f" % a).replace(".", ","), idt[:6])
@@ -470,6 +487,33 @@ def original(ruta):
     """(la toma de la que sale ese archivo corregido, segundo de ella en que empieza); si no es uno, (ruta, 0.0)."""
     x = _json(os.path.join(carpeta(), "indice.json"), {}).get(os.path.basename(ruta or ""))
     return (x[0], float(x[1])) if x else (ruta, 0.0)
+
+
+def original_de(nombre, hay=None):
+    """La toma original de un archivo corregido que ya no esta (motor.reenlazar), o None. hay: {nombre en minusculas: carpeta} donde
+    buscarla por su nombre, si es de otra computadora y aqui no hay apunte."""
+    import re
+    nombre = os.path.basename(nombre or "")
+    x = _json(os.path.join(carpeta(), "indice.json"), {}).get(nombre)
+    if x and os.path.isfile(x[0]):
+        return x[0]
+    m = re.match(r"(.+) - FIRME [\d,]+ S [0-9a-f]{6}\.mov$", nombre)
+    if m:
+        for n, d in (hay or {}).items():
+            if os.path.splitext(n)[0][:64].strip() == m.group(1).lower() and n.endswith((".mov", ".mp4", ".mxf", ".mts", ".m4v")):
+                return os.path.join(d, n)
+    return None
+
+
+def de_otros_eventos(carpetas):
+    """Los archivos corregidos que no son de esas carpetas (las del evento de ahora): lo que «Borrar cache» puede quitar. Al volver a abrir
+    uno de esos eventos van las tomas originales (motor.reenlazar), y al rearmarlo se hacen otra vez."""
+    d, suyas = carpeta_archivos(), tuple(os.path.normcase(os.path.normpath(c)) + os.sep for c in carpetas or [])
+    if not suyas or not os.path.isdir(d):
+        return []
+    de = _json(os.path.join(carpeta(), "indice.json"), {})
+    return [e.path for e in os.scandir(d) if e.is_file() and " - FIRME " in e.name and e.name.endswith(".mov") and
+            not os.path.normcase(os.path.normpath((de.get(e.name) or [suyas[0] + "x"])[0])).startswith(suyas)]
 
 
 def rejilla_de(s, T, a, b):
@@ -601,7 +645,24 @@ def _cuantos():
     return k, max(2, n // (2 * k))
 
 
-def preparar(planos, log=print, paralelo=None, tope_s=900.0):
+def segundos(salen, est):
+    """Lo que tardara dejar firmes las tomas de esos videos {etiqueta: lo que dura}, para el «faltan X min». 0 si ese evento ya las tiene
+    (se guardan). MEDIDO: de 4 a 8 s por plano; un trailer lleva uno cada 2 s y un video largo, uno cada 5."""
+    if not salen or not activo():
+        return 0.0
+    try:
+        suyas = tuple(os.path.normcase(os.path.normpath(c)) + os.sep for c in (est or {}).get("carpetas") or [])
+        hechas = _json(os.path.join(carpeta(), "indice.json"), {}).values()
+        if not suyas or sum(1 for x in hechas if os.path.normcase(os.path.normpath(x[0])).startswith(suyas)) >= 20:
+            return 0.0
+        import rendimiento
+        cada = 12.0 if rendimiento.liviano() else 5.0
+    except Exception:
+        return 0.0
+    return sum(min(TOPE_S, cada * float(d) / (5.0 if float(d) >= 480 else 2.2)) for d in salen.values() if d)
+
+
+def preparar(planos, log=print, paralelo=None, tope_s=None):
     """Las tomas firmes de un armado. planos: [{"ruta", "ini", "dur" (segundos de la toma), "cola", "tipo", "dur_toma"} o None].
     Devuelve, por plano, su apunte (con "archivo", "desde", "zoom"…) o None si va como se grabo. tope_s: pasado ese tiempo no se empieza
     ninguno mas. Leer y buscar a la gente va aqui (la IA, una sola vez en la tarjeta); las cuentas y el archivo, en procesos aparte."""
@@ -612,7 +673,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=900.0):
     import shutil
     import tempfile
     import rendimiento
-    t0 = time.time()
+    t0, tope_s = time.time(), tope_s or TOPE_S
     n, hilos = _cuantos()
     n = paralelo or n
     cuenta, porques, nuevos, tareas = {"FONDO": 0, "PERSONA": 0, "NADA": 0}, {}, [0], {}
@@ -655,6 +716,9 @@ def preparar(planos, log=print, paralelo=None, tope_s=900.0):
                 p, v = planos[ks[0]], None
                 if time.time() - t0 > tope_s:
                     apunta(ks, {"modo": "NADA", "por": "se acabo el tiempo"})
+                    continue
+                if not _cabe():
+                    apunta(ks, {"modo": "NADA", "por": "queda poco sitio en el disco"})
                     continue
                 try:
                     with rendimiento.decodificar(p["ruta"]) as gpu:
@@ -732,7 +796,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=900.0):
             shutil.rmtree(tmp, ignore_errors=True)
     f = cuenta["FONDO"] + cuenta["PERSONA"]
     log("  tomas firmes: %d de %d planos (%d con la persona quieta en su sitio, %d con el fondo quieto) en %.0f s, %d nuevos." % (
-        f, len(planos), cuenta["PERSONA"], cuenta["FONDO"], time.time() - t0, nuevos[0]))
+        f, sum(1 for p in planos if p and p.get("tipo") != "foto"), cuenta["PERSONA"], cuenta["FONDO"], time.time() - t0, nuevos[0]))
     if porques:
         log("    como se grabaron: %s." % ", ".join("%d %s" % (v, k) for k, v in sorted(porques.items(), key=lambda x: -x[1])))
     return out

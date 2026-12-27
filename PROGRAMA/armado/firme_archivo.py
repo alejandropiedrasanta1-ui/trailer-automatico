@@ -18,13 +18,14 @@ import numpy as np
 import firme
 import rutas
 
-# de cada codificador, como se le pide casi sin perdida (el master sale de aqui): el primero que de verdad codifica en este equipo
+# de cada codificador, como se le pide sin perdida a la vista (el master sale de aqui): el primero que de verdad codifica en este equipo.
+# (27-dic, MEDIDO en 4 camaras con VMAF de 4K contra casi sin perdida) con 19 da 99,6 a 100 y pesa 42 % menos que con 15: ~40 MB por plano
 _MANERAS = {
-    "hevc_nvenc": [["-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "15", "-b:v", "0", "-maxrate", "260M", "-bufsize", "520M"],
-                   ["-rc", "vbr", "-cq", "15", "-b:v", "0"]],
-    "hevc_videotoolbox": [["-q:v", "82", "-allow_sw", "1"], ["-b:v", "160M", "-allow_sw", "1"]],
-    "hevc_qsv": [["-preset", "medium", "-global_quality", "15"], ["-b:v", "160M"]],
-    "hevc_amf": [["-quality", "quality", "-rc", "cqp", "-qp_i", "15", "-qp_p", "16"], ["-b:v", "160M"]],
+    "hevc_nvenc": [["-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-maxrate", "220M", "-bufsize", "440M"],
+                   ["-rc", "vbr", "-cq", "19", "-b:v", "0"]],
+    "hevc_videotoolbox": [["-q:v", "78", "-allow_sw", "1"], ["-b:v", "130M", "-allow_sw", "1"]],
+    "hevc_qsv": [["-preset", "medium", "-global_quality", "18"], ["-b:v", "130M"]],
+    "hevc_amf": [["-quality", "quality", "-rc", "cqp", "-qp_i", "18", "-qp_p", "19"], ["-b:v", "130M"]],
 }
 _COD = {"n": None, "a": None}
 ALAVEZ = 3                                         # cuadros que se corrigen a la vez en cada archivo
@@ -55,7 +56,7 @@ def codificador():
                         return n, a
                 except Exception:
                     continue
-        _COD.update(n="libx265", a=["-preset", "veryfast", "-crf", "14", "-x265-params", "log-level=error:bframes=0"])
+        _COD.update(n="libx265", a=["-preset", "veryfast", "-crf", "16", "-x265-params", "log-level=error:bframes=0"])
         return _COD["n"], _COD["a"]
 
 
@@ -101,7 +102,9 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
     pinta = "setparams=" + ":".join("%s=%s" % ({"primaries": "color_primaries", "trc": "color_trc", "space": "colorspace"}.get(k, k), v)
                                     for k, v in sabe) if sabe else "null"
     cod, ca = codificador()
-    tc = _tc_mas(s["tc"], desde, fps) if s["tc"] else ""
+    # (27-dic, PROBADO en DaVinci) sin codigo de tiempo (telefono, dron) se cuenta desde cero, como DaVinci: si un dia falta este archivo, al
+    # volver a la toma original cae en el mismo instante; sin el, volvia al principio de la toma
+    tc = _tc_mas(s["tc"] or "00:00:00:00", desde, fps)
     tmp = os.path.splitext(salida)[0] + ".haciendo.mov"
     ent = ["ffmpeg", "-v", "error"] + list(tarjeta) + (["-threads", str(hilos)] if hilos else []) + [
         "-noautorotate", "-ss", "%.4f" % max(0.0, ini + s["ini"]), "-i", ruta, "-map", "0:v:0", "-frames:v", str(n), "-fps_mode",

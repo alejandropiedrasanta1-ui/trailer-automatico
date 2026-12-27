@@ -3789,6 +3789,18 @@ def reenlazar(project, log=print):
             for x in fs:
                 hay.setdefault(x.lower(), d)
     por_carpeta = {}
+    try:                                        # (27-dic, 3120) una toma firme cuyo archivo ya no está: su toma original, en el mismo instante
+        import tomas_firmes
+        quedan = []
+        for c, nombre in perdidos:
+            suya = tomas_firmes.original_de(nombre, None if id(c) in por_carpeta_solo else hay) if " - FIRME " in nombre else None
+            if suya and c.ReplaceClip(suya):
+                n += 1
+                continue
+            quedan.append((c, nombre))
+        perdidos = quedan
+    except Exception as ex:
+        log("Aviso: las tomas firmes que faltan no volvieron a su original (%s)" % ex)
     for c, nombre in perdidos:
         if nombre.lower() in hay and id(c) not in por_carpeta_solo:
             por_carpeta.setdefault(hay[nombre.lower()], []).append((c, nombre))
@@ -4655,6 +4667,11 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
     try:                                         # (26-dic, mejora 3113) la primera vez hay que limpiar las voces: 5 min en el de 15
         import voz_limpia
         p["armar"] += voz_limpia.segundos(salen, est)
+    except Exception:
+        pass
+    try:                                         # (27-dic, mejora 3120) y la primera vez, dejar firmes las tomas
+        import tomas_firmes
+        p["armar"] += tomas_firmes.segundos(salen, est)
     except Exception:
         pass
     p["render"] = p["master"] = p["revisar"] = 0.0

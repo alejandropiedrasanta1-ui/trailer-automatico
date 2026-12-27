@@ -149,8 +149,8 @@ def main():
             v = [media(r1, t[ks[4]] - 0.004), media(sal, (ks[4] - ks[0]) / s["r"] - 0.004)]
             di(max(abs(a - b) for a, b in zip(*v)) < 1.5 and (z["matriz"], z["curva"], z["primarios"], z["rango"]) == (
                 "bt709", "bt709", "bt709", "tv"), "   con su mismo color", "%s y %s" % tuple(v))
-        if tc:
-            di(z.get("tc", "").replace(";", ":") == A._tc_mas(tc, int(round(t[ks[0]] * s["r"])), s["r"]).replace(";", ":"),
+        if ok:                                     # la del teléfono no lo lleva: se cuenta desde cero, y así vuelve a su sitio si falta el archivo
+            di((z.get("tc") or "").replace(";", ":") == A._tc_mas(tc or "00:00:00:00", int(round(t[ks[0]] * s["r"])), s["r"]).replace(";", ":"),
                "con el código de tiempo de su sitio", z.get("tc"))
     di(A._tc_mas("00:00:59:29", 1, 30000 / 1001.0) == "00:01:00;02" and A._tc_mas("00:09:59:29", 1, 30000 / 1001.0) == "00:10:00;00",
        "los saltos del código de tiempo a 29,97")
@@ -163,6 +163,22 @@ def main():
     f = {"clip": "C", "fps": 30000 / 1001.0, "desde": 290, "n": 170}
     di(TF.usar(f, "O", 300, 420, 29.97) == ("C", 10, 130) and TF.usar(f, "O", 250, 400, 29.97) == ("O", 250, 400) and
        TF.usar(None, "O", 1, 2, 30.0) == ("O", 1, 2), "la línea usa el archivo solo si lo cubre entero")
+    # 8) si falta el archivo, su toma; y «Borrar caché» solo ve las de otros eventos
+    toma, otra = os.path.join(TMP, "evento", "VIDEO 1.mov"), os.path.join(TMP, "viejo", "VIDEO 2.mov")
+    for q in (toma, otra):
+        os.makedirs(os.path.dirname(q), exist_ok=True)
+        open(q, "wb").close()
+    nom = [os.path.join(TF.carpeta_archivos(), "VIDEO %d - FIRME 4,9 S abc12%d.mov" % (k, k)) for k in (1, 2, 3)]
+    os.makedirs(TF.carpeta_archivos(), exist_ok=True)
+    for n_, q in zip(nom, (toma, otra, None)):
+        open(n_, "wb").close()
+        if q:
+            TF._indice({"archivo": n_, "a": 4.9}, q)
+    di(TF.original_de(nom[0]) == toma and TF.original_de("VIDEO 2 - FIRME 1,0 S abcdef.mov", {"video 2.mov": os.path.dirname(otra)}) and
+       TF.original_de(nom[2]) is None, "si falta el archivo corregido, se sabe de qué toma era")
+    di(TF.de_otros_eventos([os.path.dirname(toma)]) == [nom[1]] and TF.de_otros_eventos([]) == [],
+       "«Borrar caché» solo ve las de eventos anteriores (ni las de ahora ni las que no se sabe)")
+    di(TF._cabe() in (True, False) and TF.segundos({"1min": 60}, {}) == 0.0, "el sitio en el disco y el tiempo que falta")
     print("%s en %.0f s" % ("TODO BIEN" if not FALLOS else "FALLAN %d: %s" % (len(FALLOS), "; ".join(FALLOS)), time.time() - t0))
     import shutil
     shutil.rmtree(TMP, ignore_errors=True)
