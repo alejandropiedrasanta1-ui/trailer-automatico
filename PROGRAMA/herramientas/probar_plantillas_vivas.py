@@ -244,5 +244,77 @@ _T.__module__ = "davinci_virtual"
 os.environ["TRAILER_4K"] = "1"
 ve(preajuste.doble(object()) == 2 and preajuste.doble(object(), True) == 1 and preajuste.doble(_T()) == 1, "4K: se dibuja al doble en lo horizontal; en lo vertical y sin DaVinci, como siempre")
 os.environ.pop("TRAILER_4K")
+# ---- el anillo: por fuera sigue justo el cuadro que venía detrás del último que enseña la línea (27-dic, VISTO: salía la misma toma cinco segundos después)
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import numpy as np  # noqa: E402
+import textos_movimiento as _tm  # noqa: E402
+_dir = tempfile.mkdtemp(prefix="anillo_")
+
+
+def _numerada(nombre, desde, n, tc):
+    """Una toma de mentira a 30 c/s que lleva arriba, en blanco y negro, el número de cada cuadro, y el código de tiempo de su archivo."""
+    r = os.path.join(_dir, nombre)
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "320x180", "-r", "30", "-i", "-", "-timecode", tc, "-c:v", "libx264", "-qp", "0", "-g", "12",
+                          "-pix_fmt", "yuv420p", r], stdin=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
+    for k in range(desde, desde + n):
+        q = np.full((180, 320), 90, np.uint8)
+        for j in range(10):
+            q[:40, j * 32:j * 32 + 32] = 235 if k >> j & 1 else 16
+        p.stdin.write(q.tobytes())
+    p.stdin.close()
+    p.wait()
+    return r
+
+
+class _Clip:
+    """Un clip de la línea que cuenta como el DaVinci de verdad: los segundos, desde el código de tiempo de su archivo; los cuadros, desde el primero."""
+
+    def __init__(self, ruta, tc, a, b, n):
+        self.r, self.tc, self.a, self.b, self.n = ruta, tc, a, b, n
+
+    GetMediaPoolItem = lambda s: s      # noqa: E731
+    GetClipProperty = lambda s, k=None: {"File Path": s.r, "Start TC": s.tc, "FPS": 30.0}.get(k)      # noqa: E731
+    GetStart, GetEnd, GetFusionCompCount = (lambda s: 0), (lambda s: s.n), (lambda s: 0)
+    GetProperty = lambda s, k=None: {"ZoomX": 1.0, "ZoomY": 1.0}.get(k, 0.0)      # noqa: E731
+    GetSourceStartFrame, GetSourceEndFrame = (lambda s: s.a), (lambda s: s.b)
+    GetSourceStartTime = lambda s: __import__("vista_previa").segundos_tc(s.tc, 30.0) + s.a / 30.0      # noqa: E731
+    GetSourceEndTime = lambda s: __import__("vista_previa").segundos_tc(s.tc, 30.0) + s.b / 30.0      # noqa: E731
+
+
+def _primero(clip, s0, dur, fps):
+    """El número del primer cuadro de fuera, leído del anillo ya dibujado; None si ese anillo no se pone."""
+    _tm._YA["vertical"] = False
+    va = gma.como_sale(clip, _it, s0, dur, fps)
+    if va is None:
+        return None
+    f = os.path.join(_dir, "a.mov")
+    gma.dibujar_anillo(va, 3, 3, fps, 320, 180, f)
+    q = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", "select=eq(n\\,3)", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True,
+                                     creationflags=rutas.SIN_VENTANA).stdout, np.uint8).reshape(180, 320)
+    return sum(int(q[20, j * 32 + 16] > 128) << j for j in range(10))
+
+
+try:
+    _toma, _firme = _numerada("toma.mov", 0, 300, "07:40:12:18"), _numerada("toma - FIRME 1,5 S abc123 45-150.mov", 45, 150, "00:00:01:15")
+    _it = {"ruta": _toma, "tipo": "video", "ancho": 1920, "alto": 1080}
+    # (la línea enseña hasta el cuadro 119 de la toma; en lenta, hasta el 89; de 30 a 24, hasta el 107)
+    _casos = (("normal", _Clip(_toma, "07:40:12:18", 60, 120, 60), 2.0, 2.0, 30.0, 120), ("en cámara lenta", _Clip(_toma, "07:40:12:18", 60, 90, 60), 2.0, 1.0, 30.0, 90),
+              ("con toma firme", _Clip(_firme, "00:00:01:15", 15, 75, 60), 2.0, 2.0, 30.0, 120), ("firme y en lenta", _Clip(_firme, "00:00:01:15", 15, 45, 60), 2.0, 1.0, 30.0, 90),
+              ("de 30 a 24", _Clip(_toma, "07:40:12:18", 60, 108, 48), 2.0, 1.6, 24.0, 108))
+    for _que, _c, _s, _d, _f, _toca in _casos:
+        _sale = _primero(_c, _s, _d, _f)
+        ve(_sale == _toca, "anillo, plano %s: por fuera sigue el cuadro %s (sale el %s)" % (_que, _toca, _sale))
+    ve(_primero(_Clip(_toma, "07:40:12:18", 210, 270, 60), 2.0, 2.0, 30.0) is None and _primero(_Clip(_toma, "07:40:12:18", 60, 120, 60), 2.0, 1.0, 30.0) is None,
+       "anillo: si DaVinci enseña otro trozo, u otra velocidad, de los que puso el programa, no va")
+finally:
+    shutil.rmtree(_dir, ignore_errors=True)
+_osc = np.full((90, 160), 0.3, np.float32)
+_ves = _osc.copy()
+_ves[25:75, 50:110] = 0.9
+ve(gma.centro_anillo([], [], 1920, 1080, [_osc]) == (0.5, 0.46) and (gma.centro_anillo([], [], 1920, 1080, [_ves]) or (0.5, 0))[0] not in (0.42, 0.5, 0.58) and
+   gma.centro_anillo([], [], 1920, 1080, [_osc + 0.6]) is None, "anillo: sobre un vestido blanco se aparta, y si todo es claro no sale")
+
 print("TODO BIEN" if not MAL else "FALLAN %d" % len(MAL))
 sys.exit(1 if MAL else 0)

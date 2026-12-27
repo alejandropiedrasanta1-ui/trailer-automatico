@@ -70,10 +70,10 @@ class _Aro:
         self.A = np.mod(np.arctan2(x, -y) / (2 * math.pi), 1.0).astype(np.float32)          # la vuelta, de 0 (arriba) a 1, como un reloj
         self.lejos = float(np.sqrt(max(cx, W - cx) ** 2 + max(cy, H - cy) ** 2))
 
-    def linea(self, R, vuelta=1.0, desde=0.0, fuerza=1.0, grueso=None, sombra=0.42):
+    def linea(self, R, vuelta=1.0, desde=0.0, fuerza=1.0, grueso=None, sombra=0.50):
         """(índices, blanco 0-1, sombra 0-1) del arco de radio R que va de `desde` a `vuelta`."""
         import numpy as np
-        g, s = (grueso or GRUESO * 1080 * self.k), 7.0 * self.k
+        g, s = (grueso or GRUESO * 1080 * self.k), 9.0 * self.k
         q = np.flatnonzero(np.abs(self.D - R) < g / 2 + 3 * s)
         d, a = np.abs(self.D.ravel()[q] - R), self.A.ravel()[q]
         punta = g / max(1.0, 2 * math.pi * R)
@@ -131,7 +131,8 @@ def dibujar_anillo(sale_de, n0, n1, fps, W, H, sale, centro=(0.5, 0.46), tipo="b
     import textos_movimiento as tm
     k, (cx, cy) = min(W, H) / 1080.0, (centro[0] * W, centro[1] * H)
     aro, R0, adorno = _Aro(W, H, cx, cy), ANILLO_R * min(W, H), _adorno(tipo)
-    lee = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", "%.3f" % max(0.0, sale_de["fuera"]), "-t", "%.3f" % (n1 / float(fps) * sale_de["vel"] + 0.6), "-i", sale_de["ruta"], "-an", "-vf",
+    # (un tercio de cuadro antes: el primero que se lee es justo el que sigue, no el de después)
+    lee = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", "%.4f" % max(0.0, sale_de["fuera"] - 0.33 * sale_de.get("paso", 1.0 / fps)), "-t", "%.3f" % (n1 / float(fps) * sale_de["vel"] + 0.6), "-i", sale_de["ruta"], "-an", "-vf",
                             "setpts=(PTS-STARTPTS)/%.5f,fps=%g,scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,crop=%d:%d%s" % (
                                 sale_de["vel"], fps, W, H, W, H, tm._recorte(sale_de.get("zoom"), W, H)), "-f", "rawvideo", "-pix_fmt", "bgra", "-"],
                            stdout=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
@@ -175,18 +176,60 @@ def dibujar_anillo(sale_de, n0, n1, fps, W, H, sale, centro=(0.5, 0.46), tipo="b
     gm._cerrar(p, sale)
 
 
+def _ritmo(ruta):
+    """Los cuadros por segundo de ese archivo, o None si no son parejos (un celular que grabó a saltos: ahí un cuadro no dice su segundo)."""
+    if ruta not in _RITMOS:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", ruta], capture_output=True, text=True,
+                           timeout=60, creationflags=rutas.SIN_VENTANA).stdout.strip().split("\n")[0]
+        try:
+            a, b = (float(q.split("/")[0]) / float(q.split("/")[1]) for q in r.strip(",").split(",")[:2])
+            _RITMOS[ruta] = a if a > 0 and abs(a - b) <= 0.005 * a else None
+        except (ValueError, IndexError, ZeroDivisionError):
+            _RITMOS[ruta] = None
+    return _RITMOS[ruta]
+
+
+_RITMOS = {}
+
+
 def como_sale(x, it, s0, dur, fps):
-    """{ruta, fuera (el segundo de su archivo donde se corta), vel, zoom, entra} de ese clip de la línea, o None si no se sabe cómo se ve (un efecto encima, girado, de
-    otra forma). Mira el archivo de verdad: una toma firme entra ya corregida, desde otro (tomas_firmes)."""
+    """{ruta, fuera (el segundo de su archivo del cuadro que seguiría al último que se ve), vel, zoom, entra, paso} de ese clip de la línea, o None si no se sabe cómo se
+    ve (un efecto encima, girado, de otra forma) o no se puede asegurar. s0, dur: lo que el programa puso, en segundos de la TOMA.
+    (27-dic, VISTO en el AUTOMATICO 1: al abrirse el anillo, por fuera salía la misma toma cinco segundos después) DaVinci cuenta los segundos de un clip desde el
+    CÓDIGO DE TIEMPO de su archivo, y el de una toma firme empieza en el segundo de la toma del que salió (00:00:05:01), no en cero. Aquí todo se cuenta desde el
+    primer cuadro del archivo, y lo que dice DaVinci tiene que coincidir con lo que el programa puso, al empezar y al acabar; si no, None: ahí no va el anillo."""
     import textos_movimiento as tm
+    import vista_previa
     if tm._limpio(x, it) is not True:
         return None
-    n = max(1.0, float(x.GetEnd() - x.GetStart()))
-    ruta = str(x.GetMediaPoolItem().GetClipProperty("File Path") or "")
+    c = x.GetMediaPoolItem()
+    ruta, n = str(c.GetClipProperty("File Path") or ""), max(1.0, float(x.GetEnd() - x.GetStart()))
+    f = _ritmo(ruta) if os.path.isfile(ruta) else None
+    if not f:
+        return None
     if os.path.normcase(os.path.abspath(ruta)) == os.path.normcase(os.path.abspath(it["ruta"])):
-        return {"ruta": it["ruta"], "entra": float(s0), "fuera": float(s0) + float(dur), "vel": max(0.05, float(dur) * fps / n), "zoom": tm._zoom(x)}
-    a, b = float(x.GetSourceStartTime()), float(x.GetSourceEndTime())
-    return {"ruta": ruta, "entra": a, "fuera": b, "vel": (b - a) * fps / n, "zoom": tm._zoom(x)} if 0 <= a < b and os.path.isfile(ruta) else None
+        desde = 0.0
+    else:
+        m = re.search(r" (\d+)-\d+(?: \(\d+\))?\.\w+$", ruta)      # el de una toma firme dice en su nombre en qué cuadro de la toma empieza (tomas_firmes._nombre)
+        if not m or "FIRME" not in os.path.basename(ruta).upper():
+            return None
+        desde = int(m.group(1)) / f
+    a, b = float(s0) - desde, float(s0) + float(dur) - desde
+    cerca, dicen = max(2.5 / f, 1.5 / fps), []
+    try:                                             # en segundos, quitándole su código de tiempo; o en cuadros, si así no casa
+        q0, q1 = float(x.GetSourceStartTime()), float(x.GetSourceEndTime())
+        tc = vista_previa.segundos_tc(c.GetClipProperty("Start TC"), f)
+        dicen += [(q0 - tc, q1 - tc), (q0, q1)]
+    except Exception:
+        pass
+    try:
+        dicen.append((x.GetSourceStartFrame() / f, x.GetSourceEndFrame() / f))
+    except Exception:
+        pass
+    for p, q in dicen:
+        if p >= -1.0 / f and q > p and abs(p - a) <= cerca and abs(q - b) <= cerca:
+            return {"ruta": ruta, "entra": max(0.0, p), "fuera": q, "vel": max(0.05, (q - p) * fps / n), "zoom": tm._zoom(x), "paso": 1.0 / f}
+    return None
 
 
 def _un_cuadro(sale_de, s, W, H):
@@ -199,13 +242,28 @@ def _un_cuadro(sale_de, s, W, H):
     return np.frombuffer(o, np.uint8).reshape(h, w, 3) if len(o) == w * h * 3 else None
 
 
-SITIOS_ANILLO = ((0.5, 0.46), (0.42, 0.46), (0.58, 0.46), (0.5, 0.60), (0.36, 0.42), (0.64, 0.42), (0.34, 0.58), (0.66, 0.58), (0.27, 0.40), (0.73, 0.40), (0.20, 0.44), (0.80, 0.44))
-SITIOS_ANILLO_V = ((0.5, 0.42), (0.5, 0.50), (0.5, 0.34), (0.5, 0.60), (0.36, 0.42), (0.64, 0.42), (0.36, 0.56), (0.64, 0.56), (0.5, 0.68))
+# el sitio que se prefiere, y los demás: una rejilla por todo el cuadro, sin las orillas
+SITIOS_ANILLO = ((0.5, 0.46),) + tuple((round(0.18 + 0.04 * i, 2), round(0.28 + 0.06 * j, 2)) for j in range(8) for i in range(17))
+SITIOS_ANILLO_V = ((0.5, 0.42),) + tuple((round(0.26 + 0.06 * i, 2), round(0.22 + 0.06 * j, 2)) for j in range(10) for i in range(9))
+CLARO, SE_VE = 0.62, 0.80             # una línea blanca se distingue sobre lo que tiene menos luz que CLARO; en esta parte de la vuelta, como poco
 
 
-def centro_anillo(caras_a, caras_b, W, H):
-    """Dónde va el anillo: donde su línea y su piedra no crucen ninguna cara del plano que se va (caras_a: [(x0, y0, x1, y1)] de 0 a 1) y, si se puede, sobre la cara
-    del que llega (caras_b), que es lo primero que se verá por dentro. None si no hay dónde."""
+def _se_vera(gris, cx, cy, R):
+    """(de 0 a 1, en qué parte de su vuelta el anillo de centro (cx, cy) y radio R —partes del ancho y del alto— se distingue de ese cuadro (gris 0-1), y su piedra casi
+    la mitad como poco; la luz que tiene detrás)."""
+    import numpy as np
+    h, w = gris.shape
+    t = np.linspace(0, 2 * math.pi, 120, endpoint=False)
+    v = [gris[np.clip((cy + r * R[1] * np.sin(t)) * h, 0, h - 1).astype(int), np.clip((cx + r * R[0] * np.cos(t)) * w, 0, w - 1).astype(int)] for r in (0.95, 1.0, 1.05)]
+    x, y = np.meshgrid(np.linspace(-0.18, 0.18, 7), np.linspace(-1.34, -1.06, 6))
+    piedra = gris[np.clip((cy + y * R[1]) * h, 0, h - 1).astype(int), np.clip((cx + x * R[0]) * w, 0, w - 1).astype(int)]
+    return min(float((np.median(v, axis=0) < CLARO).mean()), 0.35 + float((piedra < CLARO).mean())), float(np.mean(v))
+
+
+def centro_anillo(caras_a, caras_b, W, H, grises=()):
+    """Dónde va el anillo: donde su línea y su piedra no crucen ninguna cara del plano que se va (caras_a: [(x0, y0, x1, y1)] de 0 a 1), donde se vea (27-dic, VISTO: en
+    blanco sobre el vestido, casi no se notaba; grises: cuadros 0-1 de ese plano) y, si se puede, sobre la cara del que llega (caras_b), que es lo primero que se verá
+    por dentro. None si no hay dónde."""
     c, mejor = float(min(W, H)), None
     R = ANILLO_R * c
 
@@ -214,7 +272,8 @@ def centro_anillo(caras_a, caras_b, W, H):
         x0, y0, x1, y1 = caja
         cerca = math.hypot(max(x0 - cx, 0, cx - x1), max(y0 - cy, 0, cy - y1))
         return cerca < R + 0.012 * c and math.hypot(max(abs(x0 - cx), abs(x1 - cx)), max(abs(y0 - cy), abs(y1 - cy))) > R - 0.020 * c
-    for i, (sx, sy) in enumerate(SITIOS_ANILLO if W >= H else SITIOS_ANILLO_V):
+    sitios = SITIOS_ANILLO if W >= H else SITIOS_ANILLO_V
+    for sx, sy in sitios:
         cx, cy, pisa = sx * W, sy * H, False
         if not (R * 1.5 < cx < W - R * 1.5 and R * 1.6 < cy < H - R * 1.3):
             continue
@@ -230,8 +289,12 @@ def centro_anillo(caras_a, caras_b, W, H):
             pelo = max(pelo, 0.6 * cruza((x0 - 0.9 * w, y0 - 0.8 * h, x1 + 0.9 * w, y1 + 0.5 * h), cx, cy) * min(1.0, h / (0.12 * H)))
         if pisa:
             continue
+        ven = [_se_vera(g, sx, sy, (R / W, R / H)) for g in grises] or [(1.0, 0.0)]
+        ve, luz = min(q[0] for q in ven), max(q[1] for q in ven)
+        if ve < SE_VE:
+            continue
         b = min([math.hypot((x0 + x1) / 2 * W - cx, (y0 + y1) / 2 * H - cy) / c for x0, y0, x1, y1 in caras_b] or [0.3])
-        v = 0.03 * i + 0.8 * min(1.0, b) + pelo
+        v = 0.30 * math.hypot(cx - sitios[0][0] * W, cy - sitios[0][1] * H) / c + 0.8 * min(1.0, b) + pelo + 1.5 * (1.0 - ve) + 0.9 * max(0.0, luz - 0.30)
         if mejor is None or v < mejor[0]:
             mejor = (v, (sx, sy))
     return mejor and mejor[1]
@@ -239,10 +302,13 @@ def centro_anillo(caras_a, caras_b, W, H):
 
 def sitio_anillo(va, llega, W, H):
     """centro_anillo con las caras de verdad: las de los últimos instantes del plano que se va y la primera del que llega (los dos, como_sale)."""
+    import cv2
+    import numpy as np
     import textos_movimiento as tm
-    cs = [tm._cajas(im) for im in (_un_cuadro(va, va["fuera"] - s * va["vel"], W, H) for s in (0.70, 0.35, 0.06)) if im is not None]
+    ims = [im for im in (_un_cuadro(va, va["fuera"] - s * va["vel"], W, H) for s in (0.70, 0.35, 0.06)) if im is not None]
     b = _un_cuadro(llega, llega["entra"] + 0.10, W, H) if llega else None
-    return centro_anillo([c for q in cs for c in q if c[3] - c[1] >= 0.02], [c for c in (tm._cajas(b) if b is not None else []) if c[3] - c[1] >= 0.03], W, H) if cs else None
+    return centro_anillo([c for q in ims for c in tm._cajas(q) if c[3] - c[1] >= 0.02], [c for c in (tm._cajas(b) if b is not None else []) if c[3] - c[1] >= 0.03], W, H,
+                         [cv2.cvtColor(q, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0 for q in ims]) if ims else None
 
 
 ORDEN = {"MAQUILLAJE": 0, "IGLESIA": 1, "FIESTA": 2}
@@ -661,7 +727,7 @@ def anillos(planos, libre, fps, W, H, clip_de, cuantos=1, aparte=(), log=print, 
         va = dict(va, fuera=va["fuera"] - (entra_["a"] - a - n0) / float(fps) * va["vel"])
         c = sitio_anillo(va, de(entra_), W, H)
         if c is None:
-            log("  sin el anillo a los %.1f s: su línea cruzaría una cara." % ((a + n0) / float(fps)))
+            log("  sin el anillo a los %.1f s: cruzaría una cara, o no se vería sobre lo claro." % ((a + n0) / float(fps)))
             continue
         out.append({"que": "anillo", "a": a, "n0": n0, "n": n0 + n1, "va": va, "centro": c, "golpes": [n0 / float(fps)]})
     return out
@@ -685,7 +751,7 @@ def dibujado(g, fps, W, H, tipo, hecho):
     """El clip de ese gráfico, ya dibujado (hecho(clave, dibuja) = el guardado o recién hecho)."""
     if g["que"] == "anillo":
         va = g["va"]
-        return hecho(["anillo", 1, W, H, fps, g["n0"], g["n"], va["ruta"], round(va["fuera"], 2), round(va["vel"], 3), [round(float(x), 3) for x in va.get("zoom") or ()], g["centro"], tipo],
+        return hecho(["anillo", 2, W, H, fps, g["n0"], g["n"], va["ruta"], round(va["fuera"], 2), round(va["vel"], 3), [round(float(x), 3) for x in va.get("zoom") or ()], g["centro"], tipo],
                      lambda f: dibujar_anillo(va, g["n0"], g["n"] - g["n0"], fps, W, H, f, g["centro"], tipo))
     if g["que"] == "mosaico":
         return hecho(["mosaico", 1, W, H, fps, g["n0"], g["n"], [round(x, 3) for x in g["golpes"]], [[v["ruta"], round(a, 2), [round(x, 3) for x in xs], round(y, 3)] for v, a, xs, y in g["cuatro"]]],

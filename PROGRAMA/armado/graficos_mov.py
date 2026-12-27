@@ -677,7 +677,7 @@ def planos_de_largo(zonas, fps):
             s0, dur, foto = float(p.get("ini") or 0.0), n / float(fps), p.get("tipo") == "foto"
             vivo = bool(p.get("en_vivo") and not p.get("apoyo_largo")) or any(p.get(k) for k in ("show", "votos", "sincro", "habla", "bloque_clave", "heroe", "final", "coreografia", "mensaje"))
             out.append({"a": x, "b": x + n, "zona": zona, "mom": "CASA" if it.get("momento") == "FIESTA" and largos_vivos.de_antes(it) else it.get("momento"),
-                        "escena": largos_vivos.escena(it), "ruta": it.get("ruta"), "s0": s0, "dur": dur, "it": it, "foto": foto, "vivo": vivo,
+                        "escena": largos_vivos.escena(it), "ruta": it.get("ruta"), "s0": s0, "dur": dur, "it": it, "foto": foto, "vivo": vivo, "vel": float(p.get("vel") or 1.0),
                         "votos": bool(p.get("votos")), "cosas": largos_vivos.solo_cosas(it), "baile": bool(BAILES.search(largos_vivos.escena(it))),
                         "ritmo": bool(p.get("fiesta_ritmo")), "nota": 0.0 if foto else reparto._dicho(it, s0 + dur / 2.0 - 0.5)})
             x += n
@@ -867,7 +867,7 @@ def _mas_de_largo(tl, zonas, fps, ver, tipo, items, ocupa, golpes, reservado, vi
 
     def clip_de(q):
         x = en_v1.get(q["a"])
-        return gma.como_sale(x, q["it"], q["s0"], q["dur"], fps) if x is not None else None
+        return gma.como_sale(x, q["it"], q["s0"], q["dur"] * q["vel"], fps) if x is not None else None      # (lento, o de 30 a 24: gasta menos toma)
     if _mejora(3161) and ver.get("fiesta_f"):
         de_fiesta = [v for v in items if v.get("tipo") == "video" and v.get("momento") == "FIESTA" and not v.get("descartar") and v.get("ruta") and not largos_vivos.de_antes(v) and
                      os.path.isfile(v["ruta"]) and not (reservado and reservado(v))]
