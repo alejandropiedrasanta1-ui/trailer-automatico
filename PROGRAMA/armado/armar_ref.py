@@ -6847,7 +6847,7 @@ def _cierre_mejor(plan, dur, m, usados, actual, tope):
 # (build_trailers.frase_para: «Mi primer vals» solo sobre el vals), con el título del pack si está (nuevo_texto), en
 # 16:9 o 9:16 (png_texto), nunca encima de otro texto (nombre, tarjeta final) y a la medida de un reel corto.
 CAPTIONS_PROPIOS_MARGEN_S = 1.5         # s libres al inicio y antes del final
-TEXTOS_MOV_EN = ("TRAILER PLANTILLA 5",)       # (26-dic, mejora 3101) dónde van los textos en movimiento (textos_movimiento): la Horizontal 2
+TEXTOS_MOV_EN = ("TRAILER PLANTILLA 5",)       # (26-dic, mejora 3101) dónde van los textos en movimiento (textos_movimiento) con la 3102 apagada: la Horizontal 2
 # (8-dic, VISTO en AUTOMATICO 1-3 de la boda con «Poner captions»: los títulos del pack son de 16:9 y en 9:16 «mWedding 2
 # Title 07» —la frase en mayúsculas— se salía por los dos lados y «mWedding Title 13» empezaba en el centro y se cortaba a
 # la derecha; «mWedding 2 Description 01» —la frase chica entre comillas, centrada— sí cabe) en vertical solo estos; el
@@ -7068,11 +7068,14 @@ def captions_propios(tl, mp, root, g, info, fps, con_toma, tipo_evento, log=prin
                 return _poner(*a)
             finally:
                 pk.TITULOS.update(antes_t)
-    if _mejora_n(3101) and str(info.get("nombre") or "").upper() in TEXTOS_MOV_EN and not bool(info.get("vertical", True)) \
+    if _mejora_n(3101) and (_mejora_n(3102) or str(info.get("nombre") or "").upper() in TEXTOS_MOV_EN and not bool(info.get("vertical", True))) \
             and os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio":
         try:                                       # (26-dic) escritos a mano, o la palabra grande detrás de la gente
             import textos_movimiento
-            nuevo = textos_movimiento.con(nuevo, root, lambda mp_, r_: _carpeta(mp_, _carpeta(mp_, r_, "06 EFECTOS"), "TEXTOS EN MOVIMIENTO"), con_toma, float(fps), log)
+            nuevo = textos_movimiento.con(nuevo, root, lambda mp_, r_: _carpeta(mp_, _carpeta(mp_, r_, "06 EFECTOS"), "TEXTOS EN MOVIMIENTO"), con_toma, float(fps), log,
+                                            vertical=bool(info.get("vertical", True)), total=total,
+                                            vale=lambda a_, b_: ini_min <= a_ and b_ <= fin and all(b_ <= x0 or a_ >= x1 for x0, x1 in ocupado))
+            sombra = None                          # (traen la suya)
         except Exception as ex:
             log("  plantilla: los textos, como siempre (%s)" % ex)
     # (23-dic, mejora 2790; VISTO en la Horizontal 2 de la boda 14-nov: «QUE LA FIESTA NUNCA TERMINE» sobre la bendición en

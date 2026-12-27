@@ -6544,6 +6544,15 @@ def _de_otra_categoria(elegidas, verticales, infos, cat):
     return fuera if len(fuera) < len(vert) else []
 
 
+def lleva_captions(est, nombre):
+    """(27-dic, mejora 3102; la persona: «agrega motion graphics a las plantillas») ¿Esa plantilla lleva los textos en movimiento? Todas, menos la que la
+    persona apague («captions_sin»). Sin la mejora, solo las encendidas a mano («captions_plantillas»)."""
+    est = est or {}
+    if rutas.mejora(3102):
+        return nombre not in (est.get("captions_sin") or [])
+    return nombre in (est.get("captions_plantillas") or [])
+
+
 def _plantillas_a_armar(est_, tres_min=False):
     """Las plantillas que salen en este armado: ([nombres], {nombre: info}, [las de la otra categoria])."""
     import plantilla_ref
@@ -6714,7 +6723,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                     con_destellos=est_.get("plantillas_destellos", True) is not False,
                     con_fundidos=est_.get("plantillas_fundidos", True) is not False,
                     # (2-dic) «Poner captions» en la tarjeta de la plantilla (si no trae los suyos)
-                    con_captions=n in (est_.get("captions_plantillas") or []))))
+                    con_captions=lleva_captions(est_, n))))
                 try:                             # (1.9.40) guardada en DaVinci y anotada: un corte ya no la pierde
                     rutas.guardar_proyecto(r.GetProjectManager())
                     _anotar_en("plantillas", etiquetas[-1], sub=n)
