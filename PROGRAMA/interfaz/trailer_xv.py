@@ -8119,7 +8119,7 @@ def app():
                             salen = self._lo_que_sale()
                             dur = motor.segundos_en_total(motor.estimar_partes(
                                 m[0], m[1], self._horizontal_sale()[0], [v for v in salen if v.startswith("VERTICAL ")],
-                                getattr(self, "_con_render", True), m[2], est=self.est, salen=salen))
+                                getattr(self, "_con_render", True), m[2], est=dict(self.est or {}, carpetas=["en cola"]), salen=salen))   # (3113) sus voces, sin limpiar
                         except Exception:
                             dur = None
                     if dur:

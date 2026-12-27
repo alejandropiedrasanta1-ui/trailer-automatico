@@ -120,12 +120,47 @@ def habla_db(v, sr=48000):
     return 10 * float(np.log10(e[e >= np.percentile(e, 95) * 0.01].mean() + 1e-12)) if len(e) else -120.0
 
 
+# (26-dic, mejora 3110; MEDIDO en el video de 15 min de una boda) en la misma toma, los votos a -21 LUFS y el sacerdote, junto al micrófono, a
+# -12: subir la toma entera no cambia eso. Cada rato de voz se lleva a lo normal de la toma
+PAREJA_S = 2.0                     # a cada lado, para saber a cuánto habla quien habla ahora (una frase: los acentos se quedan)
+PAREJA_CALLA_DB = 26.0             # más abajo que esto no habla nadie: es lo que quedó del lugar
+PAREJA_DEJA_DB = 2.0               # diferencias de menos no se tocan
+PAREJA_SUBE_DB, PAREJA_BAJA_DB = 14.0, 4.0
+
+
+def pareja(v, sr=48000):
+    """Cuánto subir o bajar la voz en cada muestra para que todos los que hablan se oigan a la misma altura; None si ya lo están."""
+    db = 10 * np.log10(_cuadros(v, sr) + 1e-12)              # cada 20 ms
+    paso, lado = 10, int(PAREJA_S * 50)
+    if len(db) < 4 * paso:
+        return None
+    alto, nivel = float(np.percentile(db, 95)), []
+    for k in range(0, len(db), paso):
+        q = db[max(0, k - lado):k + lado]
+        tope = float(np.percentile(q, 95))
+        nivel.append(10 * float(np.log10((10 ** (q[q > tope - 12.0] / 10)).mean())) if tope > alto - PAREJA_CALLA_DB else np.nan)
+    nivel, sitio = np.array(nivel), np.arange(len(nivel), dtype=np.float64)
+    habla = ~np.isnan(nivel)
+    if habla.sum() < 5:
+        return None
+    falta = float(np.percentile(nivel[habla], 60)) - nivel[habla]
+    g = np.clip(np.sign(falta) * np.maximum(0.0, np.abs(falta) - PAREJA_DEJA_DB), -PAREJA_BAJA_DB, PAREJA_SUBE_DB)
+    if np.abs(g).max() < 1.0:
+        return None
+    g = np.interp(sitio, sitio[habla], g)                    # donde nadie habla, de camino al siguiente
+    w = np.hanning(11)[1:-1]
+    g = np.convolve(np.pad(g, 4, mode="edge"), w / w.sum(), mode="valid")
+    return (10 ** (np.interp(np.arange(v.shape[1]) / float(sr), sitio * paso * 0.02, g) / 20.0)).astype(np.float32)
+
+
 def limpio(t, x, voz, resto_db, sr=48000, suena=None):
     """Lo que se guarda: la voz (al centro), el lugar por debajo, con sus dos lados, y todo más fuerte si se grabó bajito.
     suena (mejora 3057): cómo se oye esa voz, si ya no es como se separó (con menos eco)."""
     v = voz[None] if voz.ndim == 1 else voz
     otro = x - v
     v = v if suena is None else suena[None]
+    todos = pareja(v, sr) if t.get("pareja") else None
+    v = v if todos is None else v * todos
     dice = habla_db(v, sr)
     if dice < -70.0:                                         # ahí nadie habla
         return v + otro * lugar(t, x.shape[1], resto_db, sr)

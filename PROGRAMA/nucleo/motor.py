@@ -4652,6 +4652,11 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
     armado = {"1min": 80, "3min": 75, "15min": 130, "30min": 170, "pelicula": 150, "45min": 230}
     p["armar"] = (ARMADO_PRIMERO if versiones or verticales else 0) + sum(armado.get(v, 60) for v in versiones) \
         + 35 * len(verticales) + n_videos * 0.3 + 26 * max(0, int(plantillas or 0))
+    try:                                         # (26-dic, mejora 3113) la primera vez hay que limpiar las voces: 5 min en el de 15
+        import voz_limpia
+        p["armar"] += voz_limpia.segundos(salen, est)
+    except Exception:
+        pass
     p["render"] = p["master"] = p["revisar"] = 0.0
     if render:
         dur = sum(SEGUNDOS.get(v, 60) for v in versiones) + sum(SEGUNDOS.get(v, 60) for v in verticales)

@@ -1,0 +1,251 @@
+# -*- coding: utf-8 -*-
+"""
+sonido_visto.py - (26-dic, mejora 3100; la persona, sobre la Horizontal 2: «hay SFX que no cuadran… acorde a lo que pasa y, si es necesario,
+créales risas o cosas que pasen») El sonido de lo que SE VE en cada plano, encima de la canción: campanas al salir de la iglesia, gritos cuando
+vuela el ramo, aplausos al partir el pastel. Antes solo había golpes y aires puestos por la forma de los cortes, y un golpe
+grave caía sobre un abrazo.
+
+  - QUÉ suena sale de lo que la IA vio en la toma (escena y etiquetas); si no está claro, nada. Lo que se confunde pide las dos cosas: la IA llama
+    «cortando el pastel» a una bendición de rodillas junto a una mesa.
+  - los aplausos de los INVITADOS van primero si el oído los encontró limpios, sin nadie hablando (reales).
+  - nunca encima de una voz ni de la intro de fotos, y con aire entre uno y otro.
+  - A CUÁNTO: por debajo de ESA canción en ESE momento, siempre a la misma distancia (nivel): se nota y no la tapa.
+
+Los sonidos: recursos/audio/SFX/VISTO/<TIPO> (fuera de git, con licencia o hechos por herramientas/hacer_sonidos_visto.py).
+"""
+import hashlib
+import os
+import re
+import subprocess
+import unicodedata
+
+import rutas
+
+PISTA = "LO QUE PASA"                 # (sin «SFX» en el nombre: mezcla.nivelar no la toca)
+SEPARA_S = 3.0                        # aire entre dos sonidos
+TRAS_VOZ_S = 0.5                      # y con una voz
+FINAL_S = 2.0                         # nada en el cierre
+REAL_MIN, REAL_HABLA, REAL_MUSICA = 0.6, 0.25, 0.25      # un aplauso de verdad: cuánto se oye, y cuánto habla o música tiene encima
+DEBAJO_DB = -6.0                       # a cuánto queda de la música de ese momento (con sus fundidos, unos 10 dB por debajo en el video terminado: se nota y no la tapa)
+
+# (tipo, lo que dice la escena, etiquetas que tiene que haber, lo que NO puede haber, cuánto más o menos fuerte, segundos, cada cuánto, prioridad)
+REGLAS = (
+    # (26-dic, la persona al oír la primera tanda: «los SFX están muy mal, rehazlos todos». Se pasaron por el AST de AudioSet: los FOLEY de CineCaptions son sonidos
+    # de icono —«labial» un plop, «brindis» un timbre de teléfono, «anillo» y «ramo» un tono de celular—. Quedan SOLO grabaciones de verdad: campanas, gente que
+    # celebra y aplausos. El del brindis llevaba gente hablando: fuera. Pocos, largos y por detrás de la canción)
+    ("RAMO VUELA", r"lanza\w* (el|su|un) ramo", (), r"", 0.0, 7.0, 40, 9),
+    ("SALEN", r"salen? de la iglesia|saliendo de la iglesia", ("exterior",), r"", 0.0, 6.5, 40, 8),
+    ("CAMPANA", r"(fachada|vista aerea|exterior) .*(iglesia|templo)|(iglesia|templo) .*(vista aerea|desde arriba)", (), r"", 0.0, 6.0, 40, 7),
+    ("APLAUSO", r"cortan(do)? el pastel", ("pastel",), r"rodillas|bendic|orac|rezan", 0.0, 4.5, 40, 5),
+)
+ULTIMO = []                           # los segundos de lo que se puso (para no encimarle un aire de cambio de capítulo)
+
+
+def _mejora(n):
+    return rutas.mejora(n)
+
+
+def _llano(t):
+    t = unicodedata.normalize("NFD", str(t or "").lower())
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def carpetas():
+    out = []
+    for base in (os.path.join(rutas.AUDIO, "SFX", "VISTO"), os.path.join(rutas.RECURSOS, "audio", "SFX", "VISTO"), os.path.join(rutas.DATOS, "sfx", "VISTO")):
+        if os.path.isdir(base) and os.path.normcase(base) not in [os.path.normcase(x) for x in out]:
+            out.append(base)
+    return out
+
+
+def familias():
+    """{TIPO: [archivos]} de lo que hay en este equipo."""
+    out = {}
+    for base in carpetas():
+        for d in sorted(os.listdir(base)):
+            if os.path.isdir(os.path.join(base, d)):
+                out.setdefault(d.upper(), []).extend(os.path.join(base, d, f) for f in sorted(os.listdir(os.path.join(base, d)))
+                                                     if f.lower().endswith((".wav", ".mp3", ".ogg", ".m4a")))
+    return {k: v for k, v in out.items() if v}
+
+
+def oye(it, que, a, b):
+    """Lo más fuerte que el oído oyó `que` en la toma entre a y b (0-1)."""
+    o = it.get("oido") or {}
+    p, v = float(o.get("paso") or 4.0), o.get(que) or []
+    x = [float(q) for n, q in enumerate(v) if n * p < b and n * p + p > a]
+    return max(x) if x else 0.0
+
+
+def reales(items, que="aplausos", dura=4.0):
+    """[(toma, segundo)] de los mejores aplausos de los invitados: fuertes y sin nadie hablando ni música encima."""
+    out = []
+    for it in items:
+        o = it.get("oido") or {}
+        if it.get("tipo") == "foto" or not o.get(que) or not os.path.isfile(it.get("ruta") or ""):
+            continue
+        p = float(o.get("paso") or 4.0)
+        for n, v in enumerate(o[que]):
+            h, m = oye(it, "habla", n * p, n * p + dura), oye(it, "musica", n * p, n * p + dura)
+            if v >= REAL_MIN and h <= REAL_HABLA and m <= REAL_MUSICA and n * p + dura <= float(it.get("dur") or 0.0):
+                out.append((float(v) - h - m, it["ruta"], n * p))
+    return [(r, t) for _v, r, t in sorted(out, reverse=True)[:3]]
+
+
+def que_suena(it, dur, ini=0.0):
+    """[(prioridad, TIPO, dB, segundos, cada cuánto)] de lo que se ve en ese trozo de la toma. Vacío: nada claro."""
+    ia = it.get("ia") or {}
+    texto, etq = _llano(ia.get("escena")), {_llano(e) for e in ia.get("etiquetas") or []}
+    out = []
+    for tipo, dice, pide, no, db, largo, cada, pri in REGLAS:
+        if re.search(dice, texto) and all(e in etq for e in pide) and not (no and re.search(no, texto)):
+            out.append((pri, tipo, db, largo, cada))
+    return sorted(out, reverse=True)
+
+
+def guion(planos, dura, hay, evitar=(), desde=0.0):
+    """[{t, tipo, db, dura, plano}] del video: planos = [(t, segundos, toma, segundo de la toma)]; hay = familias(); evitar = [(a, b)] voces."""
+    pedidos = []
+    for k, (t, d, it, ini) in enumerate(planos):
+        if it.get("tipo") == "foto" or t < desde:
+            continue
+        for pri, tipo, db, largo, cada in que_suena(it, d, ini):
+            if tipo in hay:
+                # el sonido puede seguir en los planos de al lado si enseñan lo mismo; si no, acaba poco después del corte
+                b = t + d
+                for t2, d2, it2, ini2 in planos[k + 1:]:
+                    if t2 - b > 0.05 or tipo not in [x[1] for x in que_suena(it2, d2, ini2)]:
+                        break
+                    b = t2 + d2
+                pedidos.append((pri, t, {"t": t, "tipo": tipo, "db": db, "dura": min(largo, b - t + 1.8), "cada": cada, "plano": k}))
+    puestos = []
+    for _pri, _t, c in sorted(pedidos, key=lambda x: (-x[0], x[1])):
+        a, b = c["t"], c["t"] + c["dura"]
+        for va, vb in evitar:                    # empieza al callar la voz, o acaba antes de que hable
+            if a < vb + TRAS_VOZ_S and b > va - TRAS_VOZ_S:
+                if va - TRAS_VOZ_S - a >= 1.0:
+                    b = va - TRAS_VOZ_S
+                else:
+                    a, b = vb + TRAS_VOZ_S, vb + TRAS_VOZ_S + c["dura"]
+        fin_plano = planos[c["plano"]][0] + planos[c["plano"]][1]
+        if a > fin_plano - 0.4 or b - a < 0.8 or b > dura - FINAL_S:
+            continue
+        for p in puestos:                        # si el que sigue ya está puesto, este acaba antes (si le queda algo)
+            if a < p["t"] < b + SEPARA_S and p["t"] - SEPARA_S - a >= 1.6:
+                b = min(b, p["t"] - SEPARA_S)
+        if any(a < p["t"] + p["dura"] + SEPARA_S and p["t"] < b + SEPARA_S for p in puestos) or \
+                any(p["tipo"] == c["tipo"] and abs(p["t"] - a) < c["cada"] for p in puestos):
+            continue
+        puestos.append(dict(c, t=round(a, 2), dura=round(b - a, 2)))
+    return sorted(puestos, key=lambda c: c["t"])
+
+
+# ---------------------------------------------------------------- el sonido y su volumen
+def leer(ruta, ini=0.0, dur=None, sr=24000):
+    import numpy as np
+    o = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.3f" % max(0.0, ini)] + (["-t", "%.3f" % dur] if dur else []) +
+                       ["-i", ruta, "-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
+    return np.frombuffer(o, np.float32)
+
+
+def _bandas(x, sr):
+    """dB en cada tercio de octava (100 Hz a 10 kHz) de lo más fuerte del trozo."""
+    import numpy as np
+    n = min(len(x), int(0.4 * sr))
+    if n < 512:
+        return None
+    e = np.convolve(x.astype(np.float64) ** 2, np.ones(n) / n, "valid")
+    k = int(e.argmax())
+    p = np.abs(np.fft.rfft(x[k:k + n] * np.hanning(n))) ** 2 / (n * n)
+    f = np.fft.rfftfreq(n, 1.0 / sr)
+    c = 100.0 * 2 ** (np.arange(21) / 3.0)
+    return np.array([10 * np.log10(p[(f >= q / 1.122) & (f < q * 1.122)].sum() + 1e-14) for q in c])
+
+
+def nivel(sonido, musica, sr=24000, db=0.0):
+    """Cuántos dB hay que sumarle para que quede a DEBAJO_DB + db de toda la música de ese momento. (26-dic: puesto «a la altura de la música en sus
+    bandas» quedaba, MEDIDO en el video terminado, de 12 a 20 dB por debajo de todo: casi no se oía.)"""
+    import numpy as np
+    s, m = _bandas(sonido, sr), _bandas(musica, sr)
+    if s is None or m is None:
+        return 0.0
+    return float(DEBAJO_DB + db - 10 * np.log10((10 ** (s / 10)).sum()) + 10 * np.log10((10 ** (m / 10)).sum()))
+
+
+def preparar(ruta, dura, ini=None):
+    """(wav, segundo de su pico): el trozo que se usa, desde donde de verdad empieza a sonar y con sus fundidos. Se guarda."""
+    import numpy as np
+    clave = "%s|%d|%.2f|%s|2" % (os.path.basename(ruta), os.path.getsize(ruta), dura, ini)
+    d = os.path.join(rutas.DATOS, "sfx_visto")
+    sale = os.path.join(d, hashlib.md5(clave.encode("utf-8")).hexdigest() + ".wav")
+    if not os.path.isfile(sale):
+        if ini is None:
+            x = leer(ruta)
+            e = np.sqrt(np.convolve(x ** 2, np.ones(480) / 480, "same"))
+            suena = np.flatnonzero(e > e.max() * 0.06)
+            ini = max(0.0, (int(suena[0]) if len(suena) else 0) / 24000.0 - 0.02)
+        os.makedirs(d, exist_ok=True)
+        corto = dura < 2.5
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "%.3f" % ini, "-t", "%.3f" % dura, "-i", ruta, "-vn", "-ac", "2", "-ar", "48000", "-af",
+                            "highpass=f=90,afade=t=in:d=%.2f,areverse,afade=t=in:d=%.2f,areverse" % (0.02 if corto else 0.45, min(2.2, dura * 0.45)),
+                            "-c:a", "pcm_s24le", sale + ".parte.wav"], capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
+        if r.returncode != 0:
+            return None
+        os.replace(sale + ".parte.wav", sale)
+    return sale
+
+
+def elegir(guion_, hay, los_reales=(), semilla=0):
+    """A cada sonido del guion, su archivo: por turnos, sin repetir; los aplausos de los invitados, primero. Devuelve [{…, wav}]."""
+    van, out, real = {}, [], list(los_reales)
+    for c in guion_:
+        if c["tipo"] == "APLAUSO" and real:
+            ruta, t = real.pop(0)
+            wav = preparar(ruta, c["dura"], t)
+            if wav:
+                out.append(dict(c, wav=wav, de="los invitados"))
+                continue
+        lista = hay[c["tipo"]]
+        n = van.get(c["tipo"], semilla % len(lista))
+        van[c["tipo"]] = n + 1
+        ruta = lista[n % len(lista)]
+        wav = preparar(ruta, c["dura"])
+        if wav:
+            out.append(dict(c, wav=wav, de=os.path.basename(ruta)))
+    return out
+
+
+def poner(tl, mp, carpeta, fps, planos, musica, evitar=(), desde=0.0, items=(), vol_musica=0.0, log=print):
+    """Pone el sonido de lo que pasa en la línea, en su pista. planos: [(segundo, dura, toma, segundo de la toma)]. Devuelve {tipo: cuántos}."""
+    import banco_sfx
+    del ULTIMO[:]
+    hay = familias()
+    if not hay or not planos:
+        return {}
+    dura = max(t + d for t, d, _i, _s in planos)
+    cola = elegir(guion(planos, dura, hay, evitar, desde), hay, reales(items) if items else ())
+    if not cola:
+        return {}
+    t_ = banco_sfx.pista(tl, PISTA)
+    if t_ is None:
+        return {}
+    st, cuenta = tl.GetStartFrame(), {}
+    for c in cola:
+        clip = banco_sfx._clip(mp, carpeta, c["wav"])
+        if clip is None:
+            continue
+        g = nivel(leer(c["wav"]), leer(musica, c["t"], max(1.0, min(3.0, c["dura"]))), db=c["db"]) + vol_musica
+        af = banco_sfx._fps_clip(clip, fps)
+        r = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": max(1, int(round(c["dura"] * af)) - 1), "mediaType": 2,
+                                  "trackIndex": t_, "recordFrame": st + int(round(c["t"] * fps))}]) or []
+        for x in r:
+            try:
+                x.SetProperty("AudioVolume", round(max(-30.0, min(12.0, g)), 1))
+            except Exception:
+                pass
+        if r:
+            ULTIMO.append((c["t"], c["t"] + c["dura"]))
+            cuenta[c["tipo"]] = cuenta.get(c["tipo"], 0) + 1
+    if cuenta:
+        log("  plantilla: el sonido de lo que pasa (%s)." % ", ".join("%s a los %d s" % (c["tipo"].lower(), c["t"]) for c in cola))
+    return cuenta
