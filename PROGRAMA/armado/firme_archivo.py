@@ -27,6 +27,7 @@ _MANERAS = {
     "hevc_amf": [["-quality", "quality", "-rc", "cqp", "-qp_i", "15", "-qp_p", "16"], ["-b:v", "160M"]],
 }
 _COD = {"n": None, "a": None}
+ALAVEZ = 3                                         # cuadros que se corrigen a la vez en cada archivo
 _GIRA = {90: cv2.ROTATE_90_COUNTERCLOCKWISE, 270: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180}      # como se ve al reproducirla
 _COD_LLAVE = threading.Lock()
 
@@ -149,25 +150,34 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         p = np.frombuffer(q, np.uint16)
         return (p[:w * h].reshape(h, w), p[w * h:w * h * 5 // 4].reshape(h // 2, w // 2), p[w * h * 5 // 4:].reshape(h // 2, w // 2))
 
+    def uno(k, hay):
+        planos = [firme.cuadro(lambda j, c=c: hay[j][c], k, T, curva, lectura, alto, S[k], z, plan.get(k, ()),
+                               cero=(64.0, 512.0, 512.0)[c], tope=1023) for c in range(3)]
+        return [np.ascontiguousarray(girada(c, s["giro"] if s["giro"] != 180 else 0)) for c in planos]
+
     def corregir():
-        hay, sig, fin = {}, 0, False
+        """Varios cuadros a la vez (cada uno, en su hilo), y salen en orden."""
+        from collections import deque
+        from concurrent.futures import ThreadPoolExecutor
+        hay, sig, fin, van = {}, 0, False, deque()
         try:
-            while sig < n:
-                while not fin and espera[sig] not in hay:
-                    x = cola.get()
-                    if x is None:
-                        fin = True
-                    else:
-                        hay[x[0]] = separa(x[1])
-                if espera[sig] not in hay or sig not in hay:
-                    return
-                k = sig
-                planos = [firme.cuadro(lambda j, c=c: hay[j][c], k, T, curva, lectura, alto, S[k], z, plan.get(k, ()),
-                                       cero=(64.0, 512.0, 512.0)[c], tope=1023) for c in range(3)]
-                listos.put((k, [np.ascontiguousarray(girada(c, s["giro"] if s["giro"] != 180 else 0)) for c in planos]))
-                sig += 1
-                for j in [j for j in hay if vive[j] < sig and j < sig]:
-                    del hay[j]
+            with ThreadPoolExecutor(ALAVEZ) as ex:
+                while sig < n or van:
+                    while sig < n and len(van) < ALAVEZ + 1:
+                        while not fin and espera[sig] not in hay:
+                            x = cola.get()
+                            if x is None:
+                                fin = True
+                            else:
+                                hay[x[0]] = separa(x[1])
+                        if espera[sig] not in hay or sig not in hay:
+                            return
+                        van.append((sig, ex.submit(uno, sig, dict(hay))))
+                        sig += 1
+                        for j in [j for j in hay if vive[j] < sig and j < sig]:
+                            del hay[j]
+                    k, f = van.popleft()
+                    listos.put((k, f.result()))
         finally:
             listos.put(None)
             while not fin:                       # si se corto a medias, que el que lee no se quede esperando

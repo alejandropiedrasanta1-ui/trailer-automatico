@@ -125,7 +125,7 @@ def _lectura_de(s, costes=None, idt=""):
 
 
 # ------------------------------------------------------------------------------------------------------------- medir
-def siluetas(G, T, giro, cada_s=0.8):
+def siluetas(G, T, giro, cada_s=1.1):
     """{cuadro: silueta 0-1} de la gente cada `cada_s` con la IA de recorte.py. {} si no esta o falla (entonces solo FONDO)."""
     try:
         import firme_archivo
@@ -209,9 +209,9 @@ def planes(med, extra=0.0):
     return [(m, z, S) for m, z, S, falta, _r in out if falta < 6.0], (out[0][4][0], out[0][4][1])
 
 
-def medir(ruta, ini, dur, dur_toma=None, tarjeta=(), hilos=4, mascaras=None, cola=0.0, tipo=None):
-    """Todo lo que hace falta saber de ese tramo (ini y dur, en segundos de la toma; cola: lo que la linea pide de mas detras, aunque no
-    se vea: la camara lenta). None si no se pudo leer o medir."""
+def mirar(ruta, ini, dur, dur_toma=None, tarjeta=(), mascaras=None, cola=0.0, tipo=None):
+    """Lo que se lee de ese tramo (ini y dur, en segundos de la toma; cola: lo que la linea pide de mas detras, aunque no se vea: la camara
+    lenta): {"G": cuadros en gris, "T": sus segundos, "M": siluetas de la gente}. None si no se pudo leer."""
     s = firme.sonda(ruta)
     tot = dur_toma or s["dur"] or (ini + dur + 1)
     a = max(0.0, ini - ASAS_S - MARGEN_S)
@@ -220,18 +220,43 @@ def medir(ruta, ini, dur, dur_toma=None, tarjeta=(), hilos=4, mascaras=None, col
     if C is None or len(C) < 8:
         return None
     G = np.stack([cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in C])
+    # (en un vuelo manda el fondo: ni se busca a la persona; y en una toma ya quieta no hace falta)
+    M = {} if tipo == "dron" or (mascaras is None and _ya_quieta(G, T, ini, dur)) else siluetas(C, T, s["giro"]) if mascaras is None \
+        else mascaras(C, T)
+    return {"G": G, "T": T, "M": M}
+
+
+def _ya_quieta(G, T, ini, dur):
+    """Un vistazo barato (un cuadro de cada dos, con el flujo): si ni la mitad de lo que se perdona se mueve, sobra buscar a la gente."""
+    try:
+        k0, k1 = int(np.searchsorted(T, ini - 1e-3)), int(np.searchsorted(T, ini + dur - 1e-3))
+        if k1 - k0 < 12:
+            return False
+        a = firme.resumen(firme.regla([G[k] for k in range(k0, k1, 2)], T[k0:k1:2]))
+        return a["tiembla"] < 0.5 * QUIETA[0] and a["balancea"] < 0.7 * QUIETA[1]
+    except Exception:
+        return False
+
+
+def medir_de(v, ruta, ini, dur, hilos=4):
+    """Las cuentas sobre lo que se leyo (mirar): por donde va la camara y por donde la persona."""
+    G, T, M, s = v["G"], v["T"], v["M"], firme.sonda(ruta)
     alto = G.shape[1]
-    # (en un vuelo manda el fondo: ni se busca a la persona)
-    M = {} if tipo == "dron" else siluetas(C, T, s["giro"]) if mascaras is None else mascaras(C, T)
-    del C
     pares = firme.seguir(G, hilos)
     per = firme.persona(T, pares, M, alto) if M else None
     if per and per["area"] < AREA_MIN:           # gente chiquita (un vuelo, un plano general): manda el fondo
         per = None
     k0, k1 = int(np.searchsorted(T, ini - 1e-3)), int(np.searchsorted(T, ini + dur - 1e-3))
-    med = {"idt": "%s@%.1f" % (os.path.basename(ruta)[:24], ini), "T": T, "G": G, "alto": alto, "k0": k0, "k1": max(k0 + 2, min(k1, len(T))), "s": s, "per": per, "pares": pares}
+    med = {"idt": "%s@%.1f" % (os.path.basename(ruta)[:24], ini), "T": T, "G": G, "alto": alto, "k0": k0,
+           "k1": max(k0 + 2, min(k1, len(T))), "s": s, "per": per, "pares": pares}
     recorrer(med, per and per["fondo"])
     return med
+
+
+def medir(ruta, ini, dur, dur_toma=None, tarjeta=(), hilos=4, mascaras=None, cola=0.0, tipo=None):
+    """Todo lo que hace falta saber de ese tramo. None si no se pudo leer."""
+    v = mirar(ruta, ini, dur, dur_toma, tarjeta, mascaras, cola, tipo)
+    return medir_de(v, ruta, ini, dur, hilos) if v else None
 
 
 def recorrer(med, fondo, cual=None):
@@ -242,10 +267,15 @@ def recorrer(med, fondo, cual=None):
     if "costes" not in med:                      # lo que dice esta toma, una vez
         # un telefono lleva varias lentes (y ya corrige algo por dentro): primero la que mide la toma
         med["suya_antes"] = abs(s["fps"] - s["r"]) > 1e-3 or s["r_txt"].endswith("/1")
-        r = firme.recorrido(T, med["pares"], alto, fondo=fondo, al_reves=med["suya_antes"])
-        med["costes"] = r["lecturas"]
-        gana = r["lecturas"][0.0] - min(r["lecturas"].values())
-        previa, fiar = _lectura_de(s, r["lecturas"], med.get("idt") or "?")
+        previa, fiar = _lectura_de(s)
+        if fiar and not med["suya_antes"]:       # una camara ya conocida: su lectura es siempre la misma
+            r, gana = firme.recorrido(T, med["pares"], alto, lectura=previa, fondo=fondo), 0.0
+            med["costes"] = {}
+        else:
+            r = firme.recorrido(T, med["pares"], alto, fondo=fondo, al_reves=med["suya_antes"])
+            med["costes"] = r["lecturas"]
+            gana = r["lecturas"][0.0] - min(r["lecturas"].values())
+            previa, fiar = _lectura_de(s, r["lecturas"], med.get("idt") or "?")
         propia = r["lectura"] if gana > 60.0 or previa is None or med["suya_antes"] else previa
         med["lect"] = {"suya": propia, "camara": previa if fiar else propia, "nada": 0.0}
         med["orden"] = ["suya", "nada", "camara"] if med["suya_antes"] else ["camara", "suya", "nada"]
@@ -312,17 +342,18 @@ def _vale(med, z, S, extra=0.0):
     porque = ""
     # con la camara como en un tripode, lo que se mueva la persona es suyo (baila, camina): no es un defecto
     quieta = d["tiembla"] <= 0.7 and d["balancea"] <= 8.0 and d["balancea"] <= 0.6 * a["balancea"]
+    mitad = d["tiembla"] <= 0.5 * a["tiembla"]     # la camara tiembla la mitad o menos: lo que baile la gente de cerca pesa menos
     if sale > (100.0 * firme.EXTRA + 1.0 if extra else 0.02):
         porque = "se veria el borde"
     elif z > firme.ZOOM_MAX + 1e-6:
         porque = "acerca demasiado"
     elif d["tiembla"] > 0.8 * a["tiembla"] + 0.05:
         porque = "el fondo no tiembla menos"
-    elif d.get("p_tiembla", 0.0) > (1.3 if quieta else 1.05) * a.get("p_tiembla", 0.0) + 0.3:
+    elif d.get("p_tiembla", 0.0) > (1.3 if quieta else 1.2 if mitad else 1.05) * a.get("p_tiembla", 0.0) + 0.3:
         porque = "la persona tiembla mas"
     elif d["balancea"] > 1.15 * a["balancea"] + 2.5 or d.get("p_balancea", 0.0) > 1.4 * a.get("p_balancea", 0.0) + 4.0:
         porque = "se balancea mas"
-    elif not quieta and nd > 0.8 * na:
+    elif not quieta and nd > (0.95 if mitad else 0.8) * na:
         porque = "casi no mejora"
     elif abs(gd[1]) > max(abs(ga[1]), 0.35) + 0.1 and abs(gd[2]) > 0.2:      # (sin relacion clara con la camara, es ruido)
         porque = "queda mas gelatina"
@@ -472,76 +503,216 @@ def hacer(ruta, med, d, ini, dur, idt, tarjeta=(), cola=0.0):
             "a": i0 / fps, "b": (i0 + n) / fps, "ruta": ruta, "numeros": d["numeros"]}
 
 
+def _uno(v, p, idt):
+    """De lo leido (mirar) al apunte, con su archivo si toca. Aqui no se usa la tarjeta salvo para leer y codificar el video."""
+    import rendimiento
+    ini, dur, cola = p["ini"], p["dur"], float(p.get("cola") or 0.0)
+    med = medir_de(v, p["ruta"], ini, dur, HILOS)
+    d = decidir(med)
+    if d["modo"] == "NADA":
+        return {"modo": "NADA", "por": d.get("por"), "numeros": d.get("numeros"), "ini": ini, "dur": dur}
+    with rendimiento.decodificar(p["ruta"]) as gpu:
+        return hacer(p["ruta"], med, d, ini, dur, idt, tarjeta=gpu, cola=cola)
+
+
+HILOS = int(os.environ.get("FIRMES_HILOS") or 4)
+_SENIA = "FIRME-HECHA "
+
+
+def obrero():
+    """Un proceso que hace las cuentas (trailer_xv.py --firmes): una linea JSON por plano en la entrada, una por la salida. Las cuentas de
+    Python van de una en una dentro de un proceso (MEDIDO: 59 planos, 10 min con cuatro hilos)."""
+    import sys
+    cv2.setNumThreads(HILOS)
+    for linea in sys.stdin:
+        t = json.loads(linea)
+        try:
+            with np.load(t["vista"]) as z:
+                v = {"G": z["G"], "T": z["T"], "M": {int(k): m.astype(np.float32) / 255.0 for k, m in zip(z["ks"], z["M"])}}
+            g = _uno(v, t["p"], t["idt"])
+        except Exception as ex:
+            g = {"modo": "NADA", "por": "fallo: %s" % str(ex)[:80], "pasajero": True}
+        sys.stdout.write(_SENIA + json.dumps({"g": g}, default=float) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+class _Obrero:
+    """El otro lado de obrero(): se abre a la primera y se cierra solo."""
+
+    def __init__(self, hilos):
+        self.p, self.hilos = None, hilos
+
+    def pide(self, t):
+        import subprocess
+        import sys
+        if self.p is None or self.p.poll() is not None:
+            cmd = [sys.executable] if rutas.CONGELADO else [sys.executable, os.path.join(rutas.PROGRAMA, "interfaz", "trailer_xv.py")]
+            ent = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", FIRMES_HILOS=str(self.hilos),
+                       PYTHONIOENCODING="utf-8")
+            self.p = subprocess.Popen(cmd + ["--firmes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=ent,
+                                      creationflags=rutas.SIN_VENTANA)
+        self.p.stdin.write((json.dumps(t, ensure_ascii=True) + "\n").encode("ascii"))
+        self.p.stdin.flush()
+        for linea in self.p.stdout:
+            linea = linea.decode("utf-8", "replace")
+            if linea.startswith(_SENIA):
+                return json.loads(linea[len(_SENIA):])["g"]
+        raise RuntimeError("el proceso de las cuentas se cerro")
+
+    def cierra(self, ya=False):
+        if self.p is not None and self.p.poll() is None:
+            try:
+                self.p.kill() if ya else self.p.stdin.close()
+            except OSError:
+                pass
+
+
+def _cuantos():
+    """(procesos de cuentas, hilos de cada uno) para este equipo."""
+    n = os.cpu_count() or 4
+    try:
+        import rendimiento
+        if rendimiento.liviano():
+            return 2, 2
+    except Exception:
+        pass
+    k = max(2, min(6, n // 4))
+    return k, max(2, n // (2 * k))
+
+
 def preparar(planos, log=print, paralelo=None, tope_s=900.0):
     """Las tomas firmes de un armado. planos: [{"ruta", "ini", "dur" (segundos de la toma), "cola", "tipo", "dur_toma"} o None].
     Devuelve, por plano, su apunte (con "archivo", "desde", "zoom"…) o None si va como se grabo. tope_s: pasado ese tiempo no se empieza
-    ninguno mas."""
+    ninguno mas. Leer y buscar a la gente va aqui (la IA, una sola vez en la tarjeta); las cuentas y el archivo, en procesos aparte."""
     out = [None] * len(planos)
     if not activo():
         return out
-    from concurrent.futures import ThreadPoolExecutor
+    import queue
+    import shutil
+    import tempfile
     import rendimiento
     t0 = time.time()
-    if paralelo is None:
-        try:
-            paralelo = 2 if rendimiento.liviano() else 4
-        except Exception:
-            paralelo = 3
-    cuenta, porques, hechos = {"FONDO": 0, "PERSONA": 0, "NADA": 0}, {}, [0]
-    ya = {}
+    n, hilos = _cuantos()
+    n = paralelo or n
+    cuenta, porques, nuevos, tareas = {"FONDO": 0, "PERSONA": 0, "NADA": 0}, {}, [0], {}
 
-    def uno(k):
-        p = planos[k]
-        if not p or not p.get("ruta") or p.get("tipo") == "foto" or not 0.2 < p["dur"] <= LARGO_MAX_S:
-            return
-        rutas.revisar_parada()
-        cola = float(p.get("cola") or 0.0)
-        try:
-            idt = _toma_id(p["ruta"])
-            clave = (idt, round(p["ini"], 2), round(p["dur"], 2))
-            with _LLAVE:
-                espera = ya.setdefault(clave, threading.Lock())
-            with espera:                         # el mismo trozo en dos planos: se hace una vez
-                g = guardado(p["ruta"], p["ini"], p["dur"], idt, cola)
-                if g is None and time.time() - t0 > tope_s:
-                    g = {"modo": "NADA", "por": "se acabo el tiempo", "pasajero": True}
-                if g is None:
-                    with rendimiento.decodificar(p["ruta"]) as gpu:
-                        med = medir(p["ruta"], p["ini"], p["dur"], p.get("dur_toma"), tarjeta=gpu, cola=cola, tipo=p.get("tipo"))
-                    d = decidir(med) if med else {"modo": "NADA", "por": "no se pudo leer"}
-                    if d["modo"] == "NADA":
-                        g = dict(d, ini=p["ini"], dur=p["dur"])
-                    else:
-                        with rendimiento.decodificar(p["ruta"]) as gpu:
-                            g = hacer(p["ruta"], med, d, p["ini"], p["dur"], idt, tarjeta=gpu, cola=cola)
-                    if not g.get("pasajero"):
-                        _apunta(idt, g)
-                    hechos[0] += 1
-                if g["modo"] != "NADA":
-                    _indice(g, p["ruta"])
-            with _LLAVE:
+    def apunta(ks, g):
+        with _LLAVE:
+            for k in ks:
                 cuenta[g["modo"]] += 1
                 if g["modo"] == "NADA":
                     porques[g.get("por") or "?"] = porques.get(g.get("por") or "?", 0) + 1
                 else:
                     out[k] = dict(g)
-        except Exception as ex:
-            if type(ex).__name__ == "Detenido":
-                raise
-            with _LLAVE:
-                porques["fallo: %s" % str(ex)[:60]] = porques.get("fallo: %s" % str(ex)[:60], 0) + 1
-    try:
-        with ThreadPoolExecutor(paralelo) as ex:
-            list(ex.map(uno, range(len(planos))))
-    finally:
+    for k, p in enumerate(planos):               # lo ya hecho no se repite, y el mismo trozo en dos planos se hace una vez
+        if not p or not p.get("ruta") or p.get("tipo") == "foto" or not 0.2 < p["dur"] <= LARGO_MAX_S:
+            continue
         try:
-            import recorte
-            recorte.soltar()                     # la tarjeta, libre para DaVinci
-        except Exception:
-            pass
-    n = cuenta["FONDO"] + cuenta["PERSONA"]
+            idt = _toma_id(p["ruta"])
+            g = guardado(p["ruta"], p["ini"], p["dur"], idt, float(p.get("cola") or 0.0))
+        except OSError as ex:
+            apunta([k], {"modo": "NADA", "por": "no se pudo leer (%s)" % type(ex).__name__})
+            continue
+        if g is not None:
+            if g["modo"] != "NADA":
+                _indice(g, p["ruta"])
+            apunta([k], g)
+        else:
+            tareas.setdefault((idt, round(p["ini"], 2), round(p["dur"], 2), round(float(p.get("cola") or 0.0), 2)), []).append(k)
+    if tareas:
+        tmp = tempfile.mkdtemp(prefix="firmes_")
+        faltan, listas, parar = queue.Queue(), queue.Queue(n + 1), threading.Event()
+        for t in tareas.items():
+            faltan.put(t)
+
+        def lector():                            # leer el video y buscar a la gente
+            while not parar.is_set():
+                try:
+                    (idt, *_r), ks = faltan.get_nowait()
+                except queue.Empty:
+                    return
+                p, v = planos[ks[0]], None
+                if time.time() - t0 > tope_s:
+                    apunta(ks, {"modo": "NADA", "por": "se acabo el tiempo"})
+                    continue
+                try:
+                    with rendimiento.decodificar(p["ruta"]) as gpu:
+                        v = mirar(p["ruta"], p["ini"], p["dur"], p.get("dur_toma"), gpu, None, float(p.get("cola") or 0.0), p.get("tipo"))
+                    if v is not None:
+                        f = os.path.join(tmp, "%d.npz" % ks[0])
+                        mk = sorted(v["M"])
+                        np.savez(f, G=v["G"], T=v["T"], ks=np.array(mk, int), M=np.array([(v["M"][k] * 255).astype(np.uint8) for k in mk]))
+                        while not parar.is_set():
+                            try:
+                                listas.put((idt, ks, p, f), timeout=1.0)
+                                break
+                            except queue.Full:
+                                pass
+                        continue
+                except Exception as ex:
+                    apunta(ks, {"modo": "NADA", "por": "fallo: %s" % str(ex)[:60]})
+                    continue
+                apunta(ks, {"modo": "NADA", "por": "no se pudo leer"})
+
+        def capataz(ob):                         # un proceso de cuentas y lo que le toca
+            while not parar.is_set():
+                try:
+                    x = listas.get(timeout=1.0)
+                except queue.Empty:
+                    continue
+                if x is None:
+                    return
+                idt, ks, p, f = x
+                try:
+                    q = {w: p.get(w) for w in ("ruta", "ini", "dur", "cola", "tipo")}
+                    g = ob.pide({"vista": f, "p": q, "idt": idt})
+                    if not g.get("pasajero"):
+                        _apunta(idt, g)
+                    if g["modo"] != "NADA":
+                        _indice(g, p["ruta"])
+                    nuevos[0] += 1
+                except Exception as ex:
+                    g = {"modo": "NADA", "por": "fallo: %s" % str(ex)[:60]}
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+                apunta(ks, g)
+        obs = [_Obrero(hilos) for _ in range(min(n, len(tareas)))]
+        L = [threading.Thread(target=lector, daemon=True) for _ in range(2)]
+        K = [threading.Thread(target=capataz, args=(o,), daemon=True) for o in obs]
+        for t in L + K:
+            t.start()
+        bien = False
+        try:
+            while any(t.is_alive() for t in L):
+                rutas.revisar_parada()
+                time.sleep(0.3)
+            try:
+                import recorte
+                recorte.soltar()                 # la tarjeta, libre para DaVinci
+            except Exception:
+                pass
+            for _ in K:
+                while any(t.is_alive() for t in K):
+                    try:
+                        listas.put(None, timeout=1.0)
+                        break
+                    except queue.Full:
+                        rutas.revisar_parada()
+            while any(t.is_alive() for t in K):
+                rutas.revisar_parada()
+                time.sleep(0.3)
+            bien = True
+        finally:
+            parar.set()
+            for o in obs:
+                o.cierra(ya=not bien)
+            shutil.rmtree(tmp, ignore_errors=True)
+    f = cuenta["FONDO"] + cuenta["PERSONA"]
     log("  tomas firmes: %d de %d planos (%d con la persona quieta en su sitio, %d con el fondo quieto) en %.0f s, %d nuevos." % (
-        n, len(planos), cuenta["PERSONA"], cuenta["FONDO"], time.time() - t0, hechos[0]))
+        f, len(planos), cuenta["PERSONA"], cuenta["FONDO"], time.time() - t0, nuevos[0]))
     if porques:
         log("    como se grabaron: %s." % ", ".join("%d %s" % (v, k) for k, v in sorted(porques.items(), key=lambda x: -x[1])))
     return out

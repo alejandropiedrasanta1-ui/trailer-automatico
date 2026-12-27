@@ -113,7 +113,7 @@ def pareja(g):
 _LK = dict(winSize=(23, 23), maxLevel=4, criteria=(3, 20, 0.01))
 
 
-def _esquinas(p, cw=24, ch=20):
+def _esquinas(p, cw=32, ch=27):
     """La mejor esquina de cada casilla de la imagen (repartidas: una tela con mucho dibujo no manda)."""
     e = cv2.cornerMinEigenVal(p, 7, ksize=3)
     h, w = p.shape
@@ -342,7 +342,7 @@ def recorrido(T, pares, alto, lectura=None, previa=None, fondo=None, al_reves=Fa
 
         def coste(l_):
             nk, D = M.disenio(l_)
-            c = _ajusta(D, nk, _regular(nk), wm, (2.0, 1.2, 0.8, 0.8))[2]
+            c = _ajusta(D, nk, _regular(nk), wm, (2.0, 1.0, 0.8))[2]
             if previa:
                 c += previa[1] * ((l_ - previa[0]) / pas) ** 2
             probadas[round(l_ * 1000, 2)] = c

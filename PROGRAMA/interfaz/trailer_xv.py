@@ -25,6 +25,11 @@ if "--mcp" in sys.argv[1:]:              # (20-dic) el puente MCP no usa el moto
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
     import mcp_puente                    # contesta ~130 ms antes a quien conecta (main() lo sigue atendiendo igual)
     sys.exit(mcp_puente.principal())
+if "--firmes" in sys.argv[1:]:           # (27-dic, mejora 3120) un proceso con las cuentas de las tomas firmes: sin ventana ni motor
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
+    import rutas
+    import tomas_firmes
+    sys.exit(tomas_firmes.obrero())
 import random
 import traceback
 
