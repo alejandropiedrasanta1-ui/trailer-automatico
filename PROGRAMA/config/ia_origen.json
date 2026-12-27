@@ -6933,17 +6933,87 @@
      "sha256": "b3d0d197224d9019edf542e1e85264a2da5b0f746ba52dabac5be5983522d3b8",
      "fuentes": [
       {
-       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/1eda021e2bae000eaae7f763bb9b50d65bdda6af/README.md"
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/README.md"
       }
      ]
     },
     {
-     "nombre": "flax_lvt_large_f8r288_repeated.npz",
-     "tam": 2319542188,
-     "sha256": "eb951c65a5f6b1f793a40deb3a7492a3a68b28b61e1358a893086e5e4300936b",
+     "nombre": "added_tokens.json",
+     "tam": 19,
+     "sha256": "cdabe965ad6d8d9a0981558aa5f8bb526ab38cce2ebe9f81e1bfb18d0d80deb6",
      "fuentes": [
       {
-       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/1eda021e2bae000eaae7f763bb9b50d65bdda6af/flax_lvt_large_f8r288_repeated.npz"
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/added_tokens.json"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 1283,
+     "sha256": "b6e3cd911d3efd4d6f887e4fe2f6f213b3112a9259fd70ed00716812937ba364",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "model.safetensors",
+     "tam": 2319861024,
+     "sha256": "681293a4c3a927daef5a06f5463effb7a9e917c1b462591c1570d0b32aed4769",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 598,
+     "sha256": "c71c52e7fe96579a88f4c8cddc61cc474682e664c275669d568943680c767272",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "special_tokens_map.json",
+     "tam": 2565,
+     "sha256": "e268da50377ccbec50ac6409d3e7a89128f4917519e287825750729e101d3f52",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/special_tokens_map.json"
+      }
+     ]
+    },
+    {
+     "nombre": "spiece.model",
+     "tam": 798330,
+     "sha256": "1e5036bed065526c3c212dfbe288752391797c4bb1a284aa18c9a0b23fcaf8ec",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/spiece.model"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 2422467,
+     "sha256": "7268924a273b77699b2129f807f8a86d2c15eb7e5d0fe09d93885b47592a4fe3",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 2386,
+     "sha256": "abdf201fbd44437e0ad18c3d9a96ffcf0d70a23bb7523ca8b6b627f57c69bc98",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/videoprism-lvt-large-f8r288/resolve/03900b4ecc0b278b30abdc5953c575bb5f083865/tokenizer_config.json"
       }
      ]
     }

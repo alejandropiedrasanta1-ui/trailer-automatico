@@ -35,7 +35,7 @@ SOBRA = re.compile(r"(^|/)(\.git|onnx/|openvino|flax_|tf_model|model\.onnx|rust_
 AJUSTE = {"d3_flash": dict(solo=["vllm-d3-flash-Q4_K_M.gguf", "mmproj-vllm-d3-flash-Q8_0.gguf"]), "d3_mini": dict(solo=["vllm-d3-mini-Q4_K_M.gguf", "mmproj-vllm-d3-mini-Q8_0.gguf"]),
           "gemma_12b_qat": dict(solo=["gemma-4-12B-it-qat-UD-Q4_K_XL.gguf", "mmproj-BF16.gguf", "mtp-gemma-4-12B-it.gguf", "MTP/mtp-gemma-4-12B-it.gguf"],
                                 nombres={"mtp-gemma-4-12B-it.gguf": "acelerador/mtp-gemma-4-12B-it.gguf", "MTP/mtp-gemma-4-12B-it.gguf": "acelerador/mtp-gemma-4-12B-it.gguf"}),
-          "videoprism_lvt": dict(con_npz=True)}
+          }
 LLAMA = "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/%s"
 
 
@@ -157,8 +157,7 @@ def de_hf(r):
     out = []
     for f in fs:
         p = f["path"]
-        if r.get("solo") and p not in r["solo"] or p in (r.get("fuera") or []) or not r.get("solo") and SOBRA.search(p) and not (
-                r.get("con_npz") and p.endswith(".npz")):
+        if r.get("solo") and p not in r["solo"] or p in (r.get("fuera") or []) or not r.get("solo") and SOBRA.search(p):
             continue
         if not r.get("solo") and p.endswith((".bin", ".pt", ".pth")) and any(n.endswith(".safetensors") for n in nombres) and "model" in p.lower():
             continue                                 # los mismos pesos, en el formato viejo
