@@ -84,6 +84,31 @@ def medida(G, T, r="30000/1001"):
     return med
 
 
+def larga(rng, im, seg=27.0, r=24):
+    """Una toma de más de 24 s: se lee por trozos y sale de una pieza, sin tirones donde se juntan las ventanas."""
+    f = os.path.join(TMP, "larga.mp4")
+    T, c = np.arange(int(seg * r)) / float(r), camara(rng, 5)
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "960x540", "-r", str(r), "-i", "-", "-c:v", "libx264",
+                          "-preset", "ultrafast", "-crf", "12", "-g", "24", "-pix_fmt", "yuv420p", f], stdin=subprocess.PIPE)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6) as ex:
+        for G in ex.map(lambda k: graba(im, c, T[k:k + 48], 0.012, np.random.default_rng(k)), range(0, len(T), 48)):
+            p.stdin.write(G.tobytes())
+    p.stdin.close()
+    p.wait()
+    med = TF.medir_larga({"T": np.zeros(0), "M": {}, "larga": True}, f, 0.8, seg - 1.8, 6)
+    d = TF.decidir_larga(med, f, hilos=6) if med else {"modo": "NADA", "por": "no se leyó"}
+    if d["modo"] == "NADA":
+        di(False, "una toma larga queda firme", d.get("por"))
+        return
+    a, b = d["numeros"]["antes"]["tiembla"], d["numeros"]["despues"]["tiembla"]
+    di(b < 0.3 * a, "una toma larga (%.0f s) queda firme" % seg, "%.2f -> %.2f px" % (a, b))
+    x = np.abs(np.diff(d["S"][:, :2], 3, axis=0)).max()
+    di(x < 0.4, "de una pieza, sin tirones entre ventanas", "el mayor, %.3f px" % x)
+    di(F.se_sale(med["curva"], med["T"][med["k0"]:med["k1"]], med["lectura"], med["alto"], d["S"][med["k0"]:med["k1"]], d["zoom"]) <= TF.SALE_LARGA,
+       "y sin que se vea el borde")
+
+
 def media(f, t):
     """Y, U y V medios (10 bits) del centro de ese cuadro."""
     r = subprocess.run(["ffmpeg", "-v", "error", "-noautorotate", "-ss", "%.4f" % t, "-i", f, "-frames:v", "1", "-vf",
@@ -165,6 +190,20 @@ def main():
     f = {"clip": "C", "fps": 30000 / 1001.0, "desde": 290, "n": 170}
     di(TF.usar(f, "O", 300, 420, 29.97) == ("C", 10, 130) and TF.usar(f, "O", 250, 400, 29.97) == ("O", 250, 400) and
        TF.usar(None, "O", 1, 2, 30.0) == ("O", 1, 2), "la línea usa el archivo solo si lo cubre entero")
+    # 10) dos a la vez en el mismo archivo, y uno roto (27-dic, VISTO: DaVinci no pudo leer uno así y el video vertical no salió)
+    from concurrent.futures import ThreadPoolExecutor
+    r1, sal = os.path.join(TMP, "cámara.mov"), os.path.join(TMP, "los dos.mov")
+    s = F.sonda(r1)
+    G, t = F.leer(r1, 0.5, 2.0)
+    ks, q = np.arange(10, 40), F.Curva(t[0] - 0.05, 1 / 60.0, np.zeros((200, 6)))
+    with ThreadPoolExecutor(2) as ex:
+        ok = list(ex.map(lambda _k: A.hacer(r1, sal, t[ks], q, 0.0, np.zeros((30, 6)), 1.0, G.shape[1], ritmo=s["r_txt"], desde=30), range(2)))
+    di(all(ok) and A.entero(sal, 30) and not A.entero(sal, 29), "dos a la vez en el mismo archivo no lo rompen")
+    with open(sal, "r+b") as f_:
+        f_.seek(os.path.getsize(sal) // 2)
+        f_.write(os.urandom(40000))
+    di(not A.entero(sal, 30), "y uno roto por dentro se nota, y no se usa")
+    larga(rng, im)
     # 9) el proceso de las cuentas, como en el programa instalado: sin consola y con Python sin entrada ni salida propias
     pide = (json.dumps({"vista": "no existe.npz", "p": {}, "idt": "x"}) + "\n").encode()
     prog = os.path.join(rutas.PROGRAMA, "interfaz", "trailer_xv.py")
