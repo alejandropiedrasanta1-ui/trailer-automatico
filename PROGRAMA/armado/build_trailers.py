@@ -17935,7 +17935,7 @@ def intro_pack(tl, it_nombre, p1, p2):
     """(1.9.39, «tiene hasta intros») la intro de mWedding 2 (nombres, fecha, anio) sobre la toma de V1 que esta debajo
     del titulo del nombre de la plantilla, y ese titulo se apaga. Solo si la toma dura 2,5 s o mas. True si quedo."""
     pk = _packs()
-    if pk is None or not pk.instalado():
+    if pk is None or not pk.instalado() or (not VERTICAL and _modulo("preajuste").en_4k()):      # (3151) sus efectos llevan dentro video de 1080
         return False
     try:
         fps_ = float(tl.GetSetting("timelineFrameRate") or 24)
