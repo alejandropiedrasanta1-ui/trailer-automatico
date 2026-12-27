@@ -15,9 +15,10 @@ import re
 
 import rutas
 
-RES_ESCENA = 3                        # del resumen, como mucho estos planos de una escena de un solo sitio (el resto, de la fiesta que no salía)…
+RES_ESCENA, RES_BAILE = 3, 5          # del resumen, como mucho estos planos de una escena de un solo sitio, y estos del baile (el resto, de lo que no salía)…
 RES_COSAS, RES_COSAS_LEJOS = 2, 4     # …y estos de solo cosas, a esto uno de otro
-CRUDAS = ("preparativos", "ceremonia", "entrada a la iglesia", "salida de la iglesia")      # estas pasan en varios sitios: no se cuentan
+RES_FOTOS = 0.25                      # fotos en el resumen, hasta esta parte (la regla de los largos)
+VARIOS_SITIOS = ("preparativos", "ceremonia", "entrada a la iglesia", "salida de la iglesia")      # estas no se cuentan: pasan en varios sitios
 NOTA = 7.0                            # la nota que la IA le puso al instante que entra, como poco (reparto.DICHO_VALE)
 FLOJO = 5.5                           # en lo montado al ritmo, un plano cuya mejor nota no llega a esto se cambia, si hay uno de NOTA…
 VUELVE_TRAS = 4                       # …de una toma que no salga a estos planos (build_trailers.FIESTA_VUELVE_TRAS)
@@ -26,6 +27,9 @@ BORROSO, BORROSO_PARTE = 13.0, 0.25   # …o el que está borroso (vista.nit: un
 MISMA_ESCENA = (1.6, 0.8)             # lo que resta entrar al lado de un plano de su misma escena, y a dos o tres (VISTO: tres brindis seguidos)
 YA_ESCENA = 0.5                       # …y por cada plano de su escena que ya lleve esa parte (VISTO: cinco del ramo en el último minuto)
 IGUALES_S, IGUALES_BITS = 40.0, 14    # dos fotos de la misma ráfaga (menos de esto entre ellas, la misma gente) o casi iguales (dHash) son la misma
+PARECIDAS = (21, 10, 60.0)            # dos fotos seguidas casi iguales: dHash, si es la misma gente en menos de estos segundos; o este otro, sea cual sea
+OTRA_FOTO_S = 900.0                   # la que entra por la repetida: de su escena y a menos de esto
+VIVO_BASTA_S = 45.0                   # de una escena que ya se oye en vivo esto, no hace falta otra voz sobre la música
 DICHO_S = 1.4                         # lo que la IA dijo de un instante vale a esto de él (miró uno cada 3 s)
 SEPARA_S = 0.4                        # de lo que ya sale de esa toma
 FOTO_CERCA_S = 2400.0                 # la foto que entra por otra, de menos de esto en el día
@@ -47,6 +51,16 @@ def de_antes(it):
     en FIESTA (reparto.ANTES)."""
     import reparto
     return (it or {}).get("momento") in ("MAQUILLAJE", "IGLESIA") or escena(it) in reparto.ANTES
+
+
+def _despues(it, entrada):
+    """¿Pasó cuando ya habían entrado al salón? Una boda civil en el salón tiene sus votos en plena fiesta: eso no es «de antes»."""
+    a, b = _hora({"item": it}), _hora({"item": entrada})
+    return a is not None and b is not None and (it or {}).get("reloj") != "dudoso" and a > b
+
+
+def tope_del_resumen(e):
+    return RES_BAILE if e in ("baile", "fiesta", "hora loca") else RES_ESCENA
 
 
 def _dice(it):
@@ -224,15 +238,15 @@ def sobran_del_resumen(ps):
     por = {}
     for k, p in enumerate(ps):
         e = escena(p.get("item"))
-        if e and e not in CRUDAS:
+        if e and e not in VARIOS_SITIOS:
             por.setdefault(e, []).append(k)
-    for ks in por.values():
-        if len(ks) > RES_ESCENA:
+    for e, ks in por.items():
+        if len(ks) > tope_del_resumen(e):
             def vale(k):
                 it = ps[k]["item"]
                 ns = [n for _t, n, _d in _dichos(it)]
                 return (ps[k].get("tipo") != "foto", max(ns) if ns else float(((it.get("ia_tomas") or {}).get("nota") or [0.0])[0]))
-            quedan = sorted(ks, key=vale, reverse=True)[:RES_ESCENA]
+            quedan = sorted(ks, key=vale, reverse=True)[:tope_del_resumen(e)]
             out += [(k, "escena") for k in ks if k not in quedan]
     return sorted(out)
 
@@ -256,13 +270,16 @@ def _resumen(mesa, log):
 
         def vale(v):
             e = escena(v)
-            return v.get("ruta") not in van and v.get("momento") == p.get("momento") and (e in CRUDAS or cuenta.get(e, 0) < RES_ESCENA) and not solo_cosas(v) and \
+            return v.get("ruta") not in van and v.get("momento") == p.get("momento") and (e in VARIOS_SITIOS or cuenta.get(e, 0) < tope_del_resumen(e)) and not solo_cosas(v) and \
                 not (fiesta and de_antes(v))
 
         def gusta(v):
-            return -(0.0 if escena(v) in CRUDAS else 0.8) * cuenta.get(escena(v), 0)
-        r = mesa.video(p["dur_f"], vale, gusta, p)
-        f = None if r else mesa.foto(vale, gusta)
+            return -(0.0 if escena(v) in VARIOS_SITIOS else 0.8) * cuenta.get(escena(v), 0)
+        # antes una toma acostada; si no hay, una foto; y una de pie, que aquí se ve cortada, lo último
+        r = mesa.video(p["dur_f"], lambda v: vale(v) and v.get("horizontal") is not False, gusta, p)
+        pocas = sum(1 for q in ps if q.get("tipo") == "foto") < RES_FOTOS * len(ps) or p.get("tipo") == "foto"
+        f = mesa.foto(vale, gusta) if r is None and pocas else None
+        r = r or (mesa.video(p["dur_f"], vale, gusta, p) if f is None else None)
         if r or f is not None:
             mesa.cambia(ps, k, *(r or (f,)))
             hechos[por] = hechos.get(por, 0) + 1
@@ -316,22 +333,51 @@ def _preparativos(mesa):
     return n
 
 
+# ------------------------------------------------------------------------------------------------- las fotos
+def casi_iguales(f, x):
+    """¿Se ven como la misma foto? VISTO en el de 45: ella con la cola del vestido, dos veces seguidas; el sacerdote con el micrófono, igual."""
+    try:
+        bits = (int(str(f["dhash"]), 16) ^ int(str(x["dhash"]), 16)).bit_count()
+    except (KeyError, TypeError, ValueError):
+        return False
+    a, b = _hora({"item": f}), _hora({"item": x})
+    return bits <= PARECIDAS[1] or (bits <= PARECIDAS[0] and a is not None and b is not None and abs(a - b) <= PARECIDAS[2] and bool(set(f.get("caras") or ()) & set(x.get("caras") or ())))
+
+
+def _fotos(mesa):
+    """La foto que se ve igual a una de los dos planos de antes, por otra de su escena y de su rato. Cuántas."""
+    n = 0
+    for _nombre, _a, _b, ps in mesa.zonas:
+        for k in range(1, len(ps)):
+            p, h = ps[k], _hora(ps[k])
+            if p.get("tipo") != "foto" or _fijo(p) or h is None or not any(q.get("tipo") == "foto" and q.get("item") and casi_iguales(p["item"], q["item"]) for q in ps[max(0, k - 2):k]):
+                continue
+            lejos = lambda x: abs((_hora({"item": x}) or 0.0) - h)      # noqa: E731
+            f = mesa.foto(lambda x: x.get("momento") == p.get("momento") and escena(x) == escena(p["item"]) and lejos(x) <= OTRA_FOTO_S, lambda x: -lejos(x) / 300.0)
+            if f is not None:
+                mesa.cambia(ps, k, f)
+                n += 1
+    return n
+
+
 # ------------------------------------------------------------------------------------------------- la fiesta
 def entra(piezas):
     """El plano de la zona FIESTA donde empieza la fiesta de verdad (la entrada al salón); None si no se sabe."""
     return next((k for k, p in enumerate(piezas) if escena(p.get("item")) and not de_antes(p.get("item"))), None)
 
 
-def sitios_de_la_voz(v, piezas, ini, largo, sitios):
+def sitios_de_la_voz(v, piezas, ini, largo, sitios, fps=24):
     """(3103) De los planos donde esa voz puede empezar, los que valen: lo que se dijo antes de la fiesta (la bendición, el sacerdote) nunca suena sobre la
     fiesta, y nada suena sobre lo que va montado al ritmo. VISTO en los de 15 y 30 min de la boda 62: el rezo de la casa sobre el pachangón y en el cierre,
-    y con él el video volvía a la casa (una voz se viste con su momento). Mejor sin voz: esas palabras ya van enteras en su sitio."""
+    y con él el video volvía a la casa (una voz se viste con su momento). Y si de esa misma escena ya se oye en vivo VIVO_BASTA_S o más, tampoco antes: en el
+    de 30, un séptimo rezo sobre la imagen que se acababa de ver. Mejor sin voz: esas palabras ya van enteras en su sitio."""
     k0 = entra(piezas)
     if k0 is None:
         return list(sitios)
     ritmo = [(ini[k], ini[k] + p["dur_f"]) for k, p in enumerate(piezas) if p.get("fiesta_ritmo")]
-    if de_antes(v.get("item")) or v.get("tipo") == "PASTOR":
-        return [j for j in sitios if ini[j] + largo <= ini[k0]]
+    if (de_antes(v.get("item")) or v.get("tipo") == "PASTOR") and not _despues(v.get("item"), piezas[k0].get("item")):
+        en_vivo = sum(p["dur_f"] for p in piezas if p.get("en_vivo") and not p.get("show") and escena(p.get("item")) == escena(v.get("item")))
+        return [j for j in sitios if ini[j] + largo <= ini[k0]] if en_vivo < VIVO_BASTA_S * fps else []
     return [j for j in sitios if not any(ini[j] < b and ini[j] + largo > a for a, b in ritmo)]
 
 
@@ -355,7 +401,7 @@ def _fiesta(mesa, log):
                 continue
             it, foto = p["item"], p.get("tipo") == "foto"
             a, l = (0.0, 0.0) if foto else mesa.ventana(it, float(p.get("ini") or 0.0), p["dur_f"])
-            por = "de antes" if de_antes(it) else "bebiendo" if bebe(it, a, a + l) else "flojo" if (p.get("fiesta_ritmo") and mesa.flojo(p) if not foto else sin_nadie(it)) else None
+            por = "de antes" if de_antes(it) and not _despues(it, ps[k0]["item"]) else "bebiendo" if bebe(it, a, a + l) else "flojo" if (p.get("fiesta_ritmo") and mesa.flojo(p) if not foto else sin_nadie(it)) else None
             if por is None:
                 continue
             cerca = {(ps[j].get("item") or {}).get("ruta") for j in range(max(0, k - VUELVE_TRAS), min(len(ps), k + VUELVE_TRAS + 1)) if j != k}
@@ -421,6 +467,10 @@ def repasar(ver, zonas, plan, fps, g, golpes=None, compases=(), log=print):
                     pocas_veces._al_golpe(ps_, antes, z0, g, golpes, fps, 1.0, compases)
                     tocados += n
                     log("%s: los detalles de los preparativos, repartidos entre los planos de gente (iban en fila)." % ver["sufijo"])
+        n = _fotos(mesa)
+        if n:
+            tocados += n
+            log("%s: %d foto%s casi igual%s a la de al lado, por otra de su rato." % (ver["sufijo"], n, "" if n == 1 else "s", "" if n == 1 else "es"))
     if _mejora(3103) or _mejora(3104):
         h = _fiesta(mesa, log)
         if h:

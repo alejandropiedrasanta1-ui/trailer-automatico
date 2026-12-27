@@ -122,13 +122,21 @@ ve([k for k, p in q if p == "cosas"] == [1, 2] and len([1 for k, p in q if p == 
                                                                                                                                        and k in (7, 9, 11, 13)),
    "largo: del resumen sobran los zapatos seguidos y la bendición de más, las fotos primero (%s)" % q)
 ve(largos_vivos.abre_con_gente(res) and not largos_vivos.solo_cosas(res[0]["item"]), "largo: el resumen abre con ella")
+fo = lambda d, h, c: {"dhash": d, "hora": "2026-11-14T16:57:%02d" % h, "caras": c}      # noqa: E731
+ve(largos_vivos.casi_iguales(fo("0f0f", 1, ["a"]), fo("0f0e", 50, [])) and largos_vivos.casi_iguales(fo("fffff", 1, ["a"]), fo("0", 5, ["a"])) and
+   not largos_vivos.casi_iguales(fo("fffff", 1, ["a"]), fo("0", 5, ["b"])) and not largos_vivos.casi_iguales(fo("ffffffffff", 1, ["a"]), fo("0", 5, ["a"])),
+   "largo: se sabe cuándo dos fotos seguidas son la misma")
 fi = [plano("FIESTA", "bendición en la casa", 70, en_vivo=True), plano("FIESTA", "bendición en la casa", 6), plano("FIESTA", "bendición en la casa", 40), plano("FIESTA", "entrada a la recepción", 60, en_vivo=True, show=True),
       plano("FIESTA", "brindis", 3), plano("FIESTA", "baile", 4, foto=True), plano("FIESTA", "baile", 4, foto=True), plano("FIESTA", "vals", 4, foto=True, bloque_clave="vals"),
       plano("FIESTA", "primer baile", 90, en_vivo=True, show=True), plano("FIESTA", "baile", 4, fiesta_ritmo=True), plano("FIESTA", "ramo", 4, fiesta_ritmo=True), plano("FIESTA", "hora loca", 4, fiesta_ritmo=True), plano("FIESTA", "ramo", 7, heroe=True)]
 ini = [sum(p["dur_f"] for p in fi[:k]) for k in range(len(fi))]
 rezo, brindis = {"item": fi[0]["item"], "tipo": "PASTOR"}, {"item": fi[4]["item"], "tipo": "BRINDIS"}
-ve(largos_vivos.entra(fi) == 3 and largos_vivos.sitios_de_la_voz(rezo, fi, ini, 20 * F, [1, 2, 4, 9]) == [1, 2] and largos_vivos.sitios_de_la_voz(brindis, fi, ini, 5 * F, [1, 4, 9]) == [1, 4],
+poco = [dict(fi[0], dur_f=30 * F)] + fi[1:]
+ve(largos_vivos.entra(fi) == 3 and largos_vivos.sitios_de_la_voz(rezo, poco, ini, 20 * F, [1, 2, 4, 9], F) == [1, 2] and largos_vivos.sitios_de_la_voz(brindis, fi, ini, 5 * F, [1, 4, 9], F) == [1, 4],
    "largo: un rezo, solo antes de la fiesta; y nada hablado sobre lo que va al ritmo")
+ve(largos_vivos.sitios_de_la_voz(rezo, fi, ini, 20 * F, [1, 2, 4, 9], F) == [], "largo: y si de esa escena ya se oye más de un minuto en vivo, ni ahí")
+fi[3]["item"]["hora"], civil = "2026-11-14T18:40:00", {"item": toma("v", "FIESTA", "votos y anillos", 6, hora="2026-11-14T20:00:00"), "tipo": "VOTOS"}
+ve(largos_vivos.sitios_de_la_voz(civil, fi, ini, 5 * F, [1, 4, 9], F) == [1, 4], "largo: los votos de una boda civil, dichos ya en el salón, no son «de antes»")
 zo = [("APERTURA", 0, 0, res), ("MAQUILLAJE", 2000, 0, [plano("MAQUILLAJE", "preparativos", 6), plano("MAQUILLAJE", "preparativos", 4, True), plano("MAQUILLAJE", "preparativos", 5), plano("MAQUILLAJE", "preparativos", 200)]),
       ("IGLESIA", 7200, 0, [plano("IGLESIA", "entrada a la iglesia", 7), plano("IGLESIA", "votos y anillos", 60, en_vivo=True), plano("IGLESIA", "ceremonia", 5, foto=True), plano("IGLESIA", "votos y anillos", 80, en_vivo=True, votos=True)]),
       ("FIESTA", 7200 + 152 * F, 0, fi)]

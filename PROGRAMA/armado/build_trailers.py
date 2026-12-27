@@ -12573,10 +12573,10 @@ def claves_por_foto(zonas, plan, fps):
         def otro_lado(p):
             """(27-dic, mejora 3103; VISTO en seco en el de 15 min de la boda 62: una foto de la bendición en la casa en lugar de la del brindis,
             en plena canción de fiesta) Lo de antes de la fiesta no ocupa un sitio de la fiesta, ni al revés."""
-            if not (_mejora(3103) and plan.es_largo() and p.get("momento") == "FIESTA"):
+            if not (_mejora(3103) and plan.es_largo()):
                 return False
-            import largos_vivos
-            return largos_vivos.de_antes(f) != largos_vivos.de_antes(p.get("item"))
+            import largos_vivos                  # (ni una de la casa en la salida de la iglesia: cada una, en su capítulo)
+            return p.get("momento") != f.get("momento") or largos_vivos.de_antes(f) != largos_vivos.de_antes(p.get("item"))
         mejor = None
         for nombre, _a, _b, ps in zonas:
             if momentos and nombre not in momentos:
@@ -16683,7 +16683,7 @@ def ubicar_voces(voces, zonas, plan, fps):
                         and not any(x - adel < b_v and x + largo > a_v for a_v, b_v, _p in vivos_z)]
                 if nombre == "FIESTA" and plan is not None and plan.es_largo() and _mejora(3103):
                     import largos_vivos              # (27-dic) un rezo, nunca sobre la fiesta
-                    cand = largos_vivos.sitios_de_la_voz(v, piezas, ini, largo, cand)
+                    cand = largos_vivos.sitios_de_la_voz(v, piezas, ini, largo, cand, fps)
                 if not cand:
                     continue
                 try:
