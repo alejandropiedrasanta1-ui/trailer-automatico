@@ -15,7 +15,7 @@ GRUPOS = ("nucleo", "analisis", "armado", "entrega", "interfaz")
 propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))]
 # (1.9.19) la licencia NO va como .py suelto (solo compilada dentro del programa): nadie la edita al lado del .exe
 datas = [(f, ".") for f in propios if os.path.basename(f) not in ("licencia.py", "prueba_gratis.py")]     # (24-dic) ni la prueba gratis
-for x in ("perfiles_evento.json", "version.txt", "LEEME.txt", "ia.json"):     # ia.json: las IA que se bajan solas (ia_propia)
+for x in ("perfiles_evento.json", "version.txt", "LEEME.txt", "ia.json", "ia_origen.json"):     # las IA que se bajan solas (ia_propia) y las del instalador (ia_origen)
     datas.append((os.path.join(PROG, "config", x), "."))
 # el desinstalador va DENTRO de la app (el disco solo trae la app y el enlace a Aplicaciones)
 datas.append((os.path.join(PROG, "compilar", "mac", "Desinstalar.command"), "."))
