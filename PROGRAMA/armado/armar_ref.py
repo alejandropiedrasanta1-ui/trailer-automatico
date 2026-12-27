@@ -6450,7 +6450,8 @@ def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print, item
     entra una cámara lenta y otro al empezar el último plano. Nunca sobre la intro de fotos (trae su SFX dentro) ni
     sobre una voz (pista VOZ). Las plantillas de la persona no se tocan: su música ya trae sus sonidos. Devuelve
     {tipo: cuántos} o {}."""
-    if not (SFX_REEL and info.get("automatico") and not info.get("solo") and _mejora_n(2394)):
+    # (27-dic, 3106; VISTO en el registro: «solo» es «vertical» en las AUTOMATICO 1-3, y desde el principio salían sin un solo sonido)
+    if not (SFX_REEL and info.get("automatico") and (not info.get("solo") or info.get("solo") == "vertical" and _mejora_n(3106)) and _mejora_n(2394)):
         return {}
     import banco_sfx
     if not banco_sfx.hay():
@@ -6501,7 +6502,7 @@ def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print, item
         fiesta = None
     final = cuadro(pares[-1][1])
     efe = _carpeta(mp, _carpeta(mp, root, "06 EFECTOS"), "SFX BANCO")
-    entra = info.get("fiesta_entra") if _mejora_n(3106) else None      # (27-dic, 3106) la fiesta entra en una frase de la canción: también se oye
+    entra = entra_la_fiesta(info) if _mejora_n(3106) else None      # (27-dic, 3106) la fiesta entra en una frase de la canción: también se oye
     if fiesta is None and entra is not None:
         fiesta = int(round(float(entra) * fps))
     if _mejora_n(3100) and (_mejora_n(3106) or str(info.get("nombre") or "").upper() in SONIDO_VISTO_EN):
@@ -7702,6 +7703,13 @@ def _traer_las_de_voz(mp, por_ruta, voces, evento, log):
         mp.SetCurrentFolder(antes)
 
 
+def entra_la_fiesta(info):
+    """(27-dic, mejora 3103) El segundo en que entra la fiesta de verdad, o None. El plan se hace aparte, con su propia ficha: aquí lo dicen sus huecos."""
+    if info.get("fiesta_entra") is not None:
+        return float(info["fiesta_entra"])
+    return next((float(h["ini"]) for h in info.get("planos") or [] if h.get("fiesta")), None)
+
+
 def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print, evento=""):
     """(21-dic, mejora 2385; la persona: «quiero que el video, la plantilla de 3 minutos, también tenga sonido», y
     eligió «voces clave» en Horizontal 1 y 2) En una HORIZONTAL AUTOMÁTICA de 2 min o más (TRAILER PLANTILLA 4 y 5),
@@ -7774,6 +7782,22 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print, evento=""):
             zonas.append((m, min(p["a"] for p in suyos), max(p["a"] + p["d"] for p in suyos), []))
     if not zonas:
         return 0
+    # (27-dic, 3103; VISTO en las Horizontales 1 y 2: con la fiesta al ritmo, el pastor bendecía encima del ramo) lo que se dijo antes de la fiesta, y lo
+    # de quien bendice, no suena sobre la fiesta; y ninguna voz en el avance del principio
+    import reparto
+
+    def antes_de(it_):
+        return (it_ or {}).get("momento") != "FIESTA" or (((it_.get("der") or {}).get("escena") or {}).get("nombre")) in reparto.ANTES
+    del_dia = {m: k for k, m in enumerate(ORDEN_DIA)}
+    con_lado = _mejora_n(3103) and entra_la_fiesta(info) is not None
+    fin_av = max([planos[k]["a"] for k in range(1, len(planos)) if del_dia.get(planos[k]["mom"], 9) < del_dia.get(planos[k - 1]["mom"], -1)] or [0]) if con_lado else 0
+
+    def su_sitio(v, p):
+        if not con_lado:
+            return p["mom"] == v["zona"]
+        if antes_de(v["item"]) or str(v.get("tipo") or "").lower() in ("pastor", "sacerdote", "padre"):
+            return p["a"] >= fin_av and antes_de(p["it"]) and p["mom"] in ("IGLESIA", v["zona"])
+        return p["a"] >= fin_av and p["mom"] == v["zona"] and not antes_de(p["it"])
     voces = g["elegir_voces"](items, g["PLANTILLA_VOZ"], zonas, fps, ())
     if not voces:
         log("  plantilla: sin voces clave (en este evento nadie habla de corrido en la ceremonia ni en la fiesta).")
@@ -7793,7 +7817,7 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print, evento=""):
         def lejos(p):
             t_p = _instante(p["it"], p["s0"])
             return abs(t_p - t_v) if t_p is not None and t_v is not None else 9e9
-        for p in sorted((p for p in planos if p["mom"] == v["zona"] and p["it"].get("ruta") != ruta_v), key=lejos):
+        for p in sorted((p for p in planos if su_sitio(v, p) and p["it"].get("ruta") != ruta_v), key=lejos):
             opciones.append((p["a"], False))              # 2) al empezar un plano de ese momento, cerca en la hora
         v["_opciones"], v["_largo"] = opciones, largo
     def a_destiempo(v, pos, largo):
@@ -8311,6 +8335,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         cf, af, bf = tomas_firmes.usar(firmes[k], c, a, b, sfps) if firmes[k] else (c, a, b)      # (3120) la ya corregida
         r = mp.AppendToTimeline([{"mediaPoolItem": cf, "startFrame": af, "endFrame": bf, "mediaType": 1,
                                   "trackIndex": PISTA_V, "recordFrame": st + pos_f}]) or []
+        if r and cf is not c and int(r[0].GetDuration() or 0) < largo_f - 1:
+            # (27-dic, VISTO en la Horizontal 2: medio segundo en NEGRO) DaVinci puso menos cuadros de los pedidos del archivo corregido: la toma original
+            log("  plantilla: el plano %d, con su toma original (la corregida daba %d cuadros de %d)." % (k + 1, int(r[0].GetDuration() or 0), largo_f))
+            tl.DeleteClips([r[0]], False)
+            cf, af, bf = c, a, b
+            r = mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": a, "endFrame": b, "mediaType": 1, "trackIndex": PISTA_V, "recordFrame": st + pos_f}]) or []
         if r:
             x, vel_d = r[0], 1.0
             puestos.append((x, hueco))
@@ -8792,7 +8822,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         except Exception as ex:
             log("  plantilla: sin captions del programa (%s)" % ex)
     info.pop("_graficos", None)
-    if info.get("automatico") and not info.get("solo") and (_mejora_n(3107) or _mejora_n(3108)) and \
+    if info.get("automatico") and info.get("solo") in (None, "", "vertical") and (_mejora_n(3107) or _mejora_n(3108)) and \
             os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio":
         try:                                         # (27-dic, mejoras 3107 y 3108) el marco que se dibuja y las tres imágenes a la vez
             import sys

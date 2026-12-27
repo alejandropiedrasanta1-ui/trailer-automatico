@@ -122,7 +122,7 @@ def guion(planos, dura, hay, evitar=(), desde=0.0):
         if it.get("tipo") == "foto" or t < desde:
             continue
         for pri, tipo, db, largo, cada in que_suena(it, d, ini):
-            if tipo in hay:
+            if tipo in hay and not (tipo == "ENTRAN" and t < 0.25 * dura):      # (la entrada suena donde entran, no en el avance)
                 # el sonido puede seguir en los planos de al lado si enseñan lo mismo; si no, acaba poco después del corte
                 b = t + d
                 for t2, d2, it2, ini2 in planos[k + 1:]:

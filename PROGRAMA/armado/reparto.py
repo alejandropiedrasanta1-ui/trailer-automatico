@@ -81,7 +81,7 @@ FIESTA_ENTRE = (0.54, 0.70)     # en una canción que no cambia, la fiesta entra
 FIESTA_SUBE = 1.04              # …si de verdad sube esto (la fuerza de sus dos frases contra las dos de antes); si no, donde caiga
 PESO_CASA = 0.12                # de lo de antes de la fiesta, la parte que le toca a la bendición en la casa (como PESO_MOMENTO)
 GUSTA = {"entrada a la recepción": 1.3, "primer baile": 0.7, "vals": 0.7, "brindis": 0.9, "comida": 0.3, "música en vivo": 0.6, "baile": 1.3,
-         "hora loca": 1.4}      # en la fiesta, lo que más baila pesa más
+         "hora loca": 1.4, "ramo": 0.9, "liga": 0.6}      # en la fiesta, lo que más baila pesa más
 ESCENA_PARTE = 0.07             # una escena de UN sitio (el ramo, el pastel, la bendición) llena como mucho esta parte del video…
 ESCENA_MIN_S = 5.0              # …o esto
 FUERTE, MEDIO = 0.80, 0.55      # la fuerza de una frase contra lo más fuerte de su fiesta: cortes de un compás y medios, de uno y dos, o de dos
@@ -102,11 +102,14 @@ DICHO_ANCHO_S = 1.5             # …esto a cada lado (la IA miró uno cada 3 s)
 DICHO_NO = ("desenfocada", "luces reventadas", "a oscuras", "arranque malo", "final malo", "acomodando la cámara")      # …si no se ve mal de verdad
 DICHO_RESTA = (0.12, 0.4)       # y pierde solo esto contra uno limpio; si el juez de cuadros le vio algo delante, esto otro: entra si no hay con qué
 LLENA_PARTE = 0.75              # en la fiesta, una escena llena como mucho esta parte de lo bueno que tiene (VISTO: tres veces el mismo segundo de hora loca)
+QUEMA_MAX = 0.06                # …y lo quemado (vista.quem): el foco del escenario de frente deja el cuadro blanco
 LUZ_MIN = 0.17                  # la luz media de un plano corto (color[0]); una toma buena de noche, 0,30
 PASOS_FIESTA = 34000            # con la fiesta en planos cortos hay el doble de huecos: más pasos del recocido
 NITIDO = 17.0                   # lo nítido que tiene que estar cada medio segundo de un plano corto (vista.nit; una toma buena de noche, 30)
 _BEBEN = re.compile(r"botella|bebida|cerveza|licor|bebiendo|\btragos?\b|borrach", re.I)      # alguien bebiendo no es un recuerdo bonito (el brindis, sí)
-GANCHO_SUMA = 3.5               # (3105) un reel no abre con la mesa de los zapatos: su primer plano es el instante más bonito de ella o de los dos, del momento del
+COSAS_SEGUIDAS = 3.0            # (3105) dos planos seguidos de solo cosas (VISTO: de cinco a seis en fila); un detalle puede ir en cualquier sitio de los preparativos
+GANCHO_S = 2.8                  # y ese primer plano, corto: si el hueco es más largo, se parte
+GANCHO_SUMA = 6.0               # (3105) un reel no abre con la mesa de los zapatos: su primer plano es el instante más bonito de ella o de los dos, del momento del
 #                                 día que sea, y de ahí se cuenta el día en orden (VISTO: los AUTOMATICO 1 y 2 abrían con tres planos casi iguales de la mesa)
 FUERA_RESTA = 14.0              # un plano de antes de la fiesta con la canción de fiesta, o al revés
 ENTRA_SUMA = 6.0                # el plano que cae en el golpe donde entra la fiesta: la primera escena de ella (los novios entrando)
@@ -381,9 +384,11 @@ def aplicar(ar, plan, elegidas, huecos, momento_de, fotos=(), avance=(), vertica
         def limpia(v):
             por = (getattr(plan, "_mapas", None) or {}).get(v["ruta"]) or []
             return not por or sum(1 for m in por if not m or m == "movida") >= LIMPIA * len(por)
-        sobran = set()
+        sobran, sabe = set(), _sabe(plan)
         for e, si in zip(es, de_fiesta(es)):
             buenas = [v for v in e["tomas"] if limpia(v)] if si else []
+            if si and len(buenas) < 2:               # si no, las que al menos tienen un instante bueno
+                sobran |= {v["ruta"] for v in e["tomas"] if v not in buenas and not _ratos_dichos(plan, v, sabe)}
             if len(buenas) >= 2:
                 sobran |= {v["ruta"] for v in e["tomas"]} - {v["ruta"] for v in buenas}
         if sobran:
@@ -455,6 +460,11 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
             del ho[k + 1]
         else:
             k += 1
+    if vertical and _activa(3105) and desde < len(ho) - 3 and not ho[desde].get("foto_intro") and float(ho[desde]["dur"]) > GANCHO_S:
+        a_g, b_g = float(ho[desde]["ini"]), float(ho[desde]["fin"])
+        c_g = min((g for g, _f in golpes if a_g + 1.5 <= g <= min(a_g + GANCHO_S, b_g - 1.0)), key=lambda g: abs(g - a_g - 2.1), default=None)
+        if c_g is not None:
+            ho[desde:desde + 1] = [dict(ho[desde], fin=round(c_g, 3), dur=round(c_g - a_g, 3)), dict(ho[desde], ini=round(c_g, 3), dur=round(b_g - c_g, 3), entra="corte")]
     n_h = len(ho)
     # cada hueco nuevo empieza con lo que hoy se ve ahí
     el = el[:desde]
@@ -495,7 +505,8 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
                     s = max(s, 0.45 + 0.45 * d_)
                 s += DICHO_PESA[0] * d_ + SONRIE_SUMA * _sonrie(v, t) - 0.4 * (not _nitidos(v, [(t, t + 1.0)]))
             elif not vertical and _activa(3105):
-                s += DICHO_PESA[1] * _dicho(v, t)
+                d_ = _dicho(v, t)                    # (un 4 o menos: la cabeza cortada, de espaldas, el piso)
+                s += DICHO_PESA[1] * d_ - 0.5 * (d_ <= -0.7)
             seg[c] = s
         return seg[c]
     rapido, trozo = {}, {}
@@ -642,6 +653,17 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
             return HORA_RESTA * (b[1] < a[1]), 1 + (seguir and junto > 0.3 * min(durs[k - 1], durs[k]))
         r, mal = IGUAL_RESTA if igual(a, durs[k - 1], b, durs[k]) else 0.0, 0
         if k - 1 >= desde and k < ult and k - 1 != gancho:
+            if _activa(3105) and (a[0] in quietas or b[0] in quietas) and tomas[a[0]].get("momento") == tomas[b[0]].get("momento") == "MAQUILLAJE":
+                if a[0] in quietas and b[0] in quietas:
+                    return r + COSAS_SEGUIDAS, 0
+                if b[0] in quietas:
+                    return r, 0
+                j = k - 2                            # el orden, contra el último plano con gente (de la bata al vestido, nunca al revés)
+                while j >= desde and j != gancho and j in ps and ps[j][0] in quietas:
+                    j -= 1
+                if j < desde or j == gancho or j not in ps:
+                    return r, 0
+                a = ps[j]
             ea, eb = esc[a[0]], esc[b[0]]
             mal = int(eb < ea)                       # el día no vuelve atrás
             if ea == eb and hora[a[0]] is not None and hora[b[0]] is not None and \
@@ -660,7 +682,9 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
             r += ENTRA_SUMA
         if k == gancho:
             v = tomas[n]
-            r += GANCHO_SUMA * (_dicho(v, x + durs[k] / 2.0 - 0.5) + 0.6 * bool(v.get("prota")) - 1.5 * (n in quietas) + 0.4 * (esc[n] > 0 and v.get("momento") != "MAQUILLAJE"))
+            sale = str((v.get("ia") or {}).get("escena") or "").lower()
+            r += GANCHO_SUMA * (_dicho(v, x + durs[k] / 2.0 - 0.5) + 0.6 * bool(v.get("prota")) - 1.5 * (n in quietas) + 0.4 * (esc[n] > 0 and v.get("momento") != "MAQUILLAJE")
+                                + 1.0 * bool(re.search(r"\bnovia|novios|pareja|quincea|festejad", sale)))
         if fiesta_t is not None and k >= desde:
             entro = float(ho[k]["ini"]) >= float(fiesta_t) - 0.05
             if entro and not (verdad[esc[n]] if info.get("fiesta_entra") else tomas[n].get("momento") == "FIESTA"):
@@ -706,7 +730,7 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
     def vuelo(sitios):
         return 3.0 * max(0, sum(len(sitios.get(n, ())) for n in aereas) - tope_dron) \
             + DECO_RESTA * max(0, sum(len(sitios.get(n, ())) for n in cosas) - tope_deco) \
-            + DECO_RESTA * max(0, sum(len(sitios.get(n, ())) for n in objetos) - tope_cosas)
+            + DECO_RESTA * (2.5 if vertical and _activa(3105) else 1.0) * max(0, sum(len(sitios.get(n, ())) for n in objetos) - tope_cosas)
 
     def cuentas(ps, sitios, dura, cuales, k1, k2, ns, ess):
         """(lo que vale, faltas) de esos planos, parejas, tomas y escenas."""
@@ -745,7 +769,8 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
     sitios, dura = junta(ps)
     t, mal = cuentas(ps, sitios, dura, ps, ps, ps, list(sitios), range(len(es)))
     mejor = (t - NO[1] * mal, dict(ps))
-    pasos = min(PASOS_FIESTA if viva else PASOS, 400 * len(libres))
+    # (3105: con los detalles cambiando de sitio, a los reels de 17 planos no les bastaban 6800 pasos y ella salía vestida de novia antes de maquillarse)
+    pasos = min(PASOS_FIESTA, 1600 * len(libres)) if vertical and _activa(3105) else min(PASOS_FIESTA if viva else PASOS, 400 * len(libres))
     for i in range(pasos):
         calor = CALOR[0] * (CALOR[1] / CALOR[0]) ** (i / float(pasos))
         no = NO[0] * (NO[1] / NO[0]) ** (i / float(pasos))
@@ -754,7 +779,15 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
         e1 = esc[ps[q + 1][0]] if q + 1 < ult and q != gancho else len(es) - 1
         if q == gancho:
             que *= 0.5                               # (el gancho solo cambia de trozo: los demás no se corren por él)
-        if que < 0.5:                                # otro trozo, de su escena, la de antes, la de después o una de en medio
+        w = azar.choice(libres) if _activa(3105) and ps[q][0] in quietas and azar.random() < 0.25 else q
+        if w != q and gancho not in (q, w) and tomas[ps[q][0]].get("momento") == tomas[ps[w][0]].get("momento") == "MAQUILLAJE":
+            a_, b_ = ps[q], ps[w]                    # (3105) un detalle cambia de sitio con otro plano de los preparativos
+            xs = [y for y in lista(durs[q]).get(esc[b_[0]], ()) if y[0] == b_[0]]
+            ys = [y for y in lista(durs[w]).get(esc[a_[0]], ()) if y[0] == a_[0]]
+            if not xs or not ys:
+                continue
+            cambia = {q: min(xs, key=lambda y: abs(y[1] - b_[1])), w: min(ys, key=lambda y: abs(y[1] - a_[1]))}
+        elif que < 0.5:                                # otro trozo, de su escena, la de antes, la de después o una de en medio
             por = lista(durs[q])
             caben = [e for e in por if e0 <= e <= e1 and metas[e] > 0]
             if not caben:
@@ -795,7 +828,7 @@ def _componer(ar, plan, elegidas, huecos, fotos, vertical, info, tomas, es, de, 
             if not caben:
                 continue
             cambia[w] = azar.choice(lista(durs[w])[azar.choice(caben)])
-        toca1 = {k for c in cambia for k in (c, c + 1)} & set(ps)
+        toca1 = {k for c in cambia for k in ((c, c + 1, c + 2, c + 3, c + 4) if _activa(3105) else (c, c + 1))} & set(ps)
         toca2 = {k for c in cambia for k in (c, c + 2)} & set(ps)
         ns = {ps[c][0] for c in cambia} | {n for n, _x in cambia.values()}
         ess = {esc[n] for n in ns}
@@ -877,8 +910,8 @@ def _ratos_dichos(plan, v, sabe):
         cerca = [c for c in notas if abs(c[0] - t) <= 1.0]
         if nota < DICHO_VALE or _BEBEN.search(dice) or any(c[1] <= 2 or c[2] in ("borrosa", "movida", "a oscuras") for c in cerca):
             continue
-        if nota < DICHO_VALE + 1 and any(c[1] <= 4 and c[2] == "algo delante" for c in cerca) and not _sonrie(v, t - 0.5):
-            continue                                 # con alguien delante, solo si se ve algo que vale: una risa, un baile
+        if nota < DICHO_VALE + 1 and not _algo_pasa(v, t):
+            continue                                 # un 7 pelado no basta: que se vea una risa, un baile, un brindis (VISTO: la fila de los regalos, a oscuras)
         a, b = max(0.3, t - DICHO_ANCHO_S), min(dur - mosaico.BORDE_S, t + DICHO_ANCHO_S)
         malo = [k for k in range(int(a / mosaico.PASO), min(len(por), int(math.ceil(b / mosaico.PASO)))) if (por[k] or "") in DICHO_NO]
         antes, luego = [k for k in malo if (k + 0.5) * mosaico.PASO <= t], [k for k in malo if (k + 0.5) * mosaico.PASO > t]
@@ -890,17 +923,22 @@ def _ratos_dichos(plan, v, sabe):
     return _juntos(out)
 
 
+def _algo_pasa(v, t):
+    """¿En ese instante la IA marcó algo que pasa (risas, baile, brindis, beso…)?"""
+    return any(len(q) > 1 and abs(float(q[0]) - t) <= 0.6 and set(q[1] or ()) - {"votos", "entrada"} for q in (v.get("ia") or {}).get("instantes") or [])
+
+
 def _nitidos(v, ratos):
     """De esos ratos, lo que está nítido (vista.nit, cada medio segundo), en trozos de 1 s o más. Sin esa medida, como estaban."""
     nit = (v.get("vista") or {}).get("nit") or []
     if len(nit) < 2:
         return list(ratos)
-    paso, out, luz = float(v.get("dur") or 0.0) / len(nit), [], v.get("color") or []
+    paso, out, luz, quema = float(v.get("dur") or 0.0) / len(nit), [], v.get("color") or [], (v.get("vista") or {}).get("quem") or []
     for a, b in ratos:
         ini = None
         for k in range(int(a / paso), min(len(nit), int(math.ceil(b / paso - 1e-6))) + 1):
             bien = k < min(len(nit), int(math.ceil(b / paso - 1e-6))) and float(nit[k]) >= NITIDO and \
-                (k >= len(luz) or not luz[k] or float(luz[k][0]) >= LUZ_MIN)
+                (k >= len(luz) or not luz[k] or float(luz[k][0]) >= LUZ_MIN) and (k >= len(quema) or float(quema[k]) <= QUEMA_MAX)
             if bien and ini is None:
                 ini = max(a, k * paso)
             elif not bien and ini is not None:

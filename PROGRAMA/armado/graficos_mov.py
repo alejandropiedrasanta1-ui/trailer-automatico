@@ -221,6 +221,13 @@ def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
         xs = [float(x) for x in np.interp([(k + 0.5) * dur / MIRADAS for k in range(MIRADAS)], [float(t) - (a if cam["t"][0] >= a - 0.01 else 0.0) for t in cam["t"]], cam["c"])]
     else:
         xs = [float(cam["fija"])] * MIRADAS
+    # (VISTO: la cámara se iba y la columna acababa en un hombro) la cara, dentro de la columna casi todo el trozo y también al final
+    parte, ts = _columna(ver, ancho, alto), [float(t) for t in m.get("t") or []]
+    ts = [t - (a if ts[0] >= a - 0.01 else 0.0) for t in ts]
+    cx = np.interp(ts, [(k + 0.5) * dur / MIRADAS for k in range(MIRADAS)], xs)
+    dentro = [any((c[5] or c[4] >= 1.7 * CARA_MIN) and c[4] >= 0.8 * CARA_MIN and c[1] >= x - parte / 2 - 0.012 and c[2] <= x + parte / 2 + 0.012 for c in q) for q, x in zip(filas, cx)]
+    if sum(dentro) < 0.8 * len(dentro) or not any(dentro[-2:]) or not any(dentro[:2]):
+        return None, 0.0
     return xs, 2.5 * es_de_ella + min(3.0, 14.0 * sorted(todas)[len(todas) // 2])
 
 
@@ -259,10 +266,16 @@ def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=108
         hecho = list(ex.map(uno, mirar))
     buenos = sorted(((nota + gusta, v, a, xs) for (nota, v, a), (xs, gusta) in zip(mirar, hecho) if xs), key=lambda c: -c[0])
     elegir_tres.vistos = [(round(q, 1), v.get("nombre"), round(a, 1)) for q, v, a, _x in buenos]
+    def con_ella(v, a):
+        """¿Sale ella (o los dos)? Lo dice el instante; si no, la escena."""
+        dicho = [str(x[1]) for q, x in ((v.get("ia") or {}).get("instantes_dicho") or {}).items() if a - 0.5 <= float(q) <= a + dur + 0.5 and len(x) > 1]
+        return bool(re.search(r"novia|novios|pareja|quincea|festejad", " ".join(dicho or [str((v.get("ia") or {}).get("escena") or "")]), re.I))
     out = []
-    for escena_distinta in (True, False):
+    for escena_distinta, solos in ((True, 0), (True, 1), (False, 1), (False, 3)):      # (VISTO: el novio solo en las tres) ella, en dos como poco
         for _n, v, a, xs in buenos:
             n_e = ((v.get("der") or {}).get("escena") or {}).get("n")
+            if not con_ella(v, a) and sum(1 for o in out if not con_ella(o[0], o[1])) >= solos:
+                continue
             if len(out) < 3 and v["ruta"] not in [o[0]["ruta"] for o in out] and not (
                     escena_distinta and n_e is not None and n_e in [((o[0].get("der") or {}).get("escena") or {}).get("n") for o in out]):
                 out.append((v, a, xs))
@@ -384,18 +397,19 @@ def de_plantilla(ar, tl, mp, root, info, fps, con_toma, tipo, items, log=print):
         if orden[visto[k]["mom"]] < orden[visto[k - 1]["mom"]]:
             ini = visto[k]["a"]
     tres = None
-    if not vertical and _mejora(3107) and info.get("fiesta_entra") is not None:
-        tres = _donde_tres(planos, info, fps, libre, items, tipo, W, H, log)
+    t_f = ar.entra_la_fiesta(info)
+    if not vertical and _mejora(3107) and t_f is not None:
+        tres = _donde_tres(planos, info, t_f, fps, libre, items, tipo, W, H, log)
     if not tres and not _mejora(3108):
         return []
     carpeta = ar._carpeta(mp, ar._carpeta(mp, root, "06 EFECTOS"), "GRAFICOS EN MOVIMIENTO")
     return poner(tl, mp, carpeta, fps, [q for q in planos if q["a"] >= ini], W, H, tipo, libre, tres, log)
 
 
-def _donde_tres(planos, info, fps, libre, items, tipo, W, H, log):
+def _donde_tres(planos, info, entra_t, fps, libre, items, tipo, W, H, log):
     """Dónde y con qué van las tres imágenes a la vez: en la fiesta, de corte a corte, donde los planos de debajo son los más flojos. None si no caben."""
     import reparto
-    t_f, hasta = float(info["fiesta_entra"]) * fps, max(q["b"] for q in planos)
+    t_f, hasta = float(entra_t) * fps, max(q["b"] for q in planos)
     fiesta = [q for q in planos if q["a"] >= t_f - 2]
     largo, mejor = hasta - t_f, None
     for i, q in enumerate(fiesta):
@@ -414,6 +428,7 @@ def _donde_tres(planos, info, fps, libre, items, tipo, W, H, log):
             if mejor is None or v > mejor[0]:
                 mejor = (v, q["a"], n, {p["a"] for p in tapa})
     if mejor is None:
+        log("  plantilla: sin las tres imágenes a la vez: ningún hueco libre de corte a corte en la fiesta.")
         return None
     _v, a, n, tapa = mejor
     g = sorted(float(x) * fps for p in ((info.get("ritmo") or {}).get("partes") or [{"desde": 0.0, "golpes": (info.get("ritmo") or {}).get("golpes") or []}])
