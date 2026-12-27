@@ -36,6 +36,7 @@ ASAS_S = 0.8                     # lo que lleva de mas el archivo: para fundidos
 RELLENO = True                   # rellenar el borde con cuadros vecinos (flujo optico) donde el recorte no alcanza
 LARGO_MAX_S = 24.0               # un discurso o un baile entero se queda como se grabo
 QUIETA = (0.45, 3.5)             # temblor y balanceo (px de 1920) por debajo de los que ya esta firme: no se toca
+AREA_MIN = 0.06                  # parte del cuadro que ha de ocupar la persona para seguirla (o para que cuente si tiembla)
 CAMARAS = os.path.join(rutas.DATOS, "tomas_firmes", "camaras.json")
 _LLAVE = threading.RLock()
 _IA = threading.Lock()
@@ -208,7 +209,7 @@ def planes(med, extra=0.0):
     return [(m, z, S) for m, z, S, falta, _r in out if falta < 6.0], (out[0][4][0], out[0][4][1])
 
 
-def medir(ruta, ini, dur, dur_toma=None, tarjeta=(), hilos=4, mascaras=None, cola=0.0):
+def medir(ruta, ini, dur, dur_toma=None, tarjeta=(), hilos=4, mascaras=None, cola=0.0, tipo=None):
     """Todo lo que hace falta saber de ese tramo (ini y dur, en segundos de la toma; cola: lo que la linea pide de mas detras, aunque no
     se vea: la camara lenta). None si no se pudo leer o medir."""
     s = firme.sonda(ruta)
@@ -220,10 +221,13 @@ def medir(ruta, ini, dur, dur_toma=None, tarjeta=(), hilos=4, mascaras=None, col
         return None
     G = np.stack([cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in C])
     alto = G.shape[1]
-    M = siluetas(C, T, s["giro"]) if mascaras is None else mascaras(C, T)
+    # (en un vuelo manda el fondo: ni se busca a la persona)
+    M = {} if tipo == "dron" else siluetas(C, T, s["giro"]) if mascaras is None else mascaras(C, T)
     del C
     pares = firme.seguir(G, hilos)
     per = firme.persona(T, pares, M, alto) if M else None
+    if per and per["area"] < AREA_MIN:           # gente chiquita (un vuelo, un plano general): manda el fondo
+        per = None
     k0, k1 = int(np.searchsorted(T, ini - 1e-3)), int(np.searchsorted(T, ini + dur - 1e-3))
     med = {"idt": "%s@%.1f" % (os.path.basename(ruta)[:24], ini), "T": T, "G": G, "alto": alto, "k0": k0, "k1": max(k0 + 2, min(k1, len(T))), "s": s, "per": per, "pares": pares}
     recorrer(med, per and per["fondo"])
@@ -244,13 +248,13 @@ def recorrer(med, fondo, cual=None):
         previa, fiar = _lectura_de(s, r["lecturas"], med.get("idt") or "?")
         propia = r["lectura"] if gana > 60.0 or previa is None or med["suya_antes"] else previa
         med["lect"] = {"suya": propia, "camara": previa if fiar else propia, "nada": 0.0}
-        med["orden"] = ["suya", "nada", "camara"] if med["suya_antes"] else ["camara", "suya"]
+        med["orden"] = ["suya", "nada", "camara"] if med["suya_antes"] else ["camara", "suya", "nada"]
     x = med["lect"][cual or med["orden"][0]]
     if r is None or abs(x - r["lectura"]) > 2e-4:
         r = firme.recorrido(T, med["pares"], alto, lectura=x, fondo=fondo)
     med.update(curva=r["curva"], lectura=r["lectura"], votan=float(np.mean(r["votan"][med["k0"]:med["k1"]])), gente=None)
     per = med["per"]
-    if per and 0.02 < per["area"] < 0.85 and (per["puntos"][med["k0"]:med["k1"] - 1] >= 10).mean() > 0.7:
+    if per and per["area"] < 0.85 and (per["puntos"][med["k0"]:med["k1"] - 1] >= 10).mean() > 0.7:
         med["gente"] = firme.donde_va(per, r["curva"], T, r["lectura"], alto)[1]
 
 
@@ -503,7 +507,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=900.0):
                     g = {"modo": "NADA", "por": "se acabo el tiempo", "pasajero": True}
                 if g is None:
                     with rendimiento.decodificar(p["ruta"]) as gpu:
-                        med = medir(p["ruta"], p["ini"], p["dur"], p.get("dur_toma"), tarjeta=gpu, cola=cola)
+                        med = medir(p["ruta"], p["ini"], p["dur"], p.get("dur_toma"), tarjeta=gpu, cola=cola, tipo=p.get("tipo"))
                     d = decidir(med) if med else {"modo": "NADA", "por": "no se pudo leer"}
                     if d["modo"] == "NADA":
                         g = dict(d, ini=p["ini"], dur=p["dur"])
