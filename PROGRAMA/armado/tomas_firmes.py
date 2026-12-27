@@ -30,7 +30,7 @@ import numpy as np
 import firme
 import rutas
 
-VERSION = 4
+VERSION = 5
 MARGEN_S = 0.7                   # lo que se mira de mas a cada lado (el recorrido no empieza de golpe en el corte)
 ASAS_S = 0.55                    # lo que lleva de mas el archivo: para fundidos y para recortarlo a mano
 RELLENO = True                   # rellenar el borde con cuadros vecinos (flujo optico) donde el recorte no alcanza
