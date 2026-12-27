@@ -32,7 +32,7 @@ import rutas
 
 VERSION = 4
 MARGEN_S = 0.7                   # lo que se mira de mas a cada lado (el recorrido no empieza de golpe en el corte)
-ASAS_S = 0.8                     # lo que lleva de mas el archivo: para fundidos y para recortarlo a mano
+ASAS_S = 0.55                    # lo que lleva de mas el archivo: para fundidos y para recortarlo a mano
 RELLENO = True                   # rellenar el borde con cuadros vecinos (flujo optico) donde el recorte no alcanza
 LARGO_MAX_S = 24.0               # un discurso o un baile entero se queda como se grabo
 QUIETA = (0.45, 3.5)             # temblor y balanceo (px de 1920) por debajo de los que ya esta firme: no se toca
@@ -389,8 +389,12 @@ def decidir(med):
         prueba = [(x, 0.0) for x in justo]
         if RELLENO and _mejora(3121) and (t > 0.35 or b > 6.0):     # el recorte no alcanza: con el borde rellenado; si se notara, sin el
             prueba = [(x, firme.EXTRA) for x in planes(med, firme.EXTRA)[0]] + prueba
+        no_rellena = False
         for (modo, z, S), extra in prueba:
+            if extra and no_rellena:             # si con un camino el relleno se notaba, con el otro tambien
+                continue
             vale, num, porque = _vale(med, z, S, extra)
+            no_rellena = no_rellena or "se notaria" in porque
             plan = num.pop("plan", None)
             if vale:
                 return {"modo": modo, "zoom": z, "S": S, "plan": plan, "por": "", "numeros": num,
@@ -506,13 +510,18 @@ def hacer(ruta, med, d, ini, dur, idt, tarjeta=(), cola=0.0):
 def _uno(v, p, idt):
     """De lo leido (mirar) al apunte, con su archivo si toca. Aqui no se usa la tarjeta salvo para leer y codificar el video."""
     import rendimiento
-    ini, dur, cola = p["ini"], p["dur"], float(p.get("cola") or 0.0)
+    ini, dur, cola, t = p["ini"], p["dur"], float(p.get("cola") or 0.0), [time.time()]
     med = medir_de(v, p["ruta"], ini, dur, HILOS)
+    t.append(time.time())
     d = decidir(med)
+    t.append(time.time())
     if d["modo"] == "NADA":
-        return {"modo": "NADA", "por": d.get("por"), "numeros": d.get("numeros"), "ini": ini, "dur": dur}
-    with rendimiento.decodificar(p["ruta"]) as gpu:
-        return hacer(p["ruta"], med, d, ini, dur, idt, tarjeta=gpu, cola=cola)
+        g = {"modo": "NADA", "por": d.get("por"), "numeros": d.get("numeros"), "ini": ini, "dur": dur}
+    else:
+        with rendimiento.decodificar(p["ruta"]) as gpu:
+            g = hacer(p["ruta"], med, d, ini, dur, idt, tarjeta=gpu, cola=cola)
+    t.append(time.time())
+    return dict(g, seg=[round(b - a, 1) for a, b in zip(t, t[1:])])       # medir, decidir y hacer: para saber en que se va el tiempo
 
 
 HILOS = int(os.environ.get("FIRMES_HILOS") or 4)

@@ -623,7 +623,7 @@ def _dentro(X, Y, w, h):
     return np.minimum(np.minimum(X, w - 1 - X), np.minimum(Y, h - 1 - Y))
 
 
-def _cuales(curva, T, lect, alto, S, z, k, vecinos):
+def _cuales(curva, T, lect, alto, S, z, k, vecinos, antes=()):
     """Los cuadros vecinos que tienen lo que le falta al k, del mas cercano al mas lejano: ([(j, zona)], cuanto queda sin tapar)."""
     hh = alto / 2.0 / L
     x, y = np.linspace(-1, 1, 65), np.linspace(-hh, hh, 37)
@@ -636,6 +636,12 @@ def _cuales(curva, T, lect, alto, S, z, k, vecinos):
     if not falta.any():
         return [], 0.0
     out, queda = [], falta.copy()
+    # el mismo salto que tapo TODO el cuadro de antes (lo rellenado no va saltando de un instante a otro, y no se busca de mas)
+    for salto in antes if len(antes) == 1 else ():
+        j = k + salto
+        if 0 <= j < len(T) and (dentro(j)[falta] > 0.3).all():
+            f, c = np.where(falta)
+            return [(j, (x[c.min()], y[f.min()], x[c.max()], y[f.max()]))], 0.0
     # primero los que tapan un buen trozo; en la segunda vuelta, lo que haya quedado suelto
     for paso, minimo in [(p, max(1, 0.05 * falta.sum())) for p in range(1, vecinos + 1)] + [(p, 1) for p in range(1, 2 * vecinos)]:
         for j in (k - paso, k + paso):
@@ -662,7 +668,7 @@ def plan_relleno(G, T, curva, lect, alto, S, z, ks, vecinos=VECINOS, topes=None)
     for n, k in enumerate(muestra + [k for k in ks if k not in set(muestra)]):
         if topes and n == len(muestra) and (hueco > topes[1] or (len(errores) > 4 and np.percentile(errores, 75) > topes[0])):
             return plan, (float(np.percentile(errores, 90)) if errores else 0.0, hueco)
-        js, queda = _cuales(curva, T, lect, alto, S[k], z, k, vecinos)
+        js, queda = _cuales(curva, T, lect, alto, S[k], z, k, vecinos, [x[0] - (k - 1) for x in plan.get(k - 1, ())])
         hueco = max(hueco, queda)
         if not js:
             continue
@@ -712,18 +718,26 @@ def plan_relleno(G, T, curva, lect, alto, S, z, ks, vecinos=VECINOS, topes=None)
     return plan, (float(np.percentile(errores, 90)) if errores else 0.0, hueco)
 
 
-def cuadro(toma, k, T, curva, lect, alto, S, z, parches=(), interpola=cv2.INTER_CUBIC, cero=0.0, tope=None):
+def cuadro(toma, k, T, curva, lect, alto, S, z, parches=(), interpola=cv2.INTER_CUBIC, cero=0.0, tope=None, mapas=None):
     """El cuadro k ya corregido (un plano de imagen, del tamaño que tenga): toma(j) da el plano del cuadro j. parches: lo que le toca
-    en el plan de relleno. cero: el valor que no cambia al igualar la luz del vecino (el negro, o el gris en los planos de color)."""
+    en el plan de relleno. cero: el valor que no cambia al igualar la luz del vecino (el negro, o el gris en los planos de color). mapas:
+    los de este cuadro y este tamaño, si ya se tienen."""
     im = toma(k)
     h, w = im.shape[:2]
-    X, Y = mapa(curva, T[k], lect, alto, S, z, w, h)
+    X, Y = mapas or mapa(curva, T[k], lect, alto, S, z, w, h)
     out = cv2.remap(im, X, Y, interpola, borderMode=cv2.BORDER_REPLICATE)
     if parches:
         pl = max(2.0, PLUMA * w)
         suma, peso, zonas = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32), []
         for j, (x0, y0, x1, y1), aj, gan, _e in parches:
             zona = (int(x0 * w), int(y0 * h), min(w, int(math.ceil(x1 * w - 1e-6))), min(h, int(math.ceil(y1 * h - 1e-6))))
+            # (la zona del plan trae sitio de sobra, que sirvio para casarla: aqui, solo donde a este cuadro le falta algo)
+            f = _dentro(X[zona[1]:zona[3]:8, zona[0]:zona[2]:8], Y[zona[1]:zona[3]:8, zona[0]:zona[2]:8], w, h) < pl + 1.0
+            if not f.any():
+                continue
+            fy, fx = np.where(f.any(1))[0], np.where(f.any(0))[0]
+            zona = (zona[0] + max(0, fx[0] * 8 - 8), zona[1] + max(0, fy[0] * 8 - 8), min(zona[2], zona[0] + fx[-1] * 8 + 9),
+                    min(zona[3], zona[1] + fy[-1] * 8 + 9))
             q = (slice(zona[1], zona[3]), slice(zona[0], zona[2]))
             Xj, Yj = mapa(curva, T[j], lect, alto, S, z, w, h, zona=zona, ajuste=aj)
             b = np.clip((_dentro(Xj, Yj, w, h) + 1.0) / pl, 0, 1) * (1.0 - peso[q])

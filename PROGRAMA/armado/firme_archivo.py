@@ -151,8 +151,10 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         return (p[:w * h].reshape(h, w), p[w * h:w * h * 5 // 4].reshape(h // 2, w // 2), p[w * h * 5 // 4:].reshape(h // 2, w // 2))
 
     def uno(k, hay):
-        planos = [firme.cuadro(lambda j, c=c: hay[j][c], k, T, curva, lectura, alto, S[k], z, plan.get(k, ()),
-                               cero=(64.0, 512.0, 512.0)[c], tope=1023) for c in range(3)]
+        uv = firme.mapa(curva, T[k], lectura, alto, S[k], z, w // 2, h // 2)          # el mismo para los dos planos de color
+        planos = [firme.cuadro(lambda j, c=c: hay[j][c], k, T, curva, lectura, alto, S[k], z, plan.get(k, ()), cv2.INTER_LINEAR if c else
+                               cv2.INTER_CUBIC, cero=(64.0, 512.0, 512.0)[c], tope=None if c else 1023, mapas=uv if c else None)
+                  for c in range(3)]
         return [np.ascontiguousarray(girada(c, s["giro"] if s["giro"] != 180 else 0)) for c in planos]
 
     def corregir():
