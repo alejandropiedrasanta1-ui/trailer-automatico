@@ -911,6 +911,52 @@ def _uno(v, p, idt):
     return dict(g, tipo=p.get("tipo"), seg=[round(b - a, 1) for a, b in zip(t, t[1:])])       # medir, decidir y hacer: para saber en que se va el tiempo
 
 
+def con_su_cabeza(planos, out, log=print):
+    """(27-dic, mejora 3163; VISTO en la Horizontal 2 de la boda 62, a los 1:04: la camara subia del piso a la novia con su papa y, al quedarse quieta la toma, los
+    dejo tres segundos del cuello para abajo; como se grabo, se les ve) La toma firme que le quita la cabeza a quien manda no entra: va como se grabo. Se mira
+    en el archivo ya corregido, tres cuadros, y solo si ahi falta se compara con la toma. Lo mirado se recuerda por archivo. Devuelve cuantas quito."""
+    import json
+    import cabezas
+    import orientacion
+    from concurrent.futures import ThreadPoolExecutor
+    van = [k for k, (p, g) in enumerate(zip(planos, out)) if p and g and g.get("modo") != "NADA" and g.get("archivo") and os.path.isfile(g["archivo"])]
+    apunte = os.path.join(rutas.DATOS, "tomas_firmes", "cabezas.json")
+    try:
+        with open(apunte, encoding="utf-8") as f:
+            sabe = json.load(f)
+    except (OSError, ValueError):
+        sabe = {}
+    clave = lambda k: "%s|%.1f|%.1f" % (os.path.basename(out[k]["archivo"]), planos[k]["ini"], planos[k]["dur"])      # noqa: E731
+    faltan = [k for k in van if clave(k) not in sabe]
+    if faltan and cabezas.disponible(3163):
+        partes = (0.2, 0.5, 0.8)
+
+        def fuera(pide):
+            """[cuantos de los tres cuadros de cada plano no ensenan la cabeza de quien manda], None donde no se sabe"""
+            with ThreadPoolExecutor(6) as ex:
+                ims = list(ex.map(lambda x: orientacion._cuadro(x[0], max(0.0, x[1]), 640), pide))
+            v = iter(cabezas.cuadros([i for i in ims if i is not None], log))
+            v = [next(v) if i is not None else None for i in ims]
+            return [None if any(x is None for x in v[i:i + 3]) else sum(1 for x in v[i:i + 3] if x[0] >= cabezas.CORTE_MALO) for i in range(0, len(v), 3)]
+        firme_ = fuera([(out[k]["archivo"], planos[k]["ini"] + planos[k]["dur"] * x - out[k]["a"]) for k in faltan for x in partes])
+        malas = [k for k, n in zip(faltan, firme_) if n is not None and n >= 2]
+        toma = dict(zip(malas, fuera([(planos[k]["ruta"], planos[k]["ini"] + planos[k]["dur"] * x) for k in malas for x in partes]) if malas else ()))
+        for k, n in zip(faltan, firme_):
+            if n is not None:
+                sabe[clave(k)] = bool(n >= 2 and toma.get(k) is not None and toma[k] < n)
+        cabezas.soltar()
+        os.makedirs(os.path.dirname(apunte), exist_ok=True)
+        with open(apunte + ".parte", "w", encoding="utf-8") as f:
+            json.dump(sabe, f)
+        os.replace(apunte + ".parte", apunte)
+    quita = [k for k in van if sabe.get(clave(k))]
+    for k in quita:
+        out[k] = {"modo": "NADA", "por": "le quitaba la cabeza a alguien", "ini": planos[k]["ini"], "dur": planos[k]["dur"], "tipo": planos[k].get("tipo")}
+    if quita:
+        log("  tomas firmes: %d van como se grabaron: al quedar quietas, a alguien se le iba la cabeza." % len(quita))
+    return len(quita)
+
+
 HILOS = int(os.environ.get("FIRMES_HILOS") or 4)
 _SENIA = "FIRME-HECHA "
 
@@ -1139,6 +1185,10 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
             for o in obs:
                 o.cierra(ya=not bien)
             shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        con_su_cabeza(planos, out, log)
+    except Exception as ex:
+        log("  tomas firmes: no se pudo mirar si a alguien se le iba la cabeza (%s)" % ex)
     f = cuenta["FONDO"] + cuenta["PERSONA"]
     log("  tomas firmes: %d de %d planos (%d con la persona quieta en su sitio, %d con el fondo quieto) en %.0f s, %d nuevos." % (
         f, sum(1 for p in planos if p and p.get("tipo") != "foto"), cuenta["PERSONA"], cuenta["FONDO"], time.time() - t0, nuevos[0]))
