@@ -4029,6 +4029,17 @@ def fotos_al_dia(zonas, plan, g, log=None):
         """¿La foto f salió movida para el bloque de q? (VISTO en el vals de la boda 62: tres así entraban por las tapadas)"""
         return f.get("nitidez") is not None and float(f["nitidez"]) < g["BLOQUE_NITIDEZ"] * nitidas.get(q.get("bloque_clave"), 0.0)
 
+    def de_su_lado(it, f):
+        """(27-dic, mejora 3103; VISTO en seco en el de 15 min de la boda 62: a la foto del brindis, en plena canción de fiesta, la cambiaba por una de la
+        bendición en la casa, que también es de FIESTA) Lo de antes de la fiesta con lo de antes, y nadie bebiendo de la botella."""
+        if not _activa(3103):
+            return True
+        try:
+            import largos_vivos as lv
+            return lv.de_antes(it) == lv.de_antes(f) and (lv.bebe(it) or not lv.bebe(f))
+        except Exception:
+            return True
+
     def libres(q, vale=None):
         """[(segundos que las separan, foto)] las buenas de su momento que no salen ya, la más cercana en hora primero."""
         it, puestas = q["item"], {x["item"]["ruta"] for x in fotos}
@@ -4038,7 +4049,7 @@ def fotos_al_dia(zonas, plan, g, log=None):
             return sorted(((abs((hora(f) - h).total_seconds()), f) for f in plan.fotos_evento
                            if f.get("momento") == mom and f["ruta"] not in puestas and f.get("quemado", 0.0) < 0.12
                            and f.get("brillo", 0.5) >= g["BRILLO_MIN_INTRO"] and (vale is None or vale(f))
-                           and not foto_mala(f, True) and not otro_momento(f, [mom])), key=lambda x: x[0])
+                           and not foto_mala(f, True) and not otro_momento(f, [mom]) and de_su_lado(it, f)), key=lambda x: x[0])
         except Exception:
             return []
 

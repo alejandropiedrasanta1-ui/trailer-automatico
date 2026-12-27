@@ -12569,13 +12569,21 @@ def claves_por_foto(zonas, plan, fps):
             h_f = _hora(f, 0.0)
         except Exception:
             h_f = None
+
+        def otro_lado(p):
+            """(27-dic, mejora 3103; VISTO en seco en el de 15 min de la boda 62: una foto de la bendición en la casa en lugar de la del brindis,
+            en plena canción de fiesta) Lo de antes de la fiesta no ocupa un sitio de la fiesta, ni al revés."""
+            if not (_mejora(3103) and plan.es_largo() and p.get("momento") == "FIESTA"):
+                return False
+            import largos_vivos
+            return largos_vivos.de_antes(f) != largos_vivos.de_antes(p.get("item"))
         mejor = None
         for nombre, _a, _b, ps in zonas:
             if momentos and nombre not in momentos:
                 continue
             for j, p in enumerate(ps):
                 if not (isinstance(p, dict) and p.get("tipo") == "foto" and p.get("relleno")) \
-                        or Planificador._protegida(p) or set(p) - PIEZA_MOVIBLE \
+                        or Planificador._protegida(p) or set(p) - PIEZA_MOVIBLE or otro_lado(p) \
                         or (_mejora(2955) and any(cuantas[kk] <= 1 for kk in ensena(p))):
                     continue
                 try:
@@ -12586,7 +12594,7 @@ def claves_por_foto(zonas, plan, fps):
                     mejor = (dt, ps, j)
         if mejor is None and _mejora(2958):
             mejor = _plano_que_cede([ps for nombre, _a, _b, ps in zonas if nombre in (momentos or ZONAS)], zonas, h_f, fps,
-                                    lambda p: any(cuantas[kk] <= 1 for kk in ensena(p)))
+                                    lambda p: otro_lado(p) or any(cuantas[kk] <= 1 for kk in ensena(p)))
         if mejor is None:
             continue
         _dt, ps, j = mejor
@@ -16673,6 +16681,9 @@ def ubicar_voces(voces, zonas, plan, fps):
                 cand = [j for j, x in enumerate(ini) if libre <= x and x + largo <= tope
                         and not piezas[j].get("final") and not piezas[j].get("heroe")
                         and not any(x - adel < b_v and x + largo > a_v for a_v, b_v, _p in vivos_z)]
+                if nombre == "FIESTA" and plan is not None and plan.es_largo() and _mejora(3103):
+                    import largos_vivos              # (27-dic) un rezo, nunca sobre la fiesta
+                    cand = largos_vivos.sitios_de_la_voz(v, piezas, ini, largo, cand)
                 if not cand:
                     continue
                 try:
@@ -18480,7 +18491,8 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
     if planos_t and _mejora(3101) and _mejora(3102) and os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio":
         try:
             en_v1 = {x.GetStart() - st: x for x in tl.GetItemListInTrack("video", 1) or []}
-            nuevo_f = _modulo("textos_movimiento").con(nuevo_texto, mp.GetRootFolder(), None, [
+            import textos_movimiento             # (importado, no _modulo: los sonidos preguntan después qué frases se escribieron)
+            nuevo_f = textos_movimiento.con(nuevo_texto, mp.GetRootFolder(), None, [
                 (en_v1[x0], q["item"], float(q.get("ini") or 0.0), float(q.get("vel") or 1.0) * (x1 - x0) / float(fps))
                 for x0, x1, q, _v in planos_t if x0 in en_v1 and q.get("item")], float(fps), print, vertical=bool(VERTICAL), total=float(ver["seg"]),
                 vale=lambda a_, b_: all(b_ <= x0 or a_ >= x1 for x0, x1 in voz + ocupado))
@@ -20217,6 +20229,13 @@ def main():
                         aviso("%s: el orden del día tras la última mirada, sin revisar (%s)" % (ver["sufijo"], ex))
                 if plan.es_largo():
                     _tras_la_ultima_mirada(ver, zonas, plan, fps, golpes, ritmo)
+            if plan.es_largo() and (_mejora(3103) or _mejora(3104) or _mejora(3105)):
+                try:                             # (27-dic; la persona: «falta el 15 y 30 y 45») lo que ya corrigen las plantillas cortas, en los largos
+                    import largos_vivos
+                    largos_vivos.repasar(ver, zonas, plan, fps, globals(), golpes,
+                                         (ritmo.ULTIMO.get("compases") if ritmo and golpes else None) or (), print)
+                except Exception as ex:
+                    aviso("%s: el resumen, los detalles y la fiesta, como estaban (%s)" % (ver["sufijo"], ex))
             if _mejora(2522) and _mejora(2921):  # (24-dic, mejora 2921) y lo que esos pasos metieron sin que el juez lo viera
                 try:
                     n_nv = __import__("juez_plan").lo_no_visto(zonas, plan, fps, globals(), print)
@@ -20277,6 +20296,8 @@ def main():
                             ver["sufijo"], q_fo, "" if q_fo == 1 else "s", "" if q_fo == 1 else "n"))
                 except Exception as ex:
                     aviso("%s: las fotos del plan, sin repasar (%s)" % (ver["sufijo"], ex))
+            if plan.es_largo():                      # (27-dic, mejora 3107) a qué golpes entran las tres imágenes a la vez
+                ver = dict(ver, golpes_f=[int(x) for x in golpes or ()])
             planes.append((ver, tpl, intro, zonas))
             if _mejora(347) and not plan.es_largo():         # (mejora 347) la otra versión corta elige otros trozos
                 for _n, _a, _b, ps_v in zonas:
@@ -20931,6 +20952,20 @@ def main():
             info["textos_sitio"] = textos_a_su_sitio(tl, fps)
         except Exception as ex:
             aviso("%s: no se pudieron acomodar los textos (%s)" % (nombre, ex))
+        grafs, con_davinci = [], os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio"
+        if plan.es_largo() and not VERTICAL and con_davinci and (_mejora(3107) or _mejora(3108)):
+            try:                                 # (27-dic; la persona: «falta el 15 y 30 y 45») el marco que se dibuja y las tres
+                import graficos_mov              # imágenes a la vez, con los textos ya en su sitio
+                efe_g = carpeta_raiz(mp, root, "EFECTOS")
+                dir_g = next((x for x in efe_g.GetSubFolderList() or [] if x.GetName() == "GRAFICOS EN MOVIMIENTO"), None) or \
+                    mp.AddSubFolder(efe_g, "GRAFICOS EN MOVIMIENTO")
+                suena = {k: [(v["pos"], v["pos"] + int(round((v["fin"] - v["ini"]) * fps))) for v in voces_plan or []
+                             if v.get("pos") is not None and (v.get("papel") == "vivo") == k] for k in (True, False)}
+                grafs = graficos_mov.de_largo(tl, mp, dir_g, zonas, fps, ver, TIPO_EVENTO, items, suena[False], suena[True],
+                                              ver.get("golpes_f") or (), plan.reservado, print)
+                info["graficos_mov"] = ["%s %s" % (_min_seg(t_g), que_g) for que_g, t_g, _d_g, _g_g in grafs]
+            except Exception as ex:
+                aviso("%s: sin gráficos en movimiento (%s)" % (nombre, ex))
         try:                                     # (1.6.0) los titulos de los capitulos para YouTube (capitulos.py)
             _modulo("capitulos").guardar_titulos(
                 nombre, " · ".join(x for x in (NOMBRE_XV, FRASE or perfil.get("titulo", "")) if x) or "Inicio",
@@ -21128,6 +21163,16 @@ def main():
                 info["musica_bajada"] += bajar_musica(tl, mp, en_vivo, fps, MUSICA_EN_VIVO)
         except Exception as ex:
             aviso("%s: no se pudo bajar la musica bajo la voz (%s)" % (nombre, ex))
+        if plan.es_largo() and not VERTICAL and con_davinci and _mejora(3106):
+            try:                                 # (27-dic, 3106 en los largos) el lápiz, el brillo y las columnas; y lo que se ve, donde
+                import graficos_mov              # manda la música: con la mezcla hecha, que es contra lo que se miden
+                import sonido_visto
+                import textos_movimiento
+                info["sonido_visto"] = sonido_visto.de_largo(
+                    tl, mp, _carpeta_banco(mp, root), fps, graficos_mov.planos_de_largo(zonas, fps), grafs, textos_movimiento.PUESTOS,
+                    [(v["pos"] / float(fps), v["pos"] / float(fps) + v["fin"] - v["ini"]) for v in voces_plan or [] if v.get("pos") is not None], print)
+            except Exception as ex:
+                aviso("%s: sin el sonido de los gráficos (%s)" % (nombre, ex))
 
         # (mejoras 2025-2027, 16-dic, la persona: «más ordenado… una estructura de video más profesional») pistas con
         # nombre, marcadores de capítulo donde quedó cada uno y la toma en vivo enlazada con su sonido (orden_linea.py)

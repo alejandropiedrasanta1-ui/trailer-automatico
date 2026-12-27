@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """probar_plantillas_vivas.py - (27-dic) Prueba fija de las mejoras 3103 a 3108: la fiesta con su canción y al ritmo, el avance, los gráficos en movimiento y
-sus sonidos. Sin DaVinci, sin tarjeta y sin material: con datos inventados. Sale con 1 si algo falla."""
+sus sonidos, en las plantillas cortas y en los videos de 15, 30 y 45 min. Sin DaVinci, sin tarjeta y sin material: con datos inventados. Sale con 1 si algo falla."""
 import os, sys
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
 import rutas  # noqa: F401
-import armar_ref, graficos_mov, reparto, sonido_visto
+import armar_ref, graficos_mov, largos_vivos, reparto, sonido_visto
 sys.stdout.reconfigure(encoding="utf-8")
 MAL = []
 
@@ -92,5 +92,69 @@ ve(len(graficos_mov.donde_marcos(pl, lambda a, b: True, 30.0, True, 60.0)) == 1,
 # los sonidos
 s = lambda e: [q[1] for q in sonido_visto.que_suena(toma("s", "FIESTA", e, 9), 2.0)]
 ve(s("ramo") == ["RAMO VUELA"] and s("entrada a la recepción") == ["ENTRAN"] and not s("bendición en la casa") and not s("brindis"), "suena lo que se ve, por la escena del día")
+# ---- los videos de 15, 30 y 45 min (largos_vivos y lo de los largos de graficos_mov y sonido_visto)
+F = 24
+
+
+def plano(mom, esc, s, cosas=False, foto=False, **m):
+    """Un plano de un largo: su toma, y s segundos en la línea."""
+    n = "p%d" % (plano.n)
+    plano.n += 1
+    it = toma(n, mom, esc, 5, tipo="foto" if foto else "video", ia={"escena": "Zapatos y ramo sobre la cama" if cosas else "La novia sonríe"}, prota=not cosas)
+    if foto:
+        it.update(caras=[] if cosas else ["ella"], florence={"en": "A pair of shoes and a bouquet on a bed" if cosas else "A woman in a wedding dress"})
+    return dict({"tipo": it["tipo"], "item": it, "ini": 3.0, "dur_f": int(s * F), "momento": mom}, **m)
+
+
+plano.n = 0
+cosa, gente = plano("MAQUILLAJE", "preparativos", 3, cosas=True), plano("MAQUILLAJE", "preparativos", 3)
+ve(largos_vivos.solo_cosas(plano("MAQUILLAJE", "preparativos", 3, True, True)["item"]) and not largos_vivos.solo_cosas(plano("MAQUILLAJE", "preparativos", 3, False, True)["item"])
+   and largos_vivos.solo_cosas(cosa["item"]) and not largos_vivos.solo_cosas(gente["item"]), "largo: se sabe qué foto y qué toma son de solo cosas")
+o = largos_vivos.cosas_repartidas([False, False, True, True, True, True, False, False, False, False, False, True, False])
+c = [k in (2, 3, 4, 5, 11) for k in o]
+ve(sorted(o) == list(range(13)) and not any(a and b for a, b in zip(c, c[1:])) and [k for k in o if k not in (2, 3, 4, 5, 11)] == [0, 1, 6, 7, 8, 9, 10, 12],
+   "largo: cuatro detalles en fila se reparten y la gente sigue en su orden (%s)" % o)
+ve(largos_vivos.cosas_repartidas([False, True, False]) == [0, 1, 2] and largos_vivos.cosas_repartidas([True, True, True]) == [0, 1, 2], "largo: si ya está bien, o no hay con quién, no se toca")
+res = [cosa, plano("MAQUILLAJE", "preparativos", 2, True), plano("MAQUILLAJE", "preparativos", 2, True)] + [plano("MAQUILLAJE", "preparativos", 2) for _ in range(3)] + \
+    [plano("FIESTA", "bendición en la casa", 2, foto=k % 2 == 1) for k in range(8)] + [plano("FIESTA", "ramo", 2) for _ in range(2)]
+q = largos_vivos.sobran_del_resumen(res)
+ve([k for k, p in q if p == "cosas"] == [1, 2] and len([1 for k, p in q if p == "escena"]) == 8 - largos_vivos.RES_ESCENA and all(res[k]["tipo"] == "foto" for k, p in q if p == "escena"
+                                                                                                                                       and k in (7, 9, 11, 13)),
+   "largo: del resumen sobran los zapatos seguidos y la bendición de más, las fotos primero (%s)" % q)
+ve(largos_vivos.abre_con_gente(res) and not largos_vivos.solo_cosas(res[0]["item"]), "largo: el resumen abre con ella")
+fi = [plano("FIESTA", "bendición en la casa", 70, en_vivo=True), plano("FIESTA", "bendición en la casa", 6), plano("FIESTA", "bendición en la casa", 40), plano("FIESTA", "entrada a la recepción", 60, en_vivo=True, show=True),
+      plano("FIESTA", "brindis", 3), plano("FIESTA", "baile", 4, foto=True), plano("FIESTA", "baile", 4, foto=True), plano("FIESTA", "vals", 4, foto=True, bloque_clave="vals"),
+      plano("FIESTA", "primer baile", 90, en_vivo=True, show=True), plano("FIESTA", "baile", 4, fiesta_ritmo=True), plano("FIESTA", "ramo", 4, fiesta_ritmo=True), plano("FIESTA", "hora loca", 4, fiesta_ritmo=True), plano("FIESTA", "ramo", 7, heroe=True)]
+ini = [sum(p["dur_f"] for p in fi[:k]) for k in range(len(fi))]
+rezo, brindis = {"item": fi[0]["item"], "tipo": "PASTOR"}, {"item": fi[4]["item"], "tipo": "BRINDIS"}
+ve(largos_vivos.entra(fi) == 3 and largos_vivos.sitios_de_la_voz(rezo, fi, ini, 20 * F, [1, 2, 4, 9]) == [1, 2] and largos_vivos.sitios_de_la_voz(brindis, fi, ini, 5 * F, [1, 4, 9]) == [1, 4],
+   "largo: un rezo, solo antes de la fiesta; y nada hablado sobre lo que va al ritmo")
+zo = [("APERTURA", 0, 0, res), ("MAQUILLAJE", 2000, 0, [plano("MAQUILLAJE", "preparativos", 6), plano("MAQUILLAJE", "preparativos", 4, True), plano("MAQUILLAJE", "preparativos", 5), plano("MAQUILLAJE", "preparativos", 200)]),
+      ("IGLESIA", 7200, 0, [plano("IGLESIA", "entrada a la iglesia", 7), plano("IGLESIA", "votos y anillos", 60, en_vivo=True), plano("IGLESIA", "ceremonia", 5, foto=True), plano("IGLESIA", "votos y anillos", 80, en_vivo=True, votos=True)]),
+      ("FIESTA", 7200 + 152 * F, 0, fi)]
+pl = graficos_mov.planos_de_largo(zo, F)
+ve([q["mom"] for q in pl if q["zona"] == "FIESTA"][:4] == ["CASA"] * 3 + ["FIESTA"] and [q["vivo"] for q in pl if q["zona"] == "FIESTA"] == [True, False, False, True, False, False, False, True, True, False, False, False, True],
+   "largo: se sabe qué va en vivo, qué es un bloque del vals y qué es de la casa")
+todo = lambda a, b: True      # noqa: E731
+m = graficos_mov.donde_marcos_largo(pl, todo, F)
+voto = 7200 + 67 * F
+ve([q for _a, _n, q in m] == ["MAQUILLAJE", "IGLESIA", "FIESTA"] and m[1][0] == voto and all(not p["vivo"] for a, n, _q in m for p in pl if p["a"] < a + n and p["b"] > a),
+   "largo: el corazón, los anillos en el plano que presenta los votos y las copas en el brindis; nada en vivo (%s)" % [(round(a / F, 1), q) for a, _n, q in m])
+ve(all(b[0] - a[0] >= graficos_mov.LARGO_CADA_S * F for a, b in zip(m, m[1:])), "largo: y de un marco a otro, unos minutos")
+t = graficos_mov.donde_tres_largo(pl, todo, F, zo[3][1] + ini[3], zo[3][1] + ini[-1], 2)
+ve(len(t) == 2 and all(not p["vivo"] and p["mom"] == "FIESTA" for a, n, _t in t for p in pl if p["a"] < a + n and p["b"] > a) and all(graficos_mov.LARGO_TRES_S[0] <= n / F <= graficos_mov.LARGO_TRES_S[1] for _a, n, _t in t)
+   and t[1][0] - t[0][0] >= graficos_mov.LARGO_TRES_LEJOS_S * F, "largo: las tres a la vez, de corte a corte, dos veces y nunca sobre lo que va en vivo ni el vals (%s)" % [round(a / F) for a, _n, _t in t])
+gm_plan = graficos_mov.plan_de_largo(zo, F, {"seg": 1800, "fiesta_f": zo[3][1] + ini[3], "fiesta_modo": "baile"}, "boda", [], [], [], None, log=lambda *_a: None, buenos=[])
+ve(gm_plan[0] == [] and len(gm_plan[1]) == 3, "largo: sin tres tomas que quepan, solo los marcos")
+bu = [(20.0 - k, toma("c%d" % k, "FIESTA", ("brindis", "ramo", "pastel", "liga", "baile", "música en vivo")[k % 6], 30 + k, ia={"escena": "La novia baila"}), 4.0, [0.4, 0.4, 0.4, 0.5, 0.5, 0.6]) for k in range(6)]
+gm_plan = graficos_mov.plan_de_largo(zo, F, {"seg": 1800, "fiesta_f": zo[3][1] + ini[3], "fiesta_modo": "baile"}, "boda", [], [], [], None, log=lambda *_a: None, buenos=bu)
+ve([len(x["tomas"]) for x in gm_plan[0]] == [3, 3] and len({v["ruta"] for x in gm_plan[0] for v, _a, _x in x["tomas"]}) == 6 and all(x["golpes"][0] == 0.0 and len(x["golpes"]) == 3 for x in gm_plan[0]),
+   "largo: cada vez, con otras tomas")
+ve(not graficos_mov.plan_de_largo(zo, F, {"seg": 1800}, "boda", [], [(0, 10 ** 6)], log=lambda *_a: None)[1], "largo: donde hay un texto o una voz, ningún marco")
+oido = {"paso": 4.0, "vitores": [0.0, 0.0, 0.9, 0.9, 0.0], "aplausos": [0.0] * 5}
+ra = lambda **k: dict(toma("r", "FIESTA", "ramo", 9), **k)      # noqa: E731
+g_l = lambda it, s0, muda=True: [c["tipo"] for c in sonido_visto.guion_de_largo([(100.0, 6.0, it, s0, muda), (110.0, 200.0, toma("z", "FIESTA", "baile", 3), 0.0, True)], 900.0, {"RAMO VUELA": ["x"]})]      # noqa: E731
+ve(g_l(ra(oido=oido), 8.0) == ["RAMO VUELA"] and not g_l(ra(oido=oido), 0.0) and not g_l(ra(), 8.0) and not g_l(ra(oido=oido), 8.0, False),
+   "largo: gente celebrando, solo donde el oído la oyó y la toma va muda")
 print("TODO BIEN" if not MAL else "FALLAN %d" % len(MAL))
 sys.exit(1 if MAL else 0)

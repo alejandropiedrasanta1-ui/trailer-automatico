@@ -10,6 +10,8 @@ grave caía sobre un abrazo.
   - los aplausos de los INVITADOS van primero si el oído los encontró limpios, sin nadie hablando (reales).
   - nunca encima de una voz ni de la intro de fotos, y con aire entre uno y otro.
   - A CUÁNTO: por debajo de ESA canción en ESE momento, siempre a la misma distancia (nivel): se nota y no la tapa.
+  - EN LOS LARGOS (27-dic, de_largo) solo donde manda la música y la toma va muda, y gente celebrando solo donde el oído la oyó de verdad en esa toma
+    (la regla de los largos: sin vítores de biblioteca). Donde suena el evento, nada.
 
 Los sonidos: recursos/audio/SFX/VISTO/<TIPO> (fuera de git, con licencia o hechos por herramientas/hacer_sonidos_visto.py).
 """
@@ -46,6 +48,9 @@ DE_ESCENA = {"RAMO VUELA": (0.0, 7.0, 40, 9), "ENTRAN": (1.0, 4.0, 60, 9), "APLA
 # los de los gráficos (graficos_mov) y los textos escritos a mano (textos_movimiento): (dB, segundos antes)
 DE_GRAFICO = {"LAPIZ": (-6.0, 0.0), "BRILLO": (-4.0, 0.25), "COLUMNA IZQUIERDA": (0.0, 0.08), "COLUMNA CENTRO": (0.0, 0.08), "COLUMNA DERECHA": (0.0, 0.08)}
 PISTA_GRAFICOS = "SONIDO DE LOS GRAFICOS"
+LARGO_CADA_S = 90                     # en un largo, el mismo sonido otra vez, como poco tras esto…
+LARGO_MIN_S = 2.4                     # …y ninguno más corto que esto (VISTO: un vítor de un segundo, cortado)
+SE_OYO = 0.6                          # …y lo de gente celebrando, si el oído lo oyó así de claro en ese trozo (sfx.OIDO_SFX_MIN)
 ULTIMO = []                           # los segundos de lo que se puso (para no encimarle un aire de cambio de capítulo)
 
 
@@ -229,6 +234,50 @@ def elegir(guion_, hay, los_reales=(), semilla=0):
     return out
 
 
+def _de_la_musica(musica, t, dura):
+    """Lo que suena de la canción en ese segundo: de su archivo (una plantilla lleva una sola) o de la línea (musica_de_la_linea)."""
+    return musica(t, dura) if callable(musica) else leer(musica, t, dura)
+
+
+def musica_de_la_linea(tl, fps, sr=24000):
+    """f(segundo, segundos): la música de la línea ahí, ya a su volumen, sumando las pistas MUSICA. En un largo son varias canciones, con cruces y bajadas."""
+    import banco_sfx
+    import numpy as np
+    st, suyas = tl.GetStartFrame(), []
+    for t in range(1, int(tl.GetTrackCount("audio") or 0) + 1):
+        if "MUSICA" not in str(tl.GetTrackName("audio", t) or "").upper().replace("Ú", "U"):
+            continue
+        for x in tl.GetItemListInTrack("audio", t) or []:
+            m = x.GetMediaPoolItem()
+            ruta = (m.GetClipProperty("File Path") or "") if m else ""
+            if not ruta or not os.path.isfile(ruta):
+                continue
+            vol = 0.0
+            for k in ("AudioVolume", "Volume"):
+                try:
+                    v = x.GetProperty(k)
+                    if v not in (None, ""):
+                        vol = float(v)
+                        break
+                except Exception:
+                    pass
+            suyas.append(((x.GetStart() - st) / float(fps), (x.GetEnd() - st) / float(fps), ruta, float(x.GetLeftOffset() or 0) / banco_sfx._fps_clip(m, fps), vol))
+
+    def suena(t, dura):
+        n = int(dura * sr)
+        todo = np.zeros(n, np.float32)
+        for a, b, ruta, desde, vol in suyas:
+            x, y = max(a, t), min(b, t + dura)
+            if y - x < 0.05:
+                continue
+            q = leer(ruta, desde + x - a, y - x, sr) * 10 ** (vol / 20.0)
+            i = int((x - t) * sr)
+            q = q[:n - i]
+            todo[i:i + len(q)] += q
+        return todo if float(np.abs(todo).max(initial=0.0)) > 1e-4 else np.zeros(0, np.float32)
+    return suena
+
+
 def de_graficos(tl, mp, carpeta, fps, pedidos, musica, evitar=(), vol_musica=0.0, log=print):
     """El sonido de los gráficos y de las frases que se escriben: pedidos = [(TIPO, segundo, segundos)]. En su pista; nunca sobre una voz. {tipo: cuántos}."""
     import banco_sfx
@@ -245,7 +294,10 @@ def de_graficos(tl, mp, carpeta, fps, pedidos, musica, evitar=(), vol_musica=0.0
         t_ = t_ or banco_sfx.pista(tl, PISTA_GRAFICOS)
         if t_ is None:
             break
-        g = nivel(leer(wav), leer(musica, a, max(1.0, min(3.0, dura))), db=db) + vol_musica
+        debajo = _de_la_musica(musica, a, max(1.0, min(3.0, dura)))
+        if callable(musica) and not len(debajo):         # ahí no suena ninguna canción: no hay contra qué medirlo
+            continue
+        g = nivel(leer(wav), debajo, db=db) + vol_musica
         r = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": max(1, int(round(dura * banco_sfx._fps_clip(clip, fps))) - 1), "mediaType": 2,
                                   "trackIndex": t_, "recordFrame": st + int(round(a * fps))}]) or []
         for x in r:
@@ -260,15 +312,62 @@ def de_graficos(tl, mp, carpeta, fps, pedidos, musica, evitar=(), vol_musica=0.0
     return cuenta
 
 
+def _oyo_gente(it, a, b):
+    """¿El oído oyó gente celebrando (aplausos, vítores) en ese trozo de la toma?"""
+    return max(oye(it, "aplausos", a, b), oye(it, "vitores", a, b)) >= SE_OYO
+
+
+def guion_de_largo(planos, dura, hay, evitar=()):
+    """El guion de un largo. planos: [(segundo, segundos, toma, segundo de la toma, ¿muda?)], con None si es una foto. Las campanas, donde se ve la iglesia; lo de
+    gente celebrando, solo donde el oído la oyó en esa toma, y la toma va sin su sonido; y cada uno, pocas veces y con tiempo de oírse."""
+    mudos = [(t, d, it, ini) for t, d, it, ini, muda in planos if muda]
+    vivos = [(t, t + d) for t, d, _it, _ini, muda in planos if muda is False]
+    van = guion([p if que_suena(p[2], p[1], p[3]) and (que_suena(p[2], p[1], p[3])[0][1] == "CAMPANA" or _oyo_gente(p[2], p[3], p[3] + p[1]))
+                 else (p[0], p[1], {"tipo": "foto"}, 0.0) for p in mudos], dura, hay, list(evitar) + vivos)
+    out = []
+    for c in van:
+        if c["dura"] >= LARGO_MIN_S and not any(o["tipo"] == c["tipo"] and abs(o["t"] - c["t"]) < LARGO_CADA_S for o in out):
+            out.append(c)
+    return out
+
+
+def de_largo(tl, mp, carpeta, fps, planos, graficos=(), a_mano=(), voces=(), log=print):
+    """(27-dic, 3106 en los largos) Tras la mezcla: el lápiz de las frases que se escriben, el brillo de cada marco, un aire por columna y, solo donde manda la
+    música, lo que se ve. planos: los de graficos_mov.planos_de_largo; voces: [(a, b)] en segundos. {tipo: cuántos}."""
+    musica, cuenta = musica_de_la_linea(tl, fps), {}
+    vivos = [(q["a"] / float(fps), q["b"] / float(fps)) for q in planos if q["vivo"] and not q["foto"]]
+    evitar = sorted(list(voces) + vivos)
+    pide = [("LAPIZ", t + 0.08, e) for t, _n, mano, e in a_mano if mano]
+    for que, t, _n, gs in graficos or ():
+        pide += [("BRILLO", t + 0.15, 1.8)] if que.startswith("marco") else [("COLUMNA " + n_c, t + g_, 0.9) for n_c, g_ in zip(("IZQUIERDA", "CENTRO", "DERECHA"), gs)]
+    if pide:
+        cuenta.update(de_graficos(tl, mp, carpeta, fps, pide, musica, evitar, 0.0, log))
+    # los sonidos que el programa ya puso ahí (campanas, un aplauso donde el oído lo oyó): uno encima de otro, no
+    st = tl.GetStartFrame()
+    for t in range(1, int(tl.GetTrackCount("audio") or 0) + 1):
+        if str(tl.GetTrackName("audio", t) or "").upper().startswith("SFX") and "WHOOSH" not in str(tl.GetTrackName("audio", t) or "").upper():
+            evitar += [((x.GetStart() - st) / float(fps), (x.GetEnd() - st) / float(fps)) for x in tl.GetItemListInTrack("audio", t) or []]
+    linea = [(q["a"] / float(fps), q["dur"], q["it"], q["s0"], None if q["foto"] else not q["vivo"]) for q in planos if q["zona"] != "APERTURA"]
+    if linea:
+        van = guion_de_largo(linea, max(t + d for t, d, _i, _s, _m in linea), familias(), sorted(evitar))
+        cuenta.update(_poner(tl, mp, carpeta, fps, van, musica, 0.0, log))
+    return cuenta
+
+
 def poner(tl, mp, carpeta, fps, planos, musica, evitar=(), desde=0.0, items=(), vol_musica=0.0, log=print):
     """Pone el sonido de lo que pasa en la línea, en su pista. planos: [(segundo, dura, toma, segundo de la toma)]. Devuelve {tipo: cuántos}."""
-    import banco_sfx
     del ULTIMO[:]
     hay = familias()
     if not hay or not planos:
         return {}
     dura = max(t + d for t, d, _i, _s in planos)
-    cola = elegir(guion(planos, dura, hay, evitar, desde), hay, reales(items) if items else ())
+    return _poner(tl, mp, carpeta, fps, guion(planos, dura, hay, evitar, desde), musica, vol_musica, log, reales(items) if items else ())
+
+
+def _poner(tl, mp, carpeta, fps, guion_, musica, vol_musica=0.0, log=print, los_reales=()):
+    """Cada sonido del guion, en la pista PISTA y a su volumen. {tipo: cuántos}."""
+    import banco_sfx
+    cola = elegir(guion_, familias(), los_reales) if guion_ else []
     if not cola:
         return {}
     t_ = banco_sfx.pista(tl, PISTA)
@@ -279,7 +378,10 @@ def poner(tl, mp, carpeta, fps, planos, musica, evitar=(), desde=0.0, items=(), 
         clip = banco_sfx._clip(mp, carpeta, c["wav"])
         if clip is None:
             continue
-        g = nivel(leer(c["wav"]), leer(musica, c["t"], max(1.0, min(3.0, c["dura"]))), db=c["db"]) + vol_musica
+        debajo = _de_la_musica(musica, c["t"], max(1.0, min(3.0, c["dura"])))
+        if callable(musica) and not len(debajo):
+            continue
+        g = nivel(leer(c["wav"]), debajo, db=c["db"]) + vol_musica
         af = banco_sfx._fps_clip(clip, fps)
         r = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": max(1, int(round(c["dura"] * af)) - 1), "mediaType": 2,
                                   "trackIndex": t_, "recordFrame": st + int(round(c["t"] * fps))}]) or []
