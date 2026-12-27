@@ -498,7 +498,7 @@ def decidir(med):
         vueltas.append((None, med["orden"][0]))
     n, hechas = -1, []
     while vueltas:
-        fo, su = vueltas.pop(0)
+        fo, su, desde = (tuple(vueltas.pop(0)) + (0,))[:3]
         n += 1
         if n and time.time() - t0 > DECIDE_S:
             break
@@ -512,7 +512,9 @@ def decidir(med):
         if RELLENO and _mejora(3121) and (t > 0.35 or b > 6.0):     # el recorte no alcanza: con el borde rellenado; si se notara, sin el
             prueba = [(x, firme.EXTRA) for x in planes(med, firme.EXTRA)[0]] + prueba
         no_rellena = False
-        for (modo, z, S), extra in prueba:
+        for q, ((modo, z, S), extra) in enumerate(prueba):
+            if q < desde:
+                continue
             if extra and no_rellena:             # si con un camino el relleno se notaba, con el otro tambien
                 continue
             vale, num, porque = _vale(med, z, S, extra)
@@ -536,13 +538,13 @@ def decidir(med):
                 return d
             intentos.append("%s %d%s: %s" % (modo, n + 1, " con relleno" if extra else "", porque))
             ultimo = {"modo": "NADA", "por": porque, "numeros": num, "intentos": intentos}
-            if porque == "queda mas gelatina":   # con esta lectura, ningun camino: antes que las demas, la que la quitaria (regla de tres)
+            if porque == "queda mas gelatina":   # antes que otro camino con esta lectura, la que la quitaria (regla de tres); y si no, se vuelve
                 g0, g1 = num["gel"]
                 x = med["lectura"] * g0 / (g0 - g1) if abs(g0 - g1) > 0.3 else None
                 if x is not None and -0.02 < x < 0.03 and all(abs(x - l_) > 0.002 for f_, l_ in hechas if f_ == (fo is None)):
                     med["lect"]["t%d" % n] = x
-                    vueltas.insert(0, (fo, "t%d" % n))
-                break
+                    vueltas[:0] = [(fo, "t%d" % n), (fo, su, q + 1)]
+                    break
     return ultimo
 
 

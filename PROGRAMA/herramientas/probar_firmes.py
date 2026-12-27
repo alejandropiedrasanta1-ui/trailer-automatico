@@ -216,6 +216,8 @@ def main():
     for nom_, orden in como.items():
         r = subprocess.run(orden, input=pide * 2, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60, creationflags=rutas.SIN_VENTANA)
         di(r.stdout.decode("utf-8", "replace").count(TF._SENIA) == 2, "el proceso de las cuentas contesta, %s" % nom_)
+    # (27-dic, VISTO: medio segundo en negro) dos trozos que empiezan igual y duran distinto: cada uno, su archivo
+    di(TF._nombre("a.mov", 0.5, "ac8443", 14, 177) != TF._nombre("a.mov", 0.5, "ac8443", 14, 212), "dos trozos que empiezan igual no comparten archivo")
     # 8) si falta el archivo, su toma; y «Borrar caché» solo ve las de otros eventos
     toma, otra = os.path.join(TMP, "evento", "VIDEO 1.mov"), os.path.join(TMP, "viejo", "VIDEO 2.mov")
     for q in (toma, otra):
