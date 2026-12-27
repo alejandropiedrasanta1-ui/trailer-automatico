@@ -38,6 +38,13 @@ REGLAS = (
     ("CAMPANA", r"(fachada|vista aerea|exterior) .*(iglesia|templo)|(iglesia|templo) .*(vista aerea|desde arriba)", (), r"", 0.0, 6.0, 40, 7),
     ("APLAUSO", r"cortan(do)? el pastel", ("pastel",), r"rodillas|bendic|orac|rezan", 0.0, 4.5, 40, 5),
 )
+# (27-dic, mejora 3106; la persona: «mejora los SFX» de todas las plantillas) lo que es cada toma ya lo sabe escenas_dia: con los planos cortos de la fiesta, el
+# ramo son tres planos seguidos y solo uno decía «lanza el ramo»
+POR_ESCENA = {"ramo": "RAMO VUELA", "entrada a la recepción": "ENTRAN", "pastel": "APLAUSO"}
+DE_ESCENA = {"RAMO VUELA": (0.0, 7.0, 40, 9), "ENTRAN": (1.0, 4.0, 60, 9), "APLAUSO": (0.0, 4.5, 40, 5)}      # tipo: (dB, segundos, cada cuánto, prioridad)
+# los de los gráficos (graficos_mov) y los textos escritos a mano (textos_movimiento): (dB, segundos antes)
+DE_GRAFICO = {"LAPIZ": (-6.0, 0.0), "BRILLO": (-4.0, 0.25), "COLUMNA IZQUIERDA": (0.0, 0.08), "COLUMNA CENTRO": (0.0, 0.08), "COLUMNA DERECHA": (0.0, 0.08)}
+PISTA_GRAFICOS = "SONIDO DE LOS GRAFICOS"
 ULTIMO = []                           # los segundos de lo que se puso (para no encimarle un aire de cambio de capítulo)
 
 
@@ -99,6 +106,11 @@ def que_suena(it, dur, ini=0.0):
     out = []
     for tipo, dice, pide, no, db, largo, cada, pri in REGLAS:
         if re.search(dice, texto) and all(e in etq for e in pide) and not (no and re.search(no, texto)):
+            out.append((pri, tipo, db, largo, cada))
+    if _mejora(3106):
+        tipo = POR_ESCENA.get((((it.get("der") or {}).get("escena") or {}).get("nombre")) or "")
+        if tipo and tipo not in [x[1] for x in out]:
+            db, largo, cada, pri = DE_ESCENA[tipo]
             out.append((pri, tipo, db, largo, cada))
     return sorted(out, reverse=True)
 
@@ -213,6 +225,37 @@ def elegir(guion_, hay, los_reales=(), semilla=0):
         if wav:
             out.append(dict(c, wav=wav, de=os.path.basename(ruta)))
     return out
+
+
+def de_graficos(tl, mp, carpeta, fps, pedidos, musica, evitar=(), vol_musica=0.0, log=print):
+    """El sonido de los gráficos y de las frases que se escriben: pedidos = [(TIPO, segundo, segundos)]. En su pista; nunca sobre una voz. {tipo: cuántos}."""
+    import banco_sfx
+    hay, cuenta, t_ = familias(), {}, None
+    st = tl.GetStartFrame()
+    for tipo, t, dura in sorted(pedidos, key=lambda p: p[1]):
+        if tipo not in hay or any(t < b + 0.2 and t + dura > a - 0.2 for a, b in evitar):
+            continue
+        db, antes = DE_GRAFICO.get(tipo, (0.0, 0.0))
+        wav, a = preparar(hay[tipo][0], dura), max(0.0, t - antes)
+        clip = banco_sfx._clip(mp, carpeta, wav) if wav else None
+        if clip is None:
+            continue
+        t_ = t_ or banco_sfx.pista(tl, PISTA_GRAFICOS)
+        if t_ is None:
+            break
+        g = nivel(leer(wav), leer(musica, a, max(1.0, min(3.0, dura))), db=db) + vol_musica
+        r = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": max(1, int(round(dura * banco_sfx._fps_clip(clip, fps))) - 1), "mediaType": 2,
+                                  "trackIndex": t_, "recordFrame": st + int(round(a * fps))}]) or []
+        for x in r:
+            try:
+                x.SetProperty("AudioVolume", round(max(-30.0, min(12.0, g)), 1))
+            except Exception:
+                pass
+        if r:
+            cuenta[tipo] = cuenta.get(tipo, 0) + 1
+    if cuenta:
+        log("  plantilla: el sonido de los gráficos (%s)." % ", ".join("%d %s" % (n, k.lower()) for k, n in sorted(cuenta.items())))
+    return cuenta
 
 
 def poner(tl, mp, carpeta, fps, planos, musica, evitar=(), desde=0.0, items=(), vol_musica=0.0, log=print):

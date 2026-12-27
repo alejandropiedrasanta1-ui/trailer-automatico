@@ -1,0 +1,498 @@
+# -*- coding: utf-8 -*-
+"""
+graficos_mov.py - (27-dic, mejoras 3107 y 3108; la persona: «agrega más motion graphics… a las plantillas») Gráficos en movimiento para las plantillas,
+sin una palabra más: el texto cansa, el movimiento no.
+
+  MARCO (3108)     una línea fina que se dibuja sola alrededor de la imagen, con un icono de línea en medio (dos anillos en la ceremonia, dos copas en la
+                   fiesta, un corazón o una corona en los preparativos), y se va como vino. Uno por capítulo, en un plano tranquilo y sin texto.
+  TRES A LA VEZ (3107)  en la fiesta de un video horizontal, tres instantes distintos entran uno tras otro al golpe de la canción, en tres columnas.
+                   Ahí caben ENTERAS las tomas verticales, que en un video horizontal se veían cortadas a un tercio.
+
+Todo se dibuja aquí (numpy y OpenCV) en un clip con transparencia (ProRes 4444), como los textos en movimiento, y va en su pista encima de las tomas.
+"""
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+
+import rutas
+
+VERSION = 6
+PISTA = "GRAFICOS"
+BLANCO = (246.0, 248.0, 250.0)        # (BGR) blanco apenas cálido
+MARGEN = 0.062                        # del lado corto: lo que el marco se mete hacia dentro
+GRUESO = 0.0030                       # del lado corto: la línea
+ICONO = 0.112                         # del lado corto: el alto del icono
+MARCO_S = (3.0, 5.2)                  # lo que dura el marco: lo que dure su plano, entre esto
+ENTRA_S, SALE_S = 1.05, 0.62
+POR_VIDEO = 3                         # marcos por video; en un reel, uno
+AIRE_S = 0.6                          # aire con un texto
+TRES_COLUMNAS_S = (2.9, 4.6)          # lo que duran las tres columnas
+HUECO = 0.0065                        # del ancho: lo que separa las columnas
+NOTA_TRES = 7                         # la nota que la IA le puso al instante de cada columna, como poco
+SEPARA_S = 1.5                        # de lo que ya sale de esa toma
+MIRADAS = 6                           # las veces que se busca la cara en el trozo de una columna
+CARA_MIN = 0.075                      # …y lo alta que tiene que ser (parte del alto de la toma)
+AIRE_ZOOM = 1.06                      # el acercamiento lento de cada columna
+
+
+def _mejora(n):
+    return rutas.mejora(n)
+
+
+def _expo(x):
+    x = max(0.0, min(1.0, x))
+    return 1.0 if x >= 1.0 else 1.0 - 2.0 ** (-10.0 * x)
+
+
+def _io(x):
+    x = max(0.0, min(1.0, x))
+    return 4 * x ** 3 if x < 0.5 else 1 - (-2 * x + 2) ** 3 / 2
+
+
+# ---------------------------------------------------------------- los iconos: trazos en una caja de 100 x 100
+def _circulo(cx, cy, r, a0=-90.0, vuelta=360.0, n=90):
+    return [(cx + r * math.cos(math.radians(a0 + vuelta * i / n)), cy + r * math.sin(math.radians(a0 + vuelta * i / n))) for i in range(n + 1)]
+
+
+def _curva(*p, n=40):
+    """Una Bézier cúbica (o varias pegadas: 4, 7, 10… puntos)."""
+    out = []
+    for k in range(0, len(p) - 1, 3):
+        a, b, c, d = p[k:k + 4]
+        for i in range(n + 1 if k == 0 else n):
+            t = (i if k == 0 else i + 1) / float(n)
+            u = 1 - t
+            out.append(tuple(u ** 3 * a[j] + 3 * u * u * t * b[j] + 3 * u * t * t * c[j] + t ** 3 * d[j] for j in (0, 1)))
+    return out
+
+
+def _girado(pts, cx, cy, g):
+    c, s = math.cos(math.radians(g)), math.sin(math.radians(g))
+    return [(cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c) for x, y in pts]
+
+
+def _copa(x, g):
+    """Una copa de champán de perfil, girada g grados."""
+    t = [_curva((x - 11, 12), (x - 12, 38), (x - 8, 52), (x, 54), (x + 8, 52), (x + 12, 38), (x + 11, 12)), [(x - 11, 12), (x + 11, 12)],
+         [(x, 54), (x, 84)], [(x - 11, 86), (x + 11, 86)], [(x - 11.3, 27), (x + 11.3, 27)]]
+    return [_girado(q, x, 60, g) for q in t]
+
+
+ICONOS = {
+    # dos anillos enlazados, el de ella con su piedra
+    "anillos": [_circulo(36, 58, 25, 200), _circulo(66, 58, 25, -20, -360), [(57, 31), (62, 22), (70, 22), (75, 31), (66, 41), (57, 31)], [(57, 31), (75, 31)]],
+    "copas": _copa(30, 14) + _copa(70, -14) + [[(50, 2), (50, 9)], [(41, 5), (44, 11)], [(59, 5), (56, 11)]],
+    "corazon": [_curva((50, 86), (18, 62), (6, 46), (6, 32), (6, 16), (20, 8), (32, 10), (41, 11), (47, 18), (50, 26)),
+                _curva((50, 86), (82, 62), (94, 46), (94, 32), (94, 16), (80, 8), (68, 10), (59, 11), (53, 18), (50, 26))],
+    "corona": [[(12, 76), (6, 30), (29, 54), (50, 16), (71, 54), (94, 30), (88, 76), (12, 76)], [(14, 86), (86, 86)], _circulo(50, 11, 4), _circulo(5, 25, 4), _circulo(95, 25, 4)],
+    "estrella": [[(50 + (40 if i % 2 == 0 else 15) * math.sin(math.radians(i * 36)), 50 - (40 if i % 2 == 0 else 15) * math.cos(math.radians(i * 36))) for i in range(11)]],
+    # una paloma de un solo trazo (la ceremonia de un bautizo o unos XV)
+    "paloma": [_curva((8, 34), (26, 30), (38, 38), (48, 50), (58, 30), (74, 16), (94, 12), (90, 34), (80, 48), (68, 56), (70, 72), (54, 84), (34, 80), (40, 74), (42, 70), (40, 64),
+                      (28, 60), (16, 50), (8, 34))],
+}
+
+
+def icono_de(momento, tipo):
+    """Qué icono lleva el marco de cada capítulo, según el evento."""
+    m, boda = str(momento or "").upper(), str(tipo or "").lower().startswith("boda")
+    if m == "IGLESIA":
+        return "anillos" if boda else "paloma"
+    if m == "FIESTA":
+        return "copas" if boda else "estrella"
+    return "corazon" if boda or str(tipo or "").lower() not in ("xv", "quince", "cumpleanos", "cumpleaños") else "corona"
+
+
+def _trazo(lienzo, pts, q, grueso, desde=0.0):
+    """Dibuja de `desde` a `q` (0-1) del largo de la línea, con suavizado."""
+    import cv2
+    import numpy as np
+    if q <= desde + 1e-4 or len(pts) < 2:
+        return
+    p = np.asarray(pts, np.float64)
+    l = np.concatenate([[0.0], np.cumsum(np.hypot(*(p[1:] - p[:-1]).T))])
+    a, b = desde * l[-1], q * l[-1]
+    en = lambda s: np.array([np.interp(s, l, p[:, 0]), np.interp(s, l, p[:, 1])])
+    v = np.vstack([en(a)[None], p[(l > a) & (l < b)], en(b)[None]])
+    cv2.polylines(lienzo, [np.round(v * 16).astype(np.int32)], False, 255, max(1, int(round(grueso))), cv2.LINE_AA, 4)
+
+
+def _del_marco(W, H, abajo=True):
+    """Los dos trazos del marco: salen de los lados del icono y se juntan enfrente. Devuelve (trazos, centro del icono)."""
+    c = min(W, H)
+    m, hueco, x0 = MARGEN * c, ICONO * c * 0.86, W / 2.0
+    y_i, y_o = (H - m, m) if abajo else (m, H - m)
+    izq = [(x0 - hueco, y_i), (m, y_i), (m, y_o), (x0, y_o)]
+    der = [(x0 + hueco, y_i), (W - m, y_i), (W - m, y_o), (x0, y_o)]
+    return [izq, der], (x0, y_i)
+
+
+def cuadro_marco(t, dur, W, H, icono, abajo=True, S=2):
+    """La capa (0-1) del marco en el segundo t. S: a cuántas veces su tamaño se dibuja (para que la línea fina no tiemble)."""
+    import cv2
+    import numpy as np
+    k = min(W, H)
+    capa = np.zeros((H * S, W * S), np.uint8)
+    lados, (cx, cy) = _del_marco(W, H, abajo)
+    sale = _io((t - (dur - SALE_S)) / SALE_S)
+    q = _io((t - 0.18) / ENTRA_S)
+    for pts in lados:
+        _trazo(capa, [(x * S, y * S) for x, y in pts], q, GRUESO * k * S, sale)
+    trazos, e = ICONOS.get(icono) or ICONOS["corazon"], ICONO * k / 100.0
+    largo = [sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(p, p[1:])) for p in trazos]
+    va, suma = _io(t / (ENTRA_S * 0.9)), float(sum(largo)) or 1.0
+    antes = 0.0
+    for p, l in zip(trazos, largo):                  # cada trazo, detrás del anterior, pisándose un poco
+        a, b = 0.72 * antes / suma, 0.72 * antes / suma + 0.28 + 0.72 * l / suma
+        antes += l
+        x = max(0.0, min(1.0, (va - a) / max(1e-6, b - a)))
+        _trazo(capa, [((cx + (px - 50) * e) * S, (cy + (py - 50) * e) * S) for px, py in p], x, GRUESO * k * S * 1.05, _io((t - (dur - SALE_S)) / (SALE_S * 0.8)))
+    return cv2.resize(capa, (W, H), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+
+
+def _escribir(W, H, fps, sale):
+    return subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "%dx%d" % (W, H), "-r", "%g" % fps, "-i", "-", "-c:v", "prores_ks",
+                             "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-qscale:v", "9", "-vendor", "apl0", sale + ".parte.mov"], stdin=subprocess.PIPE,
+                            creationflags=rutas.SIN_VENTANA)
+
+
+def _cerrar(p, sale):
+    p.stdin.close()
+    if p.wait() != 0:
+        raise RuntimeError("no se pudo escribir el gráfico")
+    os.replace(sale + ".parte.mov", sale)
+
+
+def dibujar_marco(n, fps, W, H, sale, icono, abajo=True):
+    """El clip del marco, con una sombra muy leve para que se lea sobre un vestido blanco."""
+    import cv2
+    import numpy as np
+    dur, p, quieto = n / float(fps), _escribir(W, H, fps, sale), None
+    lienzo, k = np.zeros((H, W, 4), np.uint8), min(W, H) / 1080.0
+    for f in range(n):
+        t = f / float(fps)
+        if quieto is not None and ENTRA_S + 0.25 < t < dur - SALE_S - 0.02:
+            p.stdin.write(quieto)
+            continue
+        c = cuadro_marco(t, dur, W, H, icono, abajo)
+        s = cv2.resize(cv2.GaussianBlur(cv2.resize(c, (W // 4, H // 4), interpolation=cv2.INTER_AREA), (0, 0), 2.4 * k), (W, H))
+        sombra = np.minimum(0.45, s * 1.5)
+        a = c * 0.96 + sombra * (1 - c * 0.96)
+        for i in range(3):
+            lienzo[..., i] = np.clip(BLANCO[i] * c * 0.96 / np.maximum(a, 1e-6), 0, 255)
+        lienzo[..., 3] = np.clip(a * 255, 0, 255)
+        b = lienzo.tobytes()
+        if t > ENTRA_S + 0.2:
+            quieto = b if t < dur - SALE_S - 0.02 else None
+        p.stdin.write(b)
+    _cerrar(p, sale)
+
+
+# ---------------------------------------------------------------- tres a la vez
+def _columna(vertical, ancho, alto):
+    """La parte del ancho de la toma que se ve en una columna de ancho x alto."""
+    return min(1.0, (ancho / float(alto)) / (9 / 16.0 if vertical else 16 / 9.0))
+
+
+def _seguir(v, a, dur, ancho, alto, vt, ps, tipo):
+    """([x], cuánto gusta) por dónde va la columna (centro 0-1 en MIRADAS momentos del trozo) siguiendo a los novios o a la festejada, con lo que ya usa el
+    video vertical (vertical.medir y vertical.camino: su cara reconocida, sin partir ninguna). (None, 0) si no se le ve la cara casi todo el trozo."""
+    import numpy as np
+    ver = v.get("horizontal") is False
+    m = vt.medir(v, a, dur, ps, tipo, ia=False)
+    filas = list((m or {}).get("caras") or [])
+    if len(filas) < 3:
+        return None, 0.0
+    suyas = [max([c[4] for c in q if c[5]] or [0.0]) for q in filas]
+    todas = [max([c[4] for c in q] or [0.0]) for q in filas]
+    n = float(len(filas))
+    es_de_ella = sum(1 for x in suyas if x >= CARA_MIN) / n
+    grande = sum(1 for x in todas if x >= 1.7 * CARA_MIN) / n
+    if es_de_ella < 0.6 and grande < 0.8:
+        return None, 0.0
+    cam = None if ver else vt.camino(m, _columna(ver, ancho, alto), dur)
+    if cam is None:
+        xs = [0.5] * MIRADAS
+        if not ver:
+            return None, 0.0
+    elif cam.get("t"):
+        xs = [float(x) for x in np.interp([(k + 0.5) * dur / MIRADAS for k in range(MIRADAS)], [float(t) - (a if cam["t"][0] >= a - 0.01 else 0.0) for t in cam["t"]], cam["c"])]
+    else:
+        xs = [float(cam["fija"])] * MIRADAS
+    return xs, 2.5 * es_de_ella + min(3.0, 14.0 * sorted(todas)[len(todas) // 2])
+
+
+def elegir_tres(items, puestos, dur, sirve, tipo="boda", todos=(), W=1920, H=1080, log=None):
+    """[(toma, segundo, [centros])] tres instantes de la fiesta que no salen ya, de tomas distintas, con la cara dentro de la columna de principio a fin, o
+    None. items: las tomas de la fiesta de verdad; puestos: [(ruta, a, b)] lo que ya se ve; sirve(v, a, b): ¿está nítido ese trozo?; todos: el
+    material entero (de ahí sale cómo son los novios)."""
+    from concurrent.futures import ThreadPoolExecutor
+    import vertical as vt
+    ps = vt.protas(todos or items, tipo)
+    an, cand = (W - 2 * HUECO * W) / 3.0, []
+    for v in items:
+        ia = v.get("ia") or {}
+        for q, x in (ia.get("instantes_dicho") or {}).items():
+            try:
+                t, nota, dice = float(q), float(x[0]), str(x[1] if len(x) > 1 else "")
+            except (TypeError, ValueError, IndexError):
+                continue
+            a = min(max(0.3, t - dur / 2.0), float(v.get("dur") or 0.0) - dur - 0.3)
+            if nota < NOTA_TRES or a < 0.2 or re.search(r"de espaldas|botella|bebida|cerveza|bebiendo", dice, re.I) or not sirve(v, a, a + dur) or \
+                    any(r == v.get("ruta") and a < y + SEPARA_S and a + dur > z - SEPARA_S for r, z, y in puestos):
+                continue
+            cand.append((nota + (1.0 if v.get("horizontal") is False else 0.0) + 0.5 * bool(v.get("prota")), v, a))
+    vistos, mirar = {}, []
+    for nota, v, a in sorted(cand, key=lambda c: -c[0]):
+        if vistos.get(v["ruta"], 0) < 3 and len(mirar) < 36:
+            vistos[v["ruta"]] = vistos.get(v["ruta"], 0) + 1
+            mirar.append((nota, v, a))
+
+    def uno(c):
+        try:
+            return _seguir(c[1], c[2], dur, an, H, vt, ps, tipo)
+        except Exception:
+            return None, 0.0
+    with ThreadPoolExecutor(4) as ex:
+        hecho = list(ex.map(uno, mirar))
+    buenos = sorted(((nota + gusta, v, a, xs) for (nota, v, a), (xs, gusta) in zip(mirar, hecho) if xs), key=lambda c: -c[0])
+    elegir_tres.vistos = [(round(q, 1), v.get("nombre"), round(a, 1)) for q, v, a, _x in buenos]
+    out = []
+    for escena_distinta in (True, False):
+        for _n, v, a, xs in buenos:
+            n_e = ((v.get("der") or {}).get("escena") or {}).get("n")
+            if len(out) < 3 and v["ruta"] not in [o[0]["ruta"] for o in out] and not (
+                    escena_distinta and n_e is not None and n_e in [((o[0].get("der") or {}).get("escena") or {}).get("n") for o in out]):
+                out.append((v, a, xs))
+    if len(out) < 3:
+        if log:
+            log("  plantilla: sin las tres imágenes a la vez: solo hay %d instantes de fiesta que quepan en una columna." % len(out))
+        return None
+    return [out[1], out[0], out[2]]                  # la mejor, en medio
+
+
+def dibujar_tres(tres, n, fps, W, H, sale, golpes=(0.0, 0.5, 1.0)):
+    """Tres columnas que entran una tras otra (la de en medio, desde arriba) en esos segundos, siguen a su gente, respiran un poco y se van en el corte."""
+    import cv2
+    import numpy as np
+    g = int(round(HUECO * W)) // 2 * 2
+    an = (W - 2 * g) // 3
+    xs, dur = [0, an + g, 2 * (an + g)], n / float(fps)
+    lee, tam, donde = [], [], []
+    for v, a, cx in tres:
+        ver = v.get("horizontal") is False
+        parte = _columna(ver, an, H)
+        w2 = int(math.ceil(an * AIRE_ZOOM / parte / 2.0)) * 2
+        h2 = int(round(w2 * (16 / 9.0 if ver else 9 / 16.0) / 2.0)) * 2
+        tam.append((w2, h2))
+        ts = [(k + 0.5) * dur / len(cx) for k in range(len(cx))]
+        x = np.interp(np.arange(n) / float(fps), ts, cx)
+        s = max(3, int(0.45 * fps))                  # la columna no salta de una mirada a otra: se desliza
+        nucleo = np.exp(-0.5 * (np.arange(-3 * s, 3 * s + 1) / float(s)) ** 2)
+        x = np.convolve(np.pad(x, 3 * s, mode="edge"), nucleo / nucleo.sum(), "valid")
+        donde.append((x, parte))
+        lee.append(subprocess.Popen(["ffmpeg", "-v", "error", "-ss", "%.3f" % a, "-t", "%.3f" % (dur + 0.5), "-i", v["ruta"], "-an", "-vf",
+                                     "fps=%g,scale=%d:%d:flags=lanczos" % (fps, w2, h2), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                                    stdout=subprocess.PIPE, creationflags=rutas.SIN_VENTANA))
+    p = _escribir(W, H, fps, sale)
+    ult = [None] * 3
+    try:
+        for f in range(n):
+            t, lienzo = f / float(fps), np.zeros((H, W, 4), np.uint8)
+            for i in range(3):
+                w2, h2 = tam[i]
+                b = lee[i].stdout.read(w2 * h2 * 3)
+                if len(b) == w2 * h2 * 3:
+                    ult[i] = np.frombuffer(b, np.uint8).reshape(h2, w2, 3)
+                if t < golpes[i] - 1e-6 or ult[i] is None:
+                    continue
+                e = _expo((t - golpes[i]) / 0.62)
+                z = 1.0 + (AIRE_ZOOM - 1.0) * (0.15 + 0.85 * min(1.0, (t - golpes[i]) / max(0.5, dur - golpes[i])))
+                ch = min(h2, h2 / z)                 # lo que se ve de alto y de ancho, acercándose despacio
+                cw = ch * an / float(H)
+                x0 = max(0.0, min(w2 - cw, donde[i][0][f] * w2 - cw / 2.0))
+                y0 = (h2 - ch) * (0.5 if tres[i][0].get("horizontal") is False else 0.35)
+                M = np.array([[an / cw, 0, -x0 * an / cw], [0, H / ch, -y0 * H / ch]], np.float32)
+                col = cv2.warpAffine(ult[i], M, (an, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                corre = int(round((1.0 - e) * H)) * (-1 if i == 1 else 1)      # la de en medio baja; las otras suben
+                ya, yb = max(0, corre), min(H, H + corre)
+                if yb > ya:
+                    lienzo[ya:yb, xs[i]:xs[i] + an, :3] = col[ya - corre:yb - corre]
+                    lienzo[ya:yb, xs[i]:xs[i] + an, 3] = 255
+            for j, x in enumerate((an, 2 * an + g)):     # las líneas blancas entre columnas crecen con cada una que entra
+                q = int(round(_expo((t - golpes[j + 1]) / 0.7) * H / 2.0)) if t >= golpes[j + 1] else 0
+                if q > 0:
+                    lienzo[H // 2 - q:H // 2 + q, x:x + g] = (int(BLANCO[0]), int(BLANCO[1]), int(BLANCO[2]), 255)
+            p.stdin.write(lienzo.tobytes())
+    finally:
+        for q in lee:
+            try:
+                q.kill()
+            except Exception:
+                pass
+    _cerrar(p, sale)
+
+
+# ---------------------------------------------------------------- en la línea
+def _carpeta():
+    d = os.path.join(rutas.DATOS, "textos_mov")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _hecho(clave, hacer):
+    """El clip ya dibujado con esa clave, o recién hecho."""
+    f = os.path.join(_carpeta(), "graf_" + hashlib.md5(json.dumps([VERSION] + list(clave)).encode("utf-8")).hexdigest() + ".mov")
+    if not os.path.isfile(f):
+        hacer(f)
+    return f
+
+
+# cada marco, sobre lo que su icono dice: los anillos en los votos, las copas en el brindis (VISTO: «copas» sobre la bendición en la casa no cuadra)
+DONDE = {"IGLESIA": ("votos y anillos", "ceremonia", "salida de la iglesia", "entrada a la iglesia"), "FIESTA": ("brindis", "vals", "primer baile", "baile", "pastel"),
+         "MAQUILLAJE": ("preparativos",)}
+
+
+def de_plantilla(ar, tl, mp, root, info, fps, con_toma, tipo, items, log=print):
+    """Los gráficos de una plantilla automática ya armada: mira qué se ve en cada plano, busca su sitio y los pone. [(que, segundo, segundos, [golpes])]."""
+    import reparto
+    import textos_movimiento
+    st, vertical = tl.GetStartFrame(), bool(info.get("vertical", True))
+    W, H = (1080, 1920) if vertical else (1920, 1080)
+    textos_movimiento._YA["vertical"] = vertical
+    planos, ocupa = [], []
+    for x, it, s0, dur in con_toma:
+        n_e = ((it or {}).get("der") or {}).get("escena") or {}
+        casa = it.get("momento") == "FIESTA" and n_e.get("nombre") in reparto.ANTES
+        planos.append({"a": x.GetStart() - st, "b": x.GetEnd() - st, "mom": "CASA" if casa else it.get("momento"), "escena": n_e.get("nombre"), "ruta": it.get("ruta"),
+                       "s0": float(s0), "dur": float(dur), "it": it, "nota": reparto._dicho(it, float(s0) + float(dur) / 2.0 - 0.5)})
+    planos.sort(key=lambda q: q["a"])
+    for t in range(2, int(tl.GetTrackCount("video") or 1) + 1):
+        for x in tl.GetItemListInTrack("video", t) or []:
+            ocupa.append((x.GetStart() - st, x.GetEnd() - st))
+    for h in info.get("planos") or []:
+        if h.get("foto_intro"):
+            ocupa.append((int(float(h["ini"]) * fps), int(float(h["fin"]) * fps)))
+    aire = int(AIRE_S * fps)
+    libre = lambda a, b: all(b <= p - aire or a >= q + aire for p, q in ocupa)
+    # el avance del principio no lleva marco: ahí el día aún no va en orden
+    orden = {m: k for k, m in enumerate(ar.ORDEN_DIA)}
+    ini, visto = 0, [q for q in planos if q["mom"] in orden]
+    for k in range(1, len(visto)):
+        if orden[visto[k]["mom"]] < orden[visto[k - 1]["mom"]]:
+            ini = visto[k]["a"]
+    tres = None
+    if not vertical and _mejora(3107) and info.get("fiesta_entra") is not None:
+        tres = _donde_tres(planos, info, fps, libre, items, tipo, W, H, log)
+    if not tres and not _mejora(3108):
+        return []
+    carpeta = ar._carpeta(mp, ar._carpeta(mp, root, "06 EFECTOS"), "GRAFICOS EN MOVIMIENTO")
+    return poner(tl, mp, carpeta, fps, [q for q in planos if q["a"] >= ini], W, H, tipo, libre, tres, log)
+
+
+def _donde_tres(planos, info, fps, libre, items, tipo, W, H, log):
+    """Dónde y con qué van las tres imágenes a la vez: en la fiesta, de corte a corte, donde los planos de debajo son los más flojos. None si no caben."""
+    import reparto
+    t_f, hasta = float(info["fiesta_entra"]) * fps, max(q["b"] for q in planos)
+    fiesta = [q for q in planos if q["a"] >= t_f - 2]
+    largo, mejor = hasta - t_f, None
+    for i, q in enumerate(fiesta):
+        n = 0
+        for j in range(i, len(fiesta)):
+            n = fiesta[j]["b"] - q["a"]
+            if n > TRES_COLUMNAS_S[1] * fps:
+                break
+            if n < TRES_COLUMNAS_S[0] * fps or not libre(q["a"], q["a"] + n):
+                continue
+            donde = (q["a"] - t_f) / float(largo or 1)
+            if not 0.18 <= donde <= 0.80:
+                continue
+            tapa = fiesta[i:j + 1]
+            v = -sum(max(0.0, 0.4 + p["nota"]) for p in tapa) - 1.6 * sum(1 for p in tapa if p["escena"] in ("ramo", "entrada a la recepción", "pastel")) - 1.2 * abs(donde - 0.45)
+            if mejor is None or v > mejor[0]:
+                mejor = (v, q["a"], n, {p["a"] for p in tapa})
+    if mejor is None:
+        return None
+    _v, a, n, tapa = mejor
+    g = sorted(float(x) * fps for p in ((info.get("ritmo") or {}).get("partes") or [{"desde": 0.0, "golpes": (info.get("ritmo") or {}).get("golpes") or []}])
+               for x in [float(p.get("desde") or 0.0) + float(y) for y in p.get("golpes") or []])
+    entra = [0.0]
+    for x in g:
+        if len(entra) < 3 and (x - a) / fps >= entra[-1] + 0.40 and (x - a) / fps < n / float(fps) - 1.2:
+            entra.append((x - a) / float(fps))
+    while len(entra) < 3:
+        entra.append(entra[-1] + 0.5)
+    dur = n / float(fps)
+    de_verdad = [v for v in items if v.get("tipo") == "video" and v.get("momento") == "FIESTA" and not v.get("descartar") and v.get("ruta") and
+                 (reparto._del_dia(v) or ("",))[0] not in reparto.ANTES and os.path.isfile(v["ruta"])]
+    puestos = [(q["ruta"], q["s0"], q["s0"] + q["dur"]) for q in planos if q["a"] not in tapa]
+
+    def sirve(v, x, y):
+        r = reparto._nitidos(v, [(x, y)])
+        return bool(r) and sum(q - p for p, q in r) >= 0.8 * (y - x)
+    tomas = elegir_tres(de_verdad, puestos, dur, sirve, tipo, items, W, H, log)
+    return {"desde": a, "n": n, "tomas": tomas, "golpes": entra} if tomas else None
+
+
+def donde_marcos(planos, libre, fps, vertical, total):
+    """[(cuadro, cuadros, momento)] uno por capítulo, sobre la escena que dice su icono (DONDE), de corte en adelante y sin texto encima. Puede seguir sobre
+    varios planos seguidos de esa escena: la imagen cambia y el marco se queda."""
+    out, tope = [], 1 if vertical else POR_VIDEO if total >= 90 else 2
+    for m in ("IGLESIA", "FIESTA", "MAQUILLAJE"):
+        mejor = None
+        for k, q in enumerate(planos):
+            if q["mom"] != m or (k and planos[k - 1]["escena"] == q["escena"] and planos[k - 1]["mom"] == m and planos[k - 1]["b"] >= q["a"] - 1 and
+                                 q["b"] - q["a"] < MARCO_S[0] * fps):
+                continue
+            fin = q["b"]
+            for p in planos[k + 1:]:
+                if p["mom"] != m or p["escena"] != q["escena"] or p["a"] > fin + 1 or fin - q["a"] >= MARCO_S[1] * fps:
+                    break
+                fin = p["b"]
+            n = int(min(fin - q["a"], MARCO_S[1] * fps))
+            if n < MARCO_S[0] * fps or not libre(q["a"], q["a"] + n):
+                continue
+            gusta = DONDE[m].index(q["escena"]) if q["escena"] in DONDE[m] else len(DONDE[m])
+            v = -2.0 * gusta + n / float(fps) + 0.5 * q["nota"]
+            if mejor is None or v > mejor[0]:
+                mejor = (v, q["a"], n)
+        if mejor:
+            out.append((mejor[1], mejor[2], m))
+    return sorted(out[:tope])
+
+
+def poner(tl, mp, carpeta, fps, planos, W, H, tipo, libre, tres=None, log=print):
+    """Pone los marcos y las tres columnas en su pista. planos: [{a, b, mom, limpio, lento, prota}] en cuadros; tres: {"desde", "n", "tomas", "golpes"}.
+    Devuelve [(que, segundo, segundos)] de lo puesto."""
+    cola, vertical = [], H > W
+    total = max([q["b"] for q in planos] or [0]) / float(fps)
+    if tres:
+        cola.append(("tres a la vez", tres["desde"], tres["n"], _hecho(
+            ["tres", W, H, fps, tres["n"], [round(g, 3) for g in tres["golpes"]], [[v.get("ruta"), round(a, 2), [round(y, 3) for y in x]] for v, a, x in tres["tomas"]]],
+            lambda f: dibujar_tres(tres["tomas"], tres["n"], fps, W, H, f, tres["golpes"]))))
+    if _mejora(3108):
+        ocupa = [(c[1], c[1] + c[2]) for c in cola]
+        for a, n, m in donde_marcos(planos, lambda x, y: libre(x, y) and all(y <= p or x >= q for p, q in ocupa), fps, vertical, total):
+            ic = icono_de(m, tipo)
+            cola.append(("marco con %s" % ic, a, n, _hecho(["marco", W, H, fps, n, ic], lambda f, n=n, ic=ic: dibujar_marco(n, fps, W, H, f, ic))))
+    if not cola:
+        return []
+    tl.AddTrack("video")
+    pt = tl.GetTrackCount("video")
+    tl.SetTrackName("video", pt, PISTA)
+    st, out, antes = tl.GetStartFrame(), [], mp.GetCurrentFolder()
+    mp.SetCurrentFolder(carpeta)
+    try:
+        for que, a, n, f in cola:
+            c = (mp.ImportMedia([f]) or [None])[0]
+            y = c and mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": 0, "endFrame": n - 1, "mediaType": 1, "trackIndex": pt, "recordFrame": st + a}])
+            if y:
+                out.append((que, a / float(fps), n / float(fps), list(tres["golpes"]) if que.startswith("tres") else []))
+    finally:
+        if antes:
+            mp.SetCurrentFolder(antes)
+    if out:
+        log("  plantilla: gráficos en movimiento (%s)." % ", ".join("%s a los %.1f s" % (q, t) for q, t, _d, _g in out))
+    return out

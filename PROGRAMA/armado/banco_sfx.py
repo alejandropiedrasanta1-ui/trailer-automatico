@@ -534,7 +534,7 @@ def _claro_para(tl, c, fps):
 
 
 def disenar(tl, mp, carpeta, fps, duracion_s, transiciones=(), titulo=None, fiesta=None, final=None,
-            fotos=(), evitar=(), log=print, golpes=None):
+            fotos=(), evitar=(), log=print, golpes=None, fiesta_suave=False):
     """La capa de diseño sonoro del video automático. Todo en cuadros desde el inicio de la línea:
       transiciones: [(cuadro del corte, motivo)] (build_trailers.transiciones: «lento», «suave», «luz», «foto»,
                     «capitulo»...); titulo: donde entra el nombre; fiesta: el corte a la fiesta; final: donde empieza
@@ -573,7 +573,7 @@ def disenar(tl, mp, carpeta, fps, duracion_s, transiciones=(), titulo=None, fies
         if t2 and poner(tl, mp, carpeta, t2, "riser", fiesta, fps, [], al="fin", largo_max=3.0, golpes=golpes,
                         evitar=evitar):
             cuenta["riser"] = cuenta.get("riser", 0) + 1
-        uno("golpe", fiesta)
+        uno("golpe", fiesta, **({"nivel": "golpe_suave", "grave": True} if fiesta_suave else {}))      # (3106) si la canción no cambia ahí, menos
     if final is not None:
         uno("golpe", final, nivel="golpe_suave", grave=True)
     # 2) la cámara lenta entra con un golpe grave suave (el «bwaam» de las películas)
