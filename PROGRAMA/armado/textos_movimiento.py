@@ -261,7 +261,28 @@ def _a_mano(txt, vistas, W, H, caras=()):
             _pega(c, m, x0 + x, y - base)
         capas.append(c)
         tramos.append((x0 - 0.30 * tam, x0 + a + 0.45 * tam, y))
-    return {"capas": capas, "x": tramos, "tam": tam, "nota": _q, "fuerza": float(min(0.88, max(0.45, 0.45 + (luz - 0.35) * 0.95))), "luz": luz, "sitio": sitio}
+    return {"capas": capas, "x": tramos, "tam": tam, "nota": _q, "fuerza": float(min(0.88, max(0.45, 0.45 + (luz - 0.35) * 0.95))), "luz": luz, "sitio": sitio, "lineas": lineas}
+
+
+def al_doble(que, W, H, e):
+    """Lo mismo que decidió _a_mano o _detras para un video de W x H, para dibujarlo `e` veces más grande: el mismo sitio, el mismo grosor y los mismos tiempos,
+    con las letras hechas a ese tamaño (27-dic: en un video en 4K, DaVinci agrandaba las de 1080)."""
+    import numpy as np
+    if e == 1:
+        return que
+    q = dict(que)
+    if "capas" in que:
+        q.update(capas=[], x=[(a * e, b * e, y * e) for a, b, y in que["x"]], tam=que["tam"] * e)
+        for txt, (a, _b, y) in zip(que["lineas"], q["x"]):
+            ms, _an, base = _letras(txt, MANO, q["tam"], gordo=2 * e)
+            c = np.zeros((H * e, W * e), np.float32)
+            for m, x in ms:
+                _pega(c, m, a + 0.30 * q["tam"] + x, y - base)
+            q["capas"].append(c)
+        return q
+    ms, an, base = _letras(que["gran"], GRANDE, 330 * min(W, H) / 1080.0 * e)
+    q.update(letras=ms, an=an, base=base, cy=que["cy"] * e, alto=que["alto"] * e)
+    return q
 
 
 def _detras(partes, vistas, W, H, caras=(), cajas=()):
@@ -320,7 +341,7 @@ def _detras(partes, vistas, W, H, caras=(), cajas=()):
     if mejor is None:
         return None
     _q, cy, cubre, peor, lado, fl = mejor
-    return {"letras": ms, "an": an, "base": base, "z": z, "cy": cy * H, "alto": alto, "tapado": cubre, "peor": peor, "mano": mano, "fino": fino, "lado": lado, "fino_lado": fl,
+    return {"gran": gran.upper(), "letras": ms, "an": an, "base": base, "z": z, "cy": cy * H, "alto": alto, "tapado": cubre, "peor": peor, "mano": mano, "fino": fino, "lado": lado, "fino_lado": fl,
             "luz": float(np.mean([np.percentile(g[max(0, int((cy * H - 259 * k) * ey)):max(2, int((cy * H + 130 * k) * ey))], 75) for g, _a, _l in vistas]))}
 
 
@@ -330,12 +351,27 @@ def _encima(C, A, gris, a):
     return (gris * a + C * A * (1 - a)) / (n + 1e-6), n
 
 
+def en_orden(hacer, n, hilos=4):
+    """hacer(0), hacer(1)… hacer(n - 1), en su orden y calculando `hilos` a la vez (numpy y OpenCV sueltan el candado mientras trabajan)."""
+    import collections
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max(1, min(hilos, (os.cpu_count() or 4) // 2))) as ex:
+        cola = collections.deque()
+        for f in range(n):
+            cola.append(ex.submit(hacer, f))
+            if len(cola) > hilos:
+                yield cola.popleft().result()
+        while cola:
+            yield cola.popleft().result()
+
+
 def dibujar(que, n, fps, W, H, sale, huecos=None):
     """El clip con transparencia (ProRes 4444). que: lo de _a_mano o _detras; huecos: función cuadro -> gente (0-1) que va delante. Solo calcula la
     zona del texto, y los cuadros en que nada se mueve se repiten (la pantalla entera en cada cuadro: 67 s por frase; así, 3)."""
     import cv2
     import numpy as np
     k, dur, escrito = min(W, H) / 1080.0, n / float(fps), "capas" in que
+    gordo = 2 * max(1, int(round(k)))                    # (el engorde de la letra es de 1 px en 1080: en 4K, de 2)
     if escrito:
         ys, m_ = [y for _a, _b, y in que["x"]], 150 * k
         R = (int(max(0, min(ys) - que["tam"] - m_)), int(min(H, max(ys) + que["tam"] * 0.6 + m_)), int(max(0, min(a for a, _b, _y in que["x"]) - m_)), int(min(W, max(b for _a, b, _y in que["x"]) + m_)))
@@ -344,8 +380,8 @@ def dibujar(que, n, fps, W, H, sale, huecos=None):
         capas = [c[R[0]:R[1], R[2]:R[3]] for c in que["capas"]]
         quieto = (max(i + d for i, d in zip(ini, dl)) + 0.05, dur - 0.72)
     else:
-        mano, am, bm = _letras(que["mano"], MANO, 172 * k, gordo=2)
-        fino, af, bf = _letras(que["fino"].upper(), FINA, 30 * k, 0.42, 1) if que["fino"] else ([], 0, 0)
+        mano, am, bm = _letras(que["mano"], MANO, 172 * k, gordo=gordo)
+        fino, af, bf = _letras(que["fino"].upper(), FINA, 30 * k, 0.42, gordo // 2) if que["fino"] else ([], 0, 0)
         x_m, y_m = W * 0.065 if que["lado"] == "izq" else W * 0.935 - am, que["cy"] - que["alto"] / 2 - 30 * k
         R = (int(max(0, y_m - 230 * k)), int(min(H, que["cy"] + que["alto"] / 2 + 150 * k)), 0, W)
         capa_m = np.zeros((R[1] - R[0], W), np.float32)
@@ -355,17 +391,19 @@ def dibujar(que, n, fps, W, H, sale, huecos=None):
         quieto = (9e9, 0)
     h, w = R[1] - R[0], R[3] - R[2]
     X, Y = np.arange(R[2], R[3], dtype=np.float32)[None, :], np.arange(R[0], R[1], dtype=np.float32)[:, None]
-    lienzo, ultimo = np.zeros((H, W, 4), np.uint8), None
+    lienzo = np.zeros((H, W, 4), np.uint8)
 
     def blur(m, s):
         return cv2.resize(cv2.GaussianBlur(cv2.resize(m, (w // 4, h // 4), interpolation=cv2.INTER_AREA), (0, 0), max(0.6, s / 4.0)), (w, h))
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % (W, H), "-r", "%g" % fps, "-i", "-", "-c:v", "prores_ks",
-                          "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0", sale + ".parte.mov"], stdin=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
-    for f in range(n):
+                          "-profile:v", "4444", "-pix_fmt", "yuva444p10le"] + (["-qscale:v", "9"] if k > 1 else []) + ["-vendor", "apl0", sale + ".parte.mov"],
+                         stdin=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
+
+    def cuadro(f):
+        """La zona del texto en ese cuadro (gris con transparencia), o None si es la misma que la de antes."""
         t = f / float(fps)
-        if ultimo is not None and quieto[0] < t < quieto[1]:
-            p.stdin.write(ultimo)
-            continue
+        if f and quieto[0] < t < quieto[1]:
+            return None
         C, A, va = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32), _io((t - (dur - 0.70)) / 0.62)
         if escrito:
             capa, luz, r, s = np.zeros((h, w), np.float32), None, 50 * k, que["fuerza"]
@@ -399,10 +437,12 @@ def dibujar(que, n, fps, W, H, sale, huecos=None):
             s = min(0.85, max(0.42, 0.42 + (que["luz"] - 0.35) * 0.9))
             C, A = _encima(C, A, 6.0, np.minimum(0.9, blur(capa, 30 * k) * 1.12 * s + blur(capa, 8 * k) * 1.5 * s))
             C, A = _encima(C, A, 252.0, capa)
-        lienzo[R[0]:R[1], R[2]:R[3], :3] = np.clip(C, 0, 255).astype(np.uint8)[..., None]
-        lienzo[R[0]:R[1], R[2]:R[3], 3] = np.clip(A * 255, 0, 255).astype(np.uint8)
-        ultimo = lienzo.tobytes()
-        p.stdin.write(ultimo)
+        C = np.clip(C, 0, 255).astype(np.uint8)
+        return cv2.merge([C, C, C, np.clip(A * 255, 0, 255).astype(np.uint8)])
+    for z in en_orden(cuadro, n):
+        if z is not None:
+            lienzo[R[0]:R[1], R[2]:R[3]] = z
+        p.stdin.write(memoryview(lienzo).cast("B"))
     p.stdin.close()
     if p.wait() != 0:
         raise RuntimeError("no se pudo escribir el texto")
@@ -418,15 +458,16 @@ def _candidatos(planos, a, d, minimo, vale=None):
     return sorted(out, key=lejos)[:5]
 
 
-def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None):
-    """{mov, a, n, estilo, dice} de la frase que iba en los cuadros [a, a+d), dentro de UN plano y sin tapar una cara; None si no hay dónde. planos: ver _debajo."""
+def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None, e=1):
+    """{mov, a, n, estilo, dice} de la frase que iba en los cuadros [a, a+d), dentro de UN plano y sin tapar una cara; None si no hay dónde. planos: ver _debajo.
+    e: se decide todo en W x H y se dibuja e veces más grande (2 en un video en 4K)."""
     import cv2
     import numpy as np
     carpeta = os.path.join(rutas.DATOS, "textos_mov")
     os.makedirs(carpeta, exist_ok=True)
 
     def ruta(que):
-        return os.path.join(carpeta, hashlib.md5(json.dumps([VERSION, txt, que, W, H, fps], sort_keys=True).encode("utf-8")).hexdigest() + ".mov")
+        return os.path.join(carpeta, hashlib.md5(json.dumps([VERSION, txt, que, W * e, H * e, fps], sort_keys=True).encode("utf-8")).hexdigest() + ".mov")
 
     def mira(i0, n, xs, ademas=()):
         cs = sorted({i0 + int(n * x) for x in xs} | set(ademas))
@@ -468,7 +509,7 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None):
                 _YA["sitio"] = q["sitio"]
                 sale = ruta(["mano", [round(x) for x in q["x"][0]], round(q["fuerza"], 2), n])
                 if not os.path.isfile(sale):
-                    dibujar(q, n, fps, W, H, sale)
+                    dibujar(al_doble(q, W, H, e), n, fps, W * e, H * e, sale)
                 return {"mov": sale, "a": i0, "n": n, "estilo": "a mano", "dice": vistas_}
             sale = ruta(["detras", p["ruta"], round(p["s0"], 2), round(p["vel"], 3), i0 - p["a"], n, round(q["cy"], 1), q["lado"], q["fino_lado"]])
             if not os.path.isfile(sale):
@@ -478,8 +519,8 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None):
                 def huecos(f):
                     j = min(len(cs) - 2, f // 3)
                     w = (f - cs[j]) / float(max(1, cs[j + 1] - cs[j]))
-                    return cv2.resize(np.clip(ge[j] * (1 - w) + ge[j + 1] * w, 0, 1), (W, H))
-                dibujar(q, n, fps, W, H, sale, huecos)
+                    return cv2.resize(np.clip(ge[j] * (1 - w) + ge[j + 1] * w, 0, 1), (W * e, H * e))
+                dibujar(al_doble(q, W, H, e), n, fps, W * e, H * e, sale, huecos)
             _YA["grandes"] += 1
             return {"mov": sale, "a": i0, "n": n, "estilo": "detrás de ellos", "dice": "tapada un %d %%; %s" % (round(q["tapado"] * 100), vistas_)}
     # (27-dic, mejora 3102) en un reel los planos duran 1 o 2 s: la frase cruza los cortes, y se mira también justo después de cada uno
@@ -495,7 +536,7 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None):
             _YA["sitio"] = q["sitio"]
             sale = ruta(["mano", [round(x) for x in q["x"][0]], round(q["fuerza"], 2), n])
             if not os.path.isfile(sale):
-                dibujar(q, n, fps, W, H, sale)
+                dibujar(al_doble(q, W, H, e), n, fps, W * e, H * e, sale)
             return {"mov": sale, "a": i0, "n": n, "estilo": "a mano", "dice": "cruza %d cortes; %d caras miradas, ninguna debajo" % (sum(i0 < q_["a"] < i0 + n for q_ in planos), max([len(x or ()) for x in v[2]] or [0]))}
     return None
 
@@ -578,7 +619,9 @@ def con(como_siempre, root, carpeta_de, con_toma, fps, log=print, vertical=False
         try:
             if len(_YA["puestos"]) >= _YA["tope"]:
                 return False
-            clave = hashlib.md5(json.dumps([VERSION, p1, int(a), int(d), W, fps, _YA["grandes"], _YA["puestos"], [[q["a"], q["b"], q["ruta"], round(q["s0"], 2), round(q["vel"], 3), q["limpio"], q["zoom"]]
+            import preajuste
+            e = preajuste.doble(tl, vertical)
+            clave = hashlib.md5(json.dumps([VERSION, p1, int(a), int(d), W * e, fps, _YA["grandes"], _YA["puestos"], [[q["a"], q["b"], q["ruta"], round(q["s0"], 2), round(q["vel"], 3), q["limpio"], q["zoom"]]
                                                                                                                   for q in planos]]).encode("utf-8")).hexdigest()
             r = _memoria(clave)
             if r and (r.get("no") or os.path.isfile(r.get("mov") or "")):
@@ -587,7 +630,7 @@ def con(como_siempre, root, carpeta_de, con_toma, fps, log=print, vertical=False
                     _YA["puestos"].append((r["a"], r["a"] + r["n"]))
                     _YA["grandes"] += r["estilo"] != "a mano"
             else:
-                r = hacer(p1, int(a), int(d), planos, fps, W, H, vale)
+                r = hacer(p1, int(a), int(d), planos, fps, W, H, vale, e)
                 _memoria(clave, r or {"no": True})
             if r is None:
                 log("  plantilla: «%s» no sale: no hay un plano donde no tape una cara." % p1)

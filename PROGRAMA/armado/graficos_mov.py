@@ -60,6 +60,12 @@ def _mejora(n):
     return rutas.mejora(n)
 
 
+def _doble(tl, vertical=False):
+    """2 si ese video sale en 4K (se dibuja al doble, con el mismo aspecto); si no, 1."""
+    import preajuste
+    return preajuste.doble(tl, vertical)
+
+
 def _expo(x):
     x = max(0.0, min(1.0, x))
     return 1.0 if x >= 1.0 else 1.0 - 2.0 ** (-10.0 * x)
@@ -147,11 +153,13 @@ def _del_marco(W, H, abajo=True):
     return [izq, der], (x0, y_i)
 
 
-def cuadro_marco(t, dur, W, H, icono, abajo=True, S=2):
-    """La capa (0-1) del marco en el segundo t. S: a cuántas veces su tamaño se dibuja (para que la línea fina no tiemble)."""
+def cuadro_marco(t, dur, W, H, icono, abajo=True, S=None):
+    """La capa (0-1) del marco en el segundo t. S: a cuántas veces su tamaño se dibuja (para que la línea fina no tiemble). En 4K, a su tamaño: es el MISMO
+    lienzo de donde sale el de 1080, sin encoger."""
     import cv2
     import numpy as np
     k = min(W, H)
+    S = S or (1 if k > 1080 else 2)
     capa = np.zeros((H * S, W * S), np.uint8)
     lados, (cx, cy) = _del_marco(W, H, abajo)
     sale = _io((t - (dur - SALE_S)) / SALE_S)
@@ -167,7 +175,7 @@ def cuadro_marco(t, dur, W, H, icono, abajo=True, S=2):
         antes += l
         x = max(0.0, min(1.0, (va - a) / max(1e-6, b - a)))
         _trazo(capa, [((cx + (px - 50) * e) * S, (cy + (py - 50) * e) * S) for px, py in p], x, GRUESO * k * S * 1.05, _io((t - (dur - SALE_S)) / (SALE_S * 0.8)))
-    return cv2.resize(capa, (W, H), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+    return (capa if S == 1 else cv2.resize(capa, (W, H), interpolation=cv2.INTER_AREA)).astype(np.float32) / 255.0
 
 
 def _escribir(W, H, fps, sale):
@@ -183,28 +191,41 @@ def _cerrar(p, sale):
     os.replace(sale + ".parte.mov", sale)
 
 
-def dibujar_marco(n, fps, W, H, sale, icono, abajo=True):
-    """El clip del marco, con una sombra muy leve para que se lea sobre un vestido blanco."""
+def _pintar(lienzo, c, donde, k):
+    """La capa c (0-1) en blanco sobre el lienzo, con una sombra muy leve para que se lea sobre un vestido blanco; solo en las zonas `donde` [(y0, y1, x0, x1)],
+    que tienen que llevar dentro todo lo dibujado (en 4K, la pantalla entera eran 0,5 s por cuadro)."""
     import cv2
     import numpy as np
-    dur, p, quieto = n / float(fps), _escribir(W, H, fps, sale), None
+    for y0, y1, x0, x1 in donde:
+        q = c[y0:y1, x0:x1]
+        h, w = q.shape
+        s = cv2.resize(cv2.GaussianBlur(cv2.resize(q, (w // 4, h // 4), interpolation=cv2.INTER_AREA), (0, 0), 2.4 * k), (w, h))
+        q = q * 0.96
+        a = q + np.minimum(0.45, s * 1.5) * (1 - q)
+        r = q / np.maximum(a, 1e-6)
+        lienzo[y0:y1, x0:x1] = cv2.merge([np.minimum(255.0, BLANCO[0] * r), np.minimum(255.0, BLANCO[1] * r), np.minimum(255.0, BLANCO[2] * r), a * 255.0]).astype(np.uint8)
+
+
+def _orilla(W, H, k):
+    """Las zonas donde cae el marco, con su sombra y su icono: arriba y abajo enteras, y los dos lados. A múltiplos de 4."""
+    c = min(W, H)
+    m = MARGEN * c + 48 * k
+    y, x = int(math.ceil((m + ICONO * c / 2.0) / 8)) * 8, int(math.ceil(m / 8)) * 8
+    return [(0, y, 0, W), (H - y, H, 0, W), (y, H - y, 0, x), (y, H - y, W - x, W)]
+
+
+def dibujar_marco(n, fps, W, H, sale, icono, abajo=True):
+    """El clip del marco: se dibuja solo, se queda quieto y se va como vino."""
+    import numpy as np
+    dur, p, quieto = n / float(fps), _escribir(W, H, fps, sale), False
     lienzo, k = np.zeros((H, W, 4), np.uint8), min(W, H) / 1080.0
+    donde = _orilla(W, H, k)
     for f in range(n):
         t = f / float(fps)
-        if quieto is not None and ENTRA_S + 0.25 < t < dur - SALE_S - 0.02:
-            p.stdin.write(quieto)
-            continue
-        c = cuadro_marco(t, dur, W, H, icono, abajo)
-        s = cv2.resize(cv2.GaussianBlur(cv2.resize(c, (W // 4, H // 4), interpolation=cv2.INTER_AREA), (0, 0), 2.4 * k), (W, H))
-        sombra = np.minimum(0.45, s * 1.5)
-        a = c * 0.96 + sombra * (1 - c * 0.96)
-        for i in range(3):
-            lienzo[..., i] = np.clip(BLANCO[i] * c * 0.96 / np.maximum(a, 1e-6), 0, 255)
-        lienzo[..., 3] = np.clip(a * 255, 0, 255)
-        b = lienzo.tobytes()
-        if t > ENTRA_S + 0.2:
-            quieto = b if t < dur - SALE_S - 0.02 else None
-        p.stdin.write(b)
+        if not (quieto and ENTRA_S + 0.25 < t < dur - SALE_S - 0.02):
+            _pintar(lienzo, cuadro_marco(t, dur, W, H, icono, abajo), donde, k)
+            quieto = ENTRA_S + 0.2 < t < dur - SALE_S - 0.02
+        p.stdin.write(memoryview(lienzo).cast("B"))
     _cerrar(p, sale)
 
 
@@ -357,9 +378,17 @@ def dibujar_tres(tres, n, fps, W, H, sale, golpes=(0.0, 0.5, 1.0)):
         s = max(3, int(0.45 * fps))                  # la columna no salta de una mirada a otra: se desliza
         nucleo = np.exp(-0.5 * (np.arange(-3 * s, 3 * s + 1) / float(s)) ** 2)
         x = np.convolve(np.pad(x, 3 * s, mode="edge"), nucleo / nucleo.sum(), "valid")
-        donde.append((x, parte))
+        # de una toma acostada solo se lee lo que la columna llega a enseñar (en 4K, la toma entera eran 28 MB por cuadro y columna)
+        i0, wl, fx, corta, iw = 0.0, w2, 1.0, "", int(v.get("ancho") or 0)
+        if not ver and iw >= 1280 and iw > int(v.get("alto") or iw):
+            r, bordes = iw / float(w2), [max(0.0, min(w2 - an, q * w2 - an / 2.0)) for q in x]
+            c0 = max(0, int((min(bordes) - 8) * r) // 2 * 2)
+            cw = min(iw - c0, int((max(bordes) + an * AIRE_ZOOM + 8) * r - c0) // 2 * 2 + 2)
+            i0, wl, corta = c0 / r, int(round(cw / r)), ",crop=%d:ih:%d:0" % (cw, c0)
+            fx = wl * r / cw                         # (el redondeo de su ancho, para que nada se corra ni medio píxel)
+        donde.append((x, parte, i0, wl, fx))
         lee.append(subprocess.Popen(["ffmpeg", "-v", "error", "-ss", "%.3f" % a, "-t", "%.3f" % (dur + 0.5), "-i", v["ruta"], "-an", "-vf",
-                                     "fps=%g,scale=%d:%d:flags=lanczos" % (fps, w2, h2), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                                     "fps=%g%s,scale=%d:%d:flags=lanczos" % (fps, corta, wl, h2), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
                                     stdout=subprocess.PIPE, creationflags=rutas.SIN_VENTANA))
     p = _escribir(W, H, fps, sale)
     ult = [None] * 3
@@ -367,17 +396,18 @@ def dibujar_tres(tres, n, fps, W, H, sale, golpes=(0.0, 0.5, 1.0)):
         for f in range(n):
             t, lienzo = f / float(fps), np.zeros((H, W, 4), np.uint8)
             for i in range(3):
-                w2, h2 = tam[i]
-                b = lee[i].stdout.read(w2 * h2 * 3)
-                if len(b) == w2 * h2 * 3:
-                    ult[i] = np.frombuffer(b, np.uint8).reshape(h2, w2, 3)
+                (w2, h2), (_x, _p, i0, wl, fx) = tam[i], donde[i]
+                b = lee[i].stdout.read(wl * h2 * 3)
+                if len(b) == wl * h2 * 3:
+                    ult[i] = np.frombuffer(b, np.uint8).reshape(h2, wl, 3)
                 if t < golpes[i] - 1e-6 or ult[i] is None:
                     continue
                 e = _expo((t - golpes[i]) / 0.62)
                 z = 1.0 + (AIRE_ZOOM - 1.0) * (0.15 + 0.85 * min(1.0, (t - golpes[i]) / max(0.5, dur - golpes[i])))
                 ch = min(h2, h2 / z)                 # lo que se ve de alto y de ancho, acercándose despacio
                 cw = ch * an / float(H)
-                x0 = max(0.0, min(w2 - cw, donde[i][0][f] * w2 - cw / 2.0))
+                x0 = (max(0.0, min(w2 - cw, donde[i][0][f] * w2 - cw / 2.0)) - i0) * fx
+                cw *= fx
                 y0 = (h2 - ch) * (0.5 if tres[i][0].get("horizontal") is False else 0.35)
                 M = np.array([[an / cw, 0, -x0 * an / cw], [0, H / ch, -y0 * H / ch]], np.float32)
                 col = cv2.warpAffine(ult[i], M, (an, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -390,7 +420,7 @@ def dibujar_tres(tres, n, fps, W, H, sale, golpes=(0.0, 0.5, 1.0)):
                 q = int(round(_expo((t - golpes[j + 1]) / 0.7) * H / 2.0)) if t >= golpes[j + 1] else 0
                 if q > 0:
                     lienzo[H // 2 - q:H // 2 + q, x:x + g] = (int(BLANCO[0]), int(BLANCO[1]), int(BLANCO[2]), 255)
-            p.stdin.write(lienzo.tobytes())
+            p.stdin.write(memoryview(lienzo).cast("B"))
     finally:
         for q in lee:
             try:
@@ -454,8 +484,8 @@ def de_plantilla(ar, tl, mp, root, info, fps, con_toma, tipo, items, log=print):
         tres = _donde_tres(planos, info, t_f, fps, libre, items, tipo, W, H, log)
     if not tres and not _mejora(3108):
         return []
-    carpeta = ar._carpeta(mp, ar._carpeta(mp, root, "06 EFECTOS"), "GRAFICOS EN MOVIMIENTO")
-    return poner(tl, mp, carpeta, fps, [q for q in planos if q["a"] >= ini], W, H, tipo, libre, tres, log)
+    carpeta, e = ar._carpeta(mp, ar._carpeta(mp, root, "06 EFECTOS"), "GRAFICOS EN MOVIMIENTO"), _doble(tl, vertical)
+    return poner(tl, mp, carpeta, fps, [q for q in planos if q["a"] >= ini], W * e, H * e, tipo, libre, tres, log)
 
 
 def _donde_tres(planos, info, entra_t, fps, libre, items, tipo, W, H, log):
@@ -754,7 +784,7 @@ def _ocupado(tl, fps):
 def de_largo(tl, mp, carpeta, zonas, fps, ver, tipo, items, voces=(), vivos=(), golpes=(), reservado=None, log=print):
     """(27-dic; la persona: «Falta el 15 y 30 y 45 minutos que tenga todo esto verdad») Los gráficos de un video largo ya puesto en la línea, con sus textos: busca
     su sitio y los pone en su pista. voces: [(a, b)] en cuadros, quien habla sobre la música; vivos: donde suena el evento. [(qué, segundo, segundos, [golpes])]."""
-    W, H = 1920, 1080
+    (W, H), e = (1920, 1080), _doble(tl)
     ocupa = _ocupado(tl, fps) + [(int(a) - int(0.5 * fps), int(b) + int(0.5 * fps)) for a, b in voces]
     tres, marcos = plan_de_largo(zonas, fps, ver, tipo, items, ocupa, golpes, reservado, W, H, log, colas=vivos)
-    return _a_la_linea(tl, mp, carpeta, fps, _dibujados(tres, marcos, fps, W, H, tipo), log)
+    return _a_la_linea(tl, mp, carpeta, fps, _dibujados(tres, marcos, fps, W * e, H * e, tipo), log)

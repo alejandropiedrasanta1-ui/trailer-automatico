@@ -52,12 +52,23 @@ def en_4k():
         return False
 
 
+def _de_mentira(tl):
+    """¿Esa línea es del DaVinci de mentira (motor propio, Premiere…)? Ahí todo sigue en 1080, que es lo probado."""
+    return type(tl).__module__.split(".")[-1].startswith("davinci_virtual")
+
+
+def doble(tl, vertical=False):
+    """(27-dic; la persona: «sigue puliendo») A cuántas veces 1920x1080 se dibuja lo nuestro (gráficos, frases, la intro): 2 si ese video va a salir con la
+    línea en 4K, 1 si no. Dibujado a 1920 lo agrandaba DaVinci, y las letras y las líneas finas quedaban blandas al lado del video."""
+    return 2 if not vertical and en_4k() and not _de_mentira(tl) else 1
+
+
 def linea_en_4k(tl, log=None):
     """(27-dic, mejora 3151; la persona: «mejora la calidad del video») La LÍNEA horizontal a 3840x2160, lo último antes de mandarla a renderizar. True si quedó.
     MEDIDO en DaVinci 21.2 con el de 15 min de la boda 62: pedir 4K solo en Entrega agranda la imagen de 1080 (el mismo detalle fino, aunque el archivo diga
     4K); con la línea en 4K gana de 3 a 8,6 dB de detalle, todo queda en su sitio (intro, frases, marcos, columnas y fotos: 1,2 de 255) y tarda igual. Va lo
     último porque Pan y Tilt se pusieron en píxeles de la de 1080: DaVinci los lleva él."""
-    if type(tl).__module__.split(".")[-1].startswith("davinci_virtual"):      # sin DaVinci (motor propio, Premiere…): lo de siempre, que es lo probado
+    if _de_mentira(tl):
         return False
     try:
         w, h = int(tl.GetSetting("timelineResolutionWidth")), int(tl.GetSetting("timelineResolutionHeight"))
