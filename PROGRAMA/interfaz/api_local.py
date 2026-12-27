@@ -135,13 +135,9 @@ def _claude_cli():
     return max(cand, key=os.path.getmtime) if cand else None
 
 
-def conectar_claude():
-    """(2-dic, la persona: «mejora el pop up para solo poner aquí y ya te conectas») Un clic: el puente del programa
-    queda en Claude Code (configuración de usuario: todas sus sesiones) y en la app de Claude (sus servidores MCP
-    locales). El diálogo «conector personalizado» de Claude NO sirve: lo abre Anthropic desde internet y pide una
-    dirección pública. Devuelve [(dónde, bien, detalle)]."""
+def _en_claude_code(cmd, args):
+    """[(«Claude Code», bien, detalle)]: el puente, en su configuración de usuario (con su comando, si está; si no, a mano)."""
     import subprocess
-    cmd, args = _exe_puente()
     hechos = []
     cli = _claude_cli()
     if cli:
@@ -161,6 +157,40 @@ def conectar_claude():
             hechos.append(("Claude Code", True, ""))
         except Exception as ex:
             hechos.append(("Claude Code", False, str(ex)))
+    return hechos
+
+
+def reapuntar_claude():
+    """(27-dic) El programa cambió de carpeta (el instalador lo junta todo en una) y Claude seguía buscándolo donde estaba: se le dice dónde está ahora. Solo
+    donde la persona ya lo había conectado y ese programa ya no existe; lo demás ni se toca. Devuelve [dónde se corrigió]."""
+    if not rutas.CONGELADO:
+        return []
+    cmd, args = _exe_puente()
+
+    def perdido(cfg):
+        try:
+            with open(cfg, encoding="utf-8") as f:
+                c = ((json.load(f).get("mcpServers") or {}).get(NOMBRE_MCP) or {}).get("command") or ""
+        except (OSError, ValueError, AttributeError):
+            return False
+        return bool(c) and not os.path.isfile(c) and os.path.basename(c).lower() == os.path.basename(cmd).lower()
+    hechos = []
+    if perdido(os.path.join(os.path.expanduser("~"), ".claude.json")):
+        hechos += [d for d, bien, _q in _en_claude_code(cmd, args) if bien]
+    for cfg in _configs_escritorio():
+        if perdido(cfg):
+            _escribir_json(cfg, lambda d: d["mcpServers"][NOMBRE_MCP].update(command=cmd, args=args))
+            hechos.append("la app de Claude")
+    return hechos
+
+
+def conectar_claude():
+    """(2-dic, la persona: «mejora el pop up para solo poner aquí y ya te conectas») Un clic: el puente del programa
+    queda en Claude Code (configuración de usuario: todas sus sesiones) y en la app de Claude (sus servidores MCP
+    locales). El diálogo «conector personalizado» de Claude NO sirve: lo abre Anthropic desde internet y pide una
+    dirección pública. Devuelve [(dónde, bien, detalle)]."""
+    cmd, args = _exe_puente()
+    hechos = _en_claude_code(cmd, args)
     for cfg in _configs_escritorio():
         try:
             _escribir_json(cfg, lambda d: d.setdefault("mcpServers", {}).__setitem__(NOMBRE_MCP, {"command": cmd,
