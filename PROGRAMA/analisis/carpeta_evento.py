@@ -476,6 +476,41 @@ def _resumen_corto(carpeta):
                      + QUE_HAY[:2] + QUE_HAY[3:]) + "\n"
 
 
+def escena_de(items):
+    """{id(item): (número, nombre)} de las escenas del día (derivados, mejora 2787: «entrada a la iglesia», «votos y anillos»,
+    «ramo»…). Lo que quedó suelto va con la escena que se grababa a su hora, y si no, con la de antes. {} si no hay escenas."""
+    orden, suyas = sorted((i for i in items if i.get("hora")), key=lambda i: str(i["hora"])), {}
+    for i in orden:
+        e = (i.get("der") or {}).get("escena") if isinstance(i.get("der"), dict) else None
+        if isinstance(e, dict) and e.get("nombre"):
+            suyas[id(i)] = (e.get("n") or 0, str(e["nombre"]), str(e.get("ini") or ""), str(e.get("fin") or ""))
+    if len(suyas) < 0.5 * len(orden) or not suyas:
+        return {}
+    todas, ultima = sorted(set(suyas.values()), key=lambda e: e[2]), None
+    for i in orden:
+        if id(i) not in suyas:
+            h = str(i["hora"])
+            suyas[id(i)] = next((e for e in todas if e[2][:19] <= h[:19] <= e[3][:19]), None) or ultima or todas[0]
+        ultima = suyas[id(i)]
+    return {k: (e[0], e[1][:1].upper() + e[1][1:]) for k, e in suyas.items()}
+
+
+def _escenas_del_dia(items):
+    """[{"ini", "nombre", "items"}] en orden; dos seguidas que se llaman igual son una."""
+    de, out = escena_de(items), []
+    for i in sorted((i for i in items if id(i) in de), key=lambda i: (de[id(i)][0], str(i["hora"]))):
+        if not out or out[-1]["nombre"] != de[id(i)][1]:
+            out.append({"ini": str(i["hora"])[11:16], "nombre": de[id(i)][1], "items": []})
+        out[-1]["items"].append(i)
+    return out
+
+
+def _cuantos(items):
+    """«52 fotos y 7 videos», sin decir los que no hay."""
+    nv = sum(1 for i in items if i.get("tipo") != "foto")
+    return " y ".join(x for x in (_n(len(items) - nv, "foto", "fotos") if len(items) > nv else "", _n(nv, "video", "videos") if nv else "") if x)
+
+
 def _resumen(nombre, items, filas, raices, fecha, tipo, antes):
     """El texto de RESUMEN.txt, del evento entero o de una de sus carpetas (carpeta_material)."""
     videos = [i for i in items if i.get("tipo") != "foto"]
@@ -488,12 +523,19 @@ def _resumen(nombre, items, filas, raices, fecha, tipo, antes):
     lineas += ["%s y %s%s, %s de video" % (_n(len(fotos), "foto", "fotos"), _n(len(videos), "video", "videos"),
                                           " (%s)" % _n(dron, "de dron", "de dron") if dron else "",
                                           _largo(sum(float(v.get("dur") or 0) for v in videos)))]
+    if _mejora(3099) and not (fotos and videos):       # una carpeta solo de fotos no tiene «0 videos, 0 min de video»
+        lineas[-1] = _n(len(fotos), "foto", "fotos") if fotos else "%s%s, %s" % (
+            _n(len(videos), "video", "videos"), " de dron" if dron and dron == len(videos) else "",
+            _largo(sum(float(v.get("dur") or 0) for v in videos)))
     lineas += ["Material: " + r for r in _donde(raices)]
     if antes:
         lineas.append("También se llamó: " + ", ".join(antes))
     lineas += ["", "EL DÍA"]
+    escenas = _escenas_del_dia(items) if _mejora(3099) else []
+    for e in escenas:
+        lineas.append("  %s  %-26s %s" % (e["ini"], e["nombre"], _cuantos(e["items"])))
     for m, dice in MOMENTO.items():
-        de_m = [i for i in items if i.get("momento") == m]
+        de_m = [i for i in items if i.get("momento") == m] if not escenas else []
         if de_m:
             horas = sorted(str(i.get("hora") or "")[11:16] for i in de_m if i.get("hora")) or [""]
             nv = sum(1 for i in de_m if i.get("tipo") != "foto")

@@ -5714,6 +5714,25 @@ def _ia_tomas(cache, lista, log):
     return hilo
 
 
+def _quienes_son(cache, items, log):
+    """(26-dic, mejora 3097) Las tomas cuya frase nombra a los novios sin que nada lo sostenga, otra vez a la IA grande
+    (quien_es). Una vez por toma. Con la persona esperando el armado, no: queda para la próxima vez que suelte la carpeta."""
+    import florence
+    if florence.SIN_TRADUCIR.get("si") or not items:       # (motor.armar lo enciende en todas sus pasadas)
+        return 0
+    import quien_es
+
+    def guardar(it):
+        d = cache.get(_clave(it["ruta"]))
+        if d is not None:
+            d["ia"] = dict(d.get("ia") or {}, quien_es=it["ia"]["quien_es"])
+            _incrustar(d)
+    n = quien_es.revisar(items, guardar, log)
+    if n:
+        _punto_de_guardado(cache, True)
+    return n
+
+
 def _despues_del_detalle(cache, lista, log):
     """(15-dic, del ayudante de IAs: mejoras 1541 y 1551) Tras el detalle de la 12B, ia_tomas.despues_del_detalle pone al
     día momentos clave y festejada con la huella guardada (sin volver a mirar), y se copia de vuelta como en _ia_tomas:
@@ -7252,6 +7271,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     _punto_de_guardado(cache, True)             # por si lo que sigue falla: lo analizado ya esta a salvo
     cache, res = _organizar(cache, lista, base, log)
     _decir_evento(res.get("fecha"))
+    try:                                        # (26-dic, mejora 3097) ¿de verdad son los novios?, solo en la sala de espera
+        _quienes_son(cache, res.get("items") or [], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudo volver a preguntar quién sale en las tomas dudosas (%s)." % ex)
     if _time.time() - _t0 >= 5:                 # (7-dic) lo que pasaba aqui era callado (194 s sin decir nada)
         log("Lo analizado guardado y ordenado en %.0f s." % (_time.time() - _t0))
     try:                                        # (21-dic) lo que las mejoras 2413-2452 miden del archivo (ffmpeg)

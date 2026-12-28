@@ -1374,8 +1374,11 @@ def _partes_nombre(i, nota, tipo_evento):
             a, b = int(min(ts)), int(max(ts))
             return "%d S" % a if a == b else "%d-%d S" % (a, b)
         orden = sorted(claves, key=lambda k: min(claves[k]))[:3]
-        opc.append("MOMENTO CLAVE " + ", ".join("%s %s" % (
-            _para_nombre(_dice(k.replace("_", " "), tipo_evento)), rango(claves[k])) for k in orden))
+        if i.get("tipo") == "foto" and _mejora_nombre(3096, False):     # una foto no tiene segundos: «FOTO 200 (CEREMONIA) - ENTRADA»
+            opc.append(", ".join(_para_nombre(_dice(k.replace("_", " "), tipo_evento)) for k in orden))
+        else:
+            opc.append("MOMENTO CLAVE " + ", ".join("%s %s" % (
+                _para_nombre(_dice(k.replace("_", " "), tipo_evento)), rango(claves[k])) for k in orden))
     if i.get("tipo") != "foto" and tm.get("festejada"):
         try:
             fest = max(float(x) for x in tm["festejada"] if isinstance(x, (int, float)))

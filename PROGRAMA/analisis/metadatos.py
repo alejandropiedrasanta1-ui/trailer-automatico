@@ -572,17 +572,60 @@ def frase_de(item):
     """(3085) Lo que pasa en la toma, en una frase: la misma para el título, el resumen, el nombre y DaVinci."""
     import re
     ia = item.get("ia") or {}
+    if item.get("tipo") == "foto" and not ia.get("escena"):       # (3095) la IA grande no mira tantas fotos: con lo que ya hay
+        return _frase_foto(item)
     limpia = lambda t: " ".join(str(t or "").split()).rstrip(". ")
     toda, primera = limpia((ia.get("detalle") or {}).get("que_pasa")), limpia(ia.get("escena"))
+    otra_vez = limpia((ia.get("quien_es") or {}).get("que_pasa")) if _mejora(3097) else ""
+    if otra_vez:                                         # (3097) se le preguntó de nuevo quién sale, con la foto de los novios
+        return otra_vez
     if str(ia.get("momento_1") or ia.get("momento") or "").upper() == "MAQUILLAJE" and item.get("momento") in (
             "IGLESIA", "FIESTA") and re.search(PREPARATIVOS_DICE, primera, re.I):
         primera = ""                                 # creyó ver los preparativos en plena fiesta: su frase no vale
     if not toda or _salvada(item) or re.match(HABLA_DE_LA_CAMARA, toda, re.I):
         resto = re.match(r".*?\b(?:mostrando|muestra|sobre) (?:a )?(.+)$", toda, re.I)
         toda = primera or (resto.group(1) if resto else "")
-    f = str(_frase_cierta(item, _frase_de_su_momento(item, toda)) or "")
+    f = _por_su_nombre(item, str(_frase_cierta(item, _frase_de_su_momento(item, toda)) or ""))
     f = re.sub(r"\b([yY]) (?=(?:i|hi)(?![aeou]))", lambda m: "e " if m.group(1) == "y" else "E ", f)     # «novios e invitados»
     return f[:1].upper() + f[1:]
+
+
+UNA_MUJER = r"(?:mujer|joven|chica|muchacha|señorita)"
+
+
+def _por_su_nombre(item, frase):
+    """(26-dic, mejora 3098; VISTO en la boda 62: «Una mujer peina a otra», y la cara reconocida es la de la novia) La IA mira la
+    toma sin saber quién es quién. En los preparativos, si a la novia se la reconoce, es ella a quien arreglan; y la de la
+    corona que se ve de blanco toda la toma, también."""
+    import re
+    if not frase or not _mejora(3098) or re.search(r"\b(?:novi[oa]s?|festejad[oa]s?|quinceañera)\b", frase, re.I):
+        return frase
+    boda = str(_tipo_evento() or "").lower() == "boda"
+    fest = [x for x in (item.get("ia_tomas") or {}).get("festejada") or [] if isinstance(x, (int, float))]
+    es = "novia" in (_der(item).get("pareja") or ()) if boda else bool(item.get("prota"))
+    se_ve = es or (len(fest) > 0 and sum(x >= 0.6 for x in fest) >= 0.5 * len(fest))
+    ella = "la novia" if boda else "la festejada"
+    f = frase
+    if se_ve:
+        f = re.sub(r"\b(?:una|la|otra) %s con (?:una )?corona\b" % UNA_MUJER, ella, f, count=1, flags=re.I)
+    if f == frase and es and item.get("momento") == "MAQUILLAJE":
+        f = re.sub(r"\ba otra(?: %s)?\b" % UNA_MUJER, "a " + ella, frase, count=1, flags=re.I)
+        if f == frase:
+            f = re.sub(r"^una %s\b" % UNA_MUJER, ella, frase, flags=re.I)
+    if f != frase:
+        f = re.sub(r"\bmientras otra\b", "mientras una mujer", f)
+    return f
+
+
+def _frase_foto(item):
+    """(26-dic, mejora 3095) Qué se ve en una foto que la IA grande no miró: Florence-2, las caras y el capítulo (frase_foto)."""
+    if not _mejora(3095):
+        return ""
+    try:
+        import frase_foto
+        return frase_foto.frase(item, str(_tipo_evento() or "boda").lower())
+    except Exception:
+        return ""
 
 
 def _fase_cierta(item, det):
@@ -1035,7 +1078,7 @@ def _personas_campo(item, caras):
     quien = str(((item.get("ia") or {}).get("detalle") or {}).get("quien") or "")
     cierto = str(d.get("quien") or "")                     # (23-dic, mejora 2844) por el capítulo: ver derivados.QUIEN_SUB
     if cierto:
-        out += {"novios y su familia": ["Novios", "Familia"], "novio": ["Novio"], "novia": ["Novia"],
+        out += {"novios y su familia": ["Novia", "Novio"] if _mejora(3099) else ["Novios", "Familia"], "novio": ["Novio"], "novia": ["Novia"],
                 "novio y su mamá": ["Novio", "Mamá del novio"]}.get(cierto, [])
     papel = {}
     if isinstance(d.get("pareja"), list):
@@ -1048,13 +1091,16 @@ def _personas_campo(item, caras):
     elif cierto:
         pass
     elif quien == "novios" and boda:
-        out.append("Novios")
+        out += ["Novia", "Novio"] if _mejora(3099) else ["Novios"]
     elif item.get("prota") or quien in ("novia", "festejada"):
         out.append("Novia" if boda else "Festejada")
     for clave, texto in (("familia", "familia cercana"), ("equipo_cand", "posible fotógrafo o equipo")):
         for p in d.get(clave) or [] if isinstance(d.get(clave), list) else []:
             papel.setdefault(str(p).strip(), texto)
     nombres = [str(c.get("nombre") if isinstance(c, dict) else c).strip() for c in caras or []]
+    for p, texto in (d.get("de_parte") or {}).items():      # (3191) «de parte del novio» dice más que «familia cercana»
+        if papel.get(p) in (None, "familia cercana"):
+            papel[p] = texto
     for n in list(papel) + nombres:
         if n:
             out.append("%s (%s)" % (n, papel[n]) if papel.get(n) else n)
@@ -1142,7 +1188,7 @@ def que_se_ve(item):
     det = ia.get("detalle") or {}
     frase = " ".join(str((ia.get("escena") if _salvada(item) else "") or det.get("que_pasa") or ia.get("escena") or
                          "").split()).rstrip(". ")
-    if _mejora(3085):
+    if _mejora(3085) and (item.get("tipo") != "foto" or ia.get("escena")):      # (3095) las fotos no cambian de nombre
         frase = frase_de(item)
     frase = _frase_cierta(item, frase)
     sub = str(((item.get("der") or {}) if isinstance(item.get("der"), dict) else {}).get("sub") or "")
@@ -1353,7 +1399,7 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
               ("CÁMARA LENTA (IA)", lento),
               ("CONTENIDO", " · ".join(cont)),
               ("SE VE (IA)", flo_es if flo_es and not escena else ""),
-              ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena else ""),
+              ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena and not _frase_foto(item) else ""),
               ("SE VE", ", ".join(et_f)),
               ("PLANTILLAS", receta.get("usos") or ""), ("AJUSTES SUGERIDOS", "; ".join(ajustes)), ("IMAGEN", imagen),
               ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)),

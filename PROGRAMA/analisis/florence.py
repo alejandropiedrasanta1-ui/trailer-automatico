@@ -270,7 +270,7 @@ def primera_oracion(texto):
 def por_traducir(pares, nuevas=0):
     """(2-dic) Cuantas frases pediria traducir() ahora (con `nuevas` fotos que se van a describir antes): para la cuenta
     de la pantalla de trabajo. 0 sin las IAs de esta PC."""
-    if SIN_TRADUCIR.get("si"):
+    if SIN_TRADUCIR.get("si") or _mejora(3095):        # (3095) la frase corta en español sale sola, sin IA (frase_foto)
         return 0
     grande = _hay_12b()
     try:
@@ -288,7 +288,7 @@ def traducir(pares, log=print, avisar=None):
     """(1-dic) La descripcion en español (d["florence"]["es"]) con Qwen3 1,7B de las IAs de ESTA PC (ia_local), para las
     que aun no la tienen. Sin ellas, nada (queda la frase en ingles). Devuelve cuantas tradujo."""
     import time
-    if SIN_TRADUCIR.get("si"):
+    if SIN_TRADUCIR.get("si") or _mejora(3095):        # traducir 728 era 1-2 min de la 12B y volver a escribir las 728 fotos
         return 0
     try:
         import ia_local
