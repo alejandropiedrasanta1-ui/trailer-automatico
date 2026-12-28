@@ -659,17 +659,27 @@ def es_del_lugar(it):
     return it.get("tipo") == "dron" or quien == "lugar" or bool(LUGAR.search(dice))
 
 
+def es_un_detalle(it):
+    """¿Esa toma es de una cosa —los zapatos, el ramo, los anillos, la mesa— y no sale nadie? (27-dic, VISTO en una boda con nombres: solo dos tomas del lugar, y
+    las iniciales no salieron. Hay casi siempre: son las tomas de apoyo de los preparativos)."""
+    ia = it.get("ia") or {}
+    quien = str((ia.get("detalle") or {}).get("quien") or "").lower()
+    return it.get("tipo") == "video" and not it.get("caras") and quien in ("objeto", "nadie", "lugar") and not ALGUIEN.search(str(ia.get("escena") or ""))
+
+
 def donde_monograma(planos, libre, fps, aparte=()):
-    """[(cuadro, cuadros, el plano)] en qué plano del lugar va, el primero que dure lo suyo y no tenga nada encima; [] si no hay."""
-    for q in planos:
-        if q.get("foto") or not es_del_lugar(q.get("it") or {}) or any(abs(q["a"] - z) < 6.0 * fps for z in aparte):
+    """[(cuadro, cuadros, el plano)] en qué planos cabe: los del lugar y, después, los de un detalle; que duren lo suyo y sin nada encima. [] si no hay."""
+    out = []
+    for q in sorted((q for q in planos if es_del_lugar(q.get("it") or {}) or es_un_detalle(q.get("it") or {})), key=lambda q: not es_del_lugar(q.get("it") or {})):
+        if q.get("foto") or any(abs(q["a"] - z) < 6.0 * fps for z in aparte):
             continue
         for tarde in (0.07, 0.8, 1.4, 2.0, 2.6):         # al entrar el plano o, si ahí hay una luz o un texto que se va, un poco después
             a = q["a"] + int(tarde * fps)
             n = int(min(q["b"] - a - 2, MONO_S[1] * fps))
             if n >= MONO_S[0] * fps and libre(a, a + n):
-                return [(a, n, q)]
-    return []
+                out.append((a, n, q))
+                break
+    return out
 
 
 def sitio_monograma(va, dur, W, H):
@@ -736,7 +746,8 @@ def anillos(planos, libre, fps, W, H, clip_de, cuantos=1, aparte=(), log=print, 
 def monogramas(planos, libre, fps, W, H, nombre, tipo, clip_de, aparte=(), log=print):
     """[{"que", "a", "n", "letras", "centro", "fuerza", "golpes"}] el monograma, si hay nombres y un plano del lugar donde quepa; si no, []."""
     letras = iniciales(nombre, tipo)
-    for a, n, q in donde_monograma(planos, libre, fps, aparte) if letras else ():
+    donde = donde_monograma(planos, libre, fps, aparte) if letras else []
+    for a, n, q in donde[:8]:
         try:
             va = clip_de(q) or {"ruta": q["ruta"], "entra": q["s0"], "fuera": q["s0"] + q["dur"], "vel": 1.0, "zoom": None}
             s = sitio_monograma(va, n / float(fps), W, H)
@@ -744,6 +755,8 @@ def monogramas(planos, libre, fps, W, H, nombre, tipo, clip_de, aparte=(), log=p
             s = None
         if s:
             return [{"que": "monograma", "a": a, "n": n, "letras": letras, "centro": s[0], "fuerza": round(s[1], 2), "golpes": []}]
+    if letras:                                       # (que se sepa por qué: con nombres puestos se esperan)
+        log("  las iniciales %s no salen: %s." % (" y ".join(letras), "ningún plano del lugar o de un detalle dura lo suyo sin nada encima" if not donde else "sin un sitio liso en los %d planos que valían" % len(donde)))
     return []
 
 
