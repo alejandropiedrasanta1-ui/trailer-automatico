@@ -16,6 +16,8 @@ import re
 import os
 import subprocess
 
+from concurrent.futures import ThreadPoolExecutor
+
 import rutas
 
 VERSION = 7
@@ -144,6 +146,15 @@ def _recorte(zoom, mw, mh):
     return ",crop=%d:%d:%d:%d,scale=%d:%d" % (int(w) // 2 * 2, int(h) // 2 * 2, int(x), int(y), mw, mh)
 
 
+def _a_la_vez():
+    """Cuántos planos se miran juntos: tres; en un equipo modesto, uno."""
+    try:
+        import rendimiento
+        return 1 if rendimiento.liviano() else max(1, min(3, (os.cpu_count() or 4) // 4))
+    except Exception:
+        return 1
+
+
 def _debajo(planos, cuadros, fps, W=480, H=270, gente=True):
     """[(gris 0-1, gente 0-1, ¿el sitio de la gente es exacto?)] de la línea en esos cuadros. planos: [{a, b, ruta, s0, vel, limpio}]. De cada toma se
     saca UNA vez el trozo, en pequeño (abrir el original por cada cuadro eran 2 s cada uno)."""
@@ -156,43 +167,44 @@ def _debajo(planos, cuadros, fps, W=480, H=270, gente=True):
         k = next((i for i, q in enumerate(planos) if q["a"] <= c < q["b"]), None)
         por.setdefault(k, []).append(c)
     tmp = tempfile.mkdtemp(prefix="texto_")
+
+    def uno(i, cs):
+        p = planos[i]
+        ts = [p["s0"] + (c - p["a"]) / float(fps) * p["vel"] for c in cs]
+        t0, chico = max(0.0, min(ts) - 0.4), os.path.join(tmp, "%d.mp4" % i)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "%.3f" % t0, "-t", "%.3f" % (max(ts) - t0 + 0.4), "-i", p["ruta"], "-an", "-vf",
+                        "fps=30,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d%s" % (mw, mh, mw, mh, _recorte(p.get("zoom"), mw, mh)), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-g", "8",
+                        "-pix_fmt", "yuv420p", chico], capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
+        o = subprocess.run(["ffmpeg", "-v", "error", "-i", chico, "-vf", "scale=%d:%d:flags=area" % (W, H), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                           capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
+        g = np.frombuffer(o, np.uint8)
+        g = g[:g.size // (W * H * 3) * (W * H * 3)].reshape(-1, H, W, 3)
+        r = [max(0.0, t - t0) for t in ts]
+        A = {}
+        if gente and len(g):
+            try:
+                import recorte
+                A = recorte.alfas(chico, r, previos=0) or {}
+            except Exception:
+                A = {}
+        for c, t in zip(cs, r):
+            a = A.get(t)
+            a = np.zeros((H, W), np.float32) if a is None else cv2.resize(np.asarray(a, np.float32), (W, H), interpolation=cv2.INTER_AREA)
+            im = g[min(len(g) - 1, int(round(t * 30)))] if len(g) else None
+            if im is not None and len(r) <= 10:             # (a tamaño grande: las caras de los invitados del fondo son chicas)
+                q = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.3f" % t, "-i", chico, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                                                 capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA).stdout, np.uint8)
+                q = q.reshape(mh, mw, 3) if q.size == mh * mw * 3 else im
+                CAJAS[c] = _cajas(q, 0.0 if p.get("gente", True) else 0.8)
+                CARAS[c] = cv2.resize(_caras(q, CAJAS[c]), (W, H), interpolation=cv2.INTER_AREA)
+                if CAJAS[c] or p.get("gente", True):         # (en un detalle sin nadie, lo recortado es el ramo o los zapatos: no tiene cabeza)
+                    CARAS[c] = np.maximum(CARAS[c], _cabezas(a))
+                if p["limpio"] == 0.5:                       # (con un efecto encima puede moverse un poco)
+                    CARAS[c] = cv2.dilate(CARAS[c], np.ones((15, 15), np.uint8))
+            visto[c] = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255 if im is not None else np.full((H, W), 0.5, np.float32), a, p["limpio"] if A else False)
     try:
-        for i, cs in por.items():
-            if i is None:
-                continue
-            p = planos[i]
-            ts = [p["s0"] + (c - p["a"]) / float(fps) * p["vel"] for c in cs]
-            t0, chico = max(0.0, min(ts) - 0.4), os.path.join(tmp, "%d.mp4" % i)
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "%.3f" % t0, "-t", "%.3f" % (max(ts) - t0 + 0.4), "-i", p["ruta"], "-an", "-vf",
-                            "fps=30,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d%s" % (mw, mh, mw, mh, _recorte(p.get("zoom"), mw, mh)), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-g", "8",
-                            "-pix_fmt", "yuv420p", chico], capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
-            o = subprocess.run(["ffmpeg", "-v", "error", "-i", chico, "-vf", "scale=%d:%d:flags=area" % (W, H), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
-                               capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
-            g = np.frombuffer(o, np.uint8)
-            g = g[:g.size // (W * H * 3) * (W * H * 3)].reshape(-1, H, W, 3)
-            r = [max(0.0, t - t0) for t in ts]
-            A = {}
-            if gente and len(g):
-                try:
-                    import recorte
-                    A = recorte.alfas(chico, r, previos=0) or {}
-                except Exception:
-                    A = {}
-            for c, t in zip(cs, r):
-                a = A.get(t)
-                a = np.zeros((H, W), np.float32) if a is None else cv2.resize(np.asarray(a, np.float32), (W, H), interpolation=cv2.INTER_AREA)
-                im = g[min(len(g) - 1, int(round(t * 30)))] if len(g) else None
-                if im is not None and len(r) <= 10:             # (a tamaño grande: las caras de los invitados del fondo son chicas)
-                    q = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.3f" % t, "-i", chico, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
-                                                     capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA).stdout, np.uint8)
-                    q = q.reshape(mh, mw, 3) if q.size == mh * mw * 3 else im
-                    CAJAS[c] = _cajas(q, 0.0 if p.get("gente", True) else 0.8)
-                    CARAS[c] = cv2.resize(_caras(q, CAJAS[c]), (W, H), interpolation=cv2.INTER_AREA)
-                    if CAJAS[c] or p.get("gente", True):         # (en un detalle sin nadie, lo recortado es el ramo o los zapatos: no tiene cabeza)
-                        CARAS[c] = np.maximum(CARAS[c], _cabezas(a))
-                    if p["limpio"] == 0.5:                       # (con un efecto encima puede moverse un poco)
-                        CARAS[c] = cv2.dilate(CARAS[c], np.ones((15, 15), np.uint8))
-                visto[c] = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255 if im is not None else np.full((H, W), 0.5, np.float32), a, p["limpio"] if A else False)
+        with ThreadPoolExecutor(_a_la_vez()) as ex:            # (27-dic) los planos, a la vez: casi todo es esperar a ffmpeg
+            list(ex.map(lambda x: uno(*x), [(i, cs) for i, cs in por.items() if i is not None]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return [visto.get(c) or (np.full((H, W), 0.5, np.float32), np.zeros((H, W), np.float32), False) for c in cuadros]
@@ -459,6 +471,13 @@ def _candidatos(planos, a, d, minimo, vale=None):
 
 
 def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None, e=1):
+    """_hacer, con la red que recorta a la gente abierta UNA vez para toda la frase (recorte.abierta)."""
+    import recorte
+    with recorte.abierta():
+        return _hacer(txt, a, d, planos, fps, W, H, vale, e)
+
+
+def _hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None, e=1):
     """{mov, a, n, estilo, dice} de la frase que iba en los cuadros [a, a+d), dentro de UN plano y sin tapar una cara; None si no hay dónde. planos: ver _debajo.
     e: se decide todo en W x H y se dibuja e veces más grande (2 en un video en 4K)."""
     import cv2
@@ -469,9 +488,9 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None, e=1):
     def ruta(que):
         return os.path.join(carpeta, hashlib.md5(json.dumps([VERSION, txt, que, W * e, H * e, fps], sort_keys=True).encode("utf-8")).hexdigest() + ".mov")
 
-    def mira(i0, n, xs, ademas=()):
+    def mira(i0, n, xs, ademas=(), ya=None):
         cs = sorted({i0 + int(n * x) for x in xs} | set(ademas))
-        v = _debajo(planos, cs, fps, *chico)
+        v = [ya[c] for c in cs] if ya and all(c in ya for c in cs) else _debajo(planos, cs, fps, *chico)
         return (v, [CARAS.get(c) for c in cs], [CAJAS.get(c) for c in cs]) if all(x[2] for x in v) else None
 
     def escrita(v):
@@ -484,10 +503,12 @@ def hacer(txt, a, d, planos, fps, W=1920, H=1080, vale=None, e=1):
     vert, chico = H > W, _chico(W, H)
     minimo = int((3.3 if len(en_lineas(txt)) == 1 else 4.4) * fps)       # (27-dic, VISTO en el de 1 min) escribirse, leerse y borrarse: con menos, no da tiempo
     grandes, frases = [], []
-    for p in _candidatos(planos, a, d, int((2.6 if vert else 3.3) * fps), vale):            # una mirada rápida a cada plano…
-        i0 = p["a"] + 4
-        n = int(min(p["b"] - 3 - i0, entera))
-        v = mira(i0, n, (0.08, 0.5, 0.92))
+    rapida = (0.08, 0.5, 0.92)
+    van = [(p, p["a"] + 4, int(min(p["b"] - 7 - p["a"], entera))) for p in _candidatos(planos, a, d, int((2.6 if vert else 3.3) * fps), vale)]
+    cs_ = sorted({i0 + int(n * x) for _p, i0, n in van for x in rapida})
+    ya = dict(zip(cs_, _debajo(planos, cs_, fps, *chico))) if cs_ else {}                    # (27-dic) todos de una vez: a la vez y con la red ya abierta
+    for p, i0, n in van:                                                                    # una mirada rápida a cada plano…
+        v = mira(i0, n, rapida, ya=ya)
         if v is None:
             continue
         if partes and _YA["grandes"] < _YA.get("tope_g", GRANDES_POR_VIDEO) and all(x[2] is True for x in v[0]):

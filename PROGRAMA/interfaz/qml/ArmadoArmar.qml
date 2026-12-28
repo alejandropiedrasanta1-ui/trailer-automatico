@@ -26,6 +26,7 @@ Item {
     readonly property bool nMomento: nLinea && con(3170)
     // (27-dic, mejora 3170) con la línea ya puesta, lo que se le hace a cada toma, en el segundo en que se le hace (ArmadoMomento)
     readonly property string quiere: pide === "linea" && momento.item && momento.item.dentro ? "momento" : pide
+    property bool seguido: false             // el cambio es de la línea a un momento, o de vuelta
     onQuiereChanged: _ver()
     onTocaChanged: if (toca) _ver()
     function _ver() {
@@ -43,7 +44,7 @@ Item {
             van++
             // 8 s como mucho; (23-dic, mejora 2826) dos y medio: la página va con lo que se hace, no con lo que ya pasó
             if (ar.esta && ar.esta.ocupado && van < (ar.datos.con && ar.datos.con.m2826 === true ? 12 : 40)) return
-            stop(); ar.fase = ar.quiere; ar._desde = Date.now()
+            stop(); ar.seguido = ar.fase === "momento" || ar.quiere === "momento"; ar.fase = ar.quiere; ar._desde = Date.now()
         }
     }
     // una detrás de otra, y cada una se enciende UNA vez. (23-dic; VISTO en la boda 62: la regla, los rombos y el cabezal, dobles)
@@ -69,7 +70,7 @@ Item {
         visible: opacity > 0.01
         // (23-dic) se va una y luego entra la otra: a la vez, sus títulos se leían encimados
         Behavior on opacity { id: bParte; enabled: !!ar.pagina && ar.pagina.vivo; SequentialAnimation {
-            PauseAnimation { duration: bParte.targetValue > 0.5 ? 200 : 0 }
+            PauseAnimation { duration: bParte.targetValue > 0.5 ? (ar.seguido ? 30 : 200) : 0 }      // (con un momento no hay títulos que se encimen: sin hueco)
             NumberAnimation { duration: bParte.targetValue > 0.5 ? 320 : 190; easing.type: Easing.InOutQuad } } }
         onLoaded: {
             var p = this
