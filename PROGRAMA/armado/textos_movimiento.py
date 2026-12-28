@@ -294,7 +294,7 @@ def _detras(partes, vistas, W, H, caras=(), cajas=()):
     vert, k, (ch, cw) = H > W, min(W, H) / 1080.0, vistas[0][0].shape
     ex, ey = cw / float(W), ch / float(H)
     ms, an, base = _letras(gran.upper(), GRANDE, 330 * k)
-    z = min(1.18, W * 0.92 / an)
+    z = min(1.18, W * (0.92 if W > H else 0.84) / an)      # (27-dic, VISTO: «CASADOS» casi tocaba las orillas del vertical) en un celular, con aire a los lados
     alto = 0.70 * 330 * k * z
     am = _letras(mano, MANO, 172 * k, gordo=2)[1]
     af = _letras(fino.upper(), FINA, 30 * k, 0.42, 1)[1] if fino else 0
