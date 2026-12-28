@@ -11,7 +11,9 @@ sin modelos y sin tocar nada de la persona: con motores DE MENTIRA que hablan la
   - quien escribe (Cohere): cada palabra en su cuadro, las frases cortadas en el punto o en el silencio y no en los 35 s, el eco
     de una iglesia y la voz lejana marcados, y la voz cercana no; que si no está, no cabe o no arranca escriba Whisper;
   - quién habla (Nemotron): cada frase, de quien más habla encima; y si falla, la IA de antes;
-  - los discursos: una pausa de emoción de la misma persona no parte el suyo; otra persona, sí.
+  - los discursos: una pausa de emoción de la misma persona no parte el suyo; otra persona, sí;
+  - el timbre (3140 y 3141), con voces inventadas: a cada persona lo suyo, sin tocar a quien ya suena bien ni los aplausos, al mismo
+    volumen; el clic de la cámara de fotos; y que lo que ya limpió la IA no se vuelva a limpiar.
 
     python PROGRAMA/herramientas/probar_voces.py            sale con 1 si algo falla
     python PROGRAMA/herramientas/probar_voces.py --motor    además, con el Python del motor de IA (sin modelos): que el recorrido
@@ -19,6 +21,7 @@ sin modelos y sin tocar nada de la persona: con motores DE MENTIRA que hablan la
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -508,12 +511,224 @@ def motor_():
          s[3].startswith("True float32 True") and float(s[3].split()[-1]) < 1e-3, s[3:] or r.stderr[-400:])
 
 
+def parejas_():
+    """(26-dic, mejoras 3110, 3111, 3112 y 3113) En la misma toma, uno pegado al micrófono y otro no; lo de en vivo con su música; el volumen final."""
+    import subprocess
+    import types
+    import numpy as np
+    import masterizar
+    import mezcla
+    import voz_archivo as A
+    import voz_limpia as V
+    print("Todos a la misma altura:")
+    sr = 48000
+    t = np.arange(30 * sr) / float(sr)
+    habla = np.random.default_rng(3).normal(0, 1, len(t)) * np.clip(np.sin(2 * np.pi * 4.0 * t), 0, 1) ** 2 * (np.sin(2 * np.pi * t / 5.0) > -0.8)
+    nivel = lambda x: A.habla_db(x[None].astype(np.float32), sr)
+    lejos = np.where(t < 14.0, 0.03, 0.15)                   # 14 dB entre uno y otro, como los votos y el sacerdote
+    v = (habla * lejos).astype(np.float32)
+    y = v * A.pareja(v[None], sr)
+    antes, luego = nivel(v[16 * sr:]) - nivel(v[:12 * sr]), nivel(y[16 * sr:]) - nivel(y[:12 * sr])
+    vale("el que habla lejos sube hasta donde está el otro", antes > 13.0 and abs(luego) < 4.0, "%.1f y ahora %.1f dB" % (antes, luego))
+    vale("al que se oía bien no se le toca", abs(nivel(y[18 * sr:]) - nivel(v[18 * sr:])) < 1.0)
+    vale("una sola persona, con sus acentos, se queda como está", A.pareja((habla * np.where(t % 6 < 3, 0.1, 0.12))[None].astype(np.float32), sr) is None)
+    mudo = v.copy()
+    mudo[14 * sr:20 * sr] *= 0.002
+    g = A.pareja(mudo[None], sr)
+    vale("en un silencio largo no sube el fondo de golpe", np.abs(np.diff(20 * np.log10(g[::sr // 10]))).max() < 2.5)
+    clip = lambda aislado: types.SimpleNamespace(GetVoiceIsolationState=lambda: {"isEnabled": aislado})
+    vale("lo de en vivo va 3 dB sobre la música; lo que DaVinci aísla, como siempre", mezcla.VIVO - dict(mezcla.OBJETIVOS)["MUSICA"] == 3.0 and
+         mezcla._tal_cual(clip(False)) and not mezcla._tal_cual(clip(True)))
+    f = os.path.join(CASA, "volumen_final.mp4")               # 20 s de música sola y 20 de algo más fuerte con golpes hasta el tope
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:r=24:d=40", "-f", "lavfi", "-i",
+                    "aevalsrc='(random(0)-0.5)*if(lt(t,20),0.12,0.30)+if(gt(t,20),0.42*lt(mod(t,1),0.01)*sin(2*PI*900*t),0)':s=48000:d=40",
+                    "-shortest", "-c:v", "libx264", "-c:a", "pcm_s16le" if f.endswith("mov") else "aac", "-b:a", "320k", f], check=True, capture_output=True)
+
+    def suena(a, b):
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", str(a), "-t", str(b - a), "-i", f, "-vn", "-af", "ebur128", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+        return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1])
+    dif = suena(24, 38) - suena(2, 16)
+    ok = masterizar.masterizar(f, lambda *a: None)
+    vale("el volumen final no cambia lo que hay entre una parte y otra", ok is not False and abs(suena(24, 38) - suena(2, 16) - dif) < 1.0,
+         "%.1f y ahora %.1f dB" % (dif, suena(24, 38) - suena(2, 16)))
+    est = {"carpetas": [os.path.join(CASA, "boda")], "voz": {"3min": True, "15min": True}}
+    vale("sin quien limpie la voz no se cuenta su tiempo", V.segundos({"15min": 900.0}, est) == 0.0)
+
+
+def voz_inventada(tono, s=14.0, semilla=1, sr=48000):
+    """(muestras,) Alguien que habla, sin grabar a nadie: sílabas con el espectro del habla natural, eses y una pausa cada 2,6 s."""
+    import voz_timbre as T
+    az, n = np.random.default_rng(semilla), int(s * sr)
+    t, silabas = np.arange(n) / float(sr), int(s / 0.2) + 2
+    hz = tono * (1.0 + 0.10 * np.sin(2 * np.pi * 0.35 * t) + 0.03 * np.sin(2 * np.pi * 1.9 * t))
+    fase, centros = 2 * np.pi * np.cumsum(hz) / sr, np.arange(silabas) * 0.2
+    natural, y = (T.HOMBRE if tono < 160 else T.MUJER) - 10 * np.log10(T.HZ), np.zeros(n)
+    for h in range(1, int(9000 / tono)):
+        vocal = az.normal(0.0, 3.0, silabas)                 # cada sílaba, con su vocal
+        y += np.sin(h * fase + az.uniform(0, 6.28)) * 10 ** ((np.interp(np.log2(h * tono), np.log2(T.HZ), natural) + np.interp(t, centros, vocal)) / 20.0)
+    y *= np.interp(t, centros, 10 ** (az.uniform(-7.0, 2.0, silabas) / 20.0)) * (0.25 + 0.75 * np.sin(np.pi * t / 0.2) ** 2)
+    y /= np.sqrt((y ** 2).mean())
+    siseo = np.fft.irfft(np.fft.rfft(az.normal(0, 1, n)) * ((np.fft.rfftfreq(n, 1.0 / sr) > 5000) & (np.fft.rfftfreq(n, 1.0 / sr) < 9500)), n)
+    ese = np.clip(np.sin(2 * np.pi * t / 0.8) * 6.0 - 5.0, 0, 1)
+    calla = np.clip((np.abs((t % 2.6) - 2.3) - 0.22) * 40.0, 0, 1)
+    return (y * (1 - ese) + siseo / np.sqrt((siseo ** 2).mean()) * 0.22 * ese) * calla * 0.07
+
+
+def _con_filtro(x, puntos, sr=48000):
+    f = np.maximum(np.fft.rfftfreq(len(x), 1.0 / sr), 1.0)
+    return np.fft.irfft(np.fft.rfft(x) * 10 ** (np.interp(np.log2(f), np.log2([a for a, _ in puntos]), [b for _, b in puntos]) / 20.0), len(x))
+
+
+APAGADA = ((60, 3), (900, 3), (2500, -4), (5000, -14), (12000, -20))
+CHILLONA = ((60, -12), (250, -8), (900, 0), (2800, 9), (4500, 9), (7000, 4))
+
+
+def timbre_():
+    """(27-dic, mejoras 3140 y 3141) El timbre de la voz ya limpia (voz_timbre.py): sin modelos y con voces inventadas."""
+    import mezcla
+    import voz_archivo as A
+    import voz_timbre as T
+    print("EL TIMBRE DE LA VOZ")
+    sr, az = 48000, np.random.default_rng(5)
+    dos = lambda v: np.stack([v, v]).astype(np.float32)
+    lugar = az.normal(0, 1, (2, 14 * sr)) * 0.0011
+    db = lambda q: 10 * np.log10((np.asarray(q, np.float64) ** 2).mean() + 1e-15)
+
+    def claro(x, a=0.0, b=99.0):
+        p = np.abs(np.fft.rfft(np.asarray(x[0, int(a * sr):int(b * sr)], np.float64))) ** 2
+        f = np.fft.rfftfreq(min(x.shape[1], int(b * sr)) - int(a * sr), 1.0 / sr)
+        return 10 * np.log10(p[(f > 2200) & (f < 9000)].sum() / p[(f > 90) & (f < 900)].sum())
+    el, ella = voz_inventada(118.0), voz_inventada(212.0, semilla=2)
+    for quien, v in (("un hombre", el), ("una mujer", ella)):
+        bien = dos(v) + lugar.astype(np.float32)
+        y, q = T.arreglar(bien)
+        lo = np.abs(q["personas"][0]["curva"][2:21])
+        vale("%s que ya suena bien casi no se toca" % quien, len(q["personas"]) == 1 and lo.max() <= 3.0 and lo.mean() < 0.8, q["personas"])
+        mal, chilla = dos(_con_filtro(v, APAGADA)) + lugar.astype(np.float32), dos(_con_filtro(v, CHILLONA)) + lugar.astype(np.float32)
+        (ya, _), (yc, _) = T.arreglar(mal), T.arreglar(chilla)
+        c = [round(claro(z), 1) for z in (bien, mal, ya, chilla, yc)]
+        vale("%s con la voz apagada se aclara, y con la voz chillona gana cuerpo, sin pasarse" % quien,
+             c[2] - c[1] > 2.5 and c[2] < c[0] + 3.0 and c[3] - c[4] > 4.0 and c[4] > c[0] - 3.0, c)
+        pausa = slice(int(2.22 * sr), int(2.38 * sr))
+        vale("lo que suena entre palabras no sube", all(db(b[:, pausa]) - db(a[:, pausa]) < 1.0 for a, b in ((bien, y), (mal, ya), (chilla, yc))),
+             [round(db(b[:, pausa]) - db(a[:, pausa]), 1) for a, b in ((bien, y), (mal, ya), (chilla, yc))])
+    # el volumen, con la misma regla con que lo mide mezcla.py
+    lufs = []
+    for i, z in enumerate((mal, ya)):
+        A.guardar("ffmpeg", os.path.join(CASA, "timbre_%d.wav" % i), z)
+        lufs.append(mezcla.medir_lufs(os.path.join(CASA, "timbre_%d.wav" % i), 0.0, 14.0))
+    vale("sale al mismo volumen y sin picos más altos", abs(lufs[0] - lufs[1]) <= 0.3 and np.abs(ya).max() <= np.abs(mal).max() + 1e-6, lufs)
+    junta = np.fft.irfft(np.fft.rfft(mal[0], 2 ** 20).conj() * np.fft.rfft(ya[0], 2 ** 20))
+    vale("dura lo mismo y no se mueve ni una muestra (la boca y la voz, juntas)", mal.shape == ya.shape and int(junta.argmax()) == 0, int(junta.argmax()))
+    bajita = mal * np.float32(10 ** (-30 / 20.0))
+    vale("una voz muy bajita da lo mismo, 30 dB más abajo", np.abs(T.arreglar(bajita)[0] * 10 ** (30 / 20.0) - ya).max() < 2e-3)
+    # lo que queda del eco al final de cada frase, 14 dB por debajo: que acercar las sílabas no lo traiga de vuelta
+    cola = az.normal(0, 1, sr) * np.exp(-np.arange(sr) / (0.09 * sr))
+    seca = _con_filtro(el, APAGADA)
+    eco = np.fft.irfft(np.fft.rfft(seca, 2 ** 20) * np.fft.rfft(cola, 2 ** 20))[:len(el)]
+    x = dos(seca + eco * 10 ** ((db(seca) - db(eco) - 14.0) / 20.0))
+    oye = lambda z: 10 * np.log10(np.concatenate([T._energia(T._pasa(z, T._peso_k()), 480)[int((2.6 * i + 2.22) * 100):int((2.6 * i + 2.36) * 100)] for i in range(5)]).mean())
+    antes, luego = oye(x), oye(T.arreglar(x)[0])
+    vale("el eco del final de cada frase no vuelve", luego - antes < 1.0, (round(antes, 1), round(luego, 1)))
+    # dos personas en la misma toma: él lejos (apagado), ella chillona
+    junto = dos(np.concatenate([_con_filtro(el, APAGADA)[:13 * sr], _con_filtro(ella, CHILLONA)[:13 * sr]])) + np.tile(lugar, 2)[:, :26 * sr].astype(np.float32)
+    y, q = T.arreglar(junto)
+    c = [round(claro(z, a, b), 1) for z in (junto, y) for a, b in ((0, 13), (13, 26))]
+    vale("dos personas en la misma toma: a cada una, lo suyo", len(q["personas"]) == 2 and [p["hz"] < 150 for p in q["personas"]] == [True, False] and
+         c[2] - c[0] > 2.5 and c[1] - c[3] > 3.0, (c, q["personas"]))
+    # los aplausos que se dejaron
+    zona, x = slice(5 * sr, 8 * sr), dos(_con_filtro(el, APAGADA)) + lugar.astype(np.float32)
+    x[:, zona] += (az.normal(0, 1, (2, 3 * sr)) * 0.09).astype(np.float32)
+    y, _ = T.arreglar(x, [[5.0, 8.0]])
+    vale("donde la gente aplaude no se toca nada", np.array_equal(x[:, zona], y[:, zona]) and np.abs(x - y).max() > 0.01)
+    # las eses
+    fuerte = lambda v: 10 * np.log10(np.percentile(A._cuadros(dos(np.fft.irfft(np.fft.rfft(v) * (np.fft.rfftfreq(len(v), 1.0 / sr) > 5000), len(v))), sr), 96))
+    siseosa = el + 1.6 * np.fft.irfft(np.fft.rfft(el) * (np.fft.rfftfreq(len(el), 1.0 / sr) > 5000), len(el))
+    antes, luego = fuerte(siseosa), fuerte(T.arreglar(dos(siseosa))[0][0])
+    vale("las eses que pinchan bajan", antes - luego > 2.0, (round(antes, 1), round(luego, 1)))
+    # el clic de una cámara de fotos, más fuerte que la voz: 3 ms de golpe seco. Frena el volumen de limpio (un pico a -3 dB)
+    golpe = az.normal(0, 1, 144) * np.exp(-np.arange(144) / 40.0)
+    x = dos(el * 0.25) + (lugar * 0.25).astype(np.float32)
+    for s in (3.31, 3.41, 9.05):
+        x[:, int(s * sr):int(s * sr) + 144] += (golpe / np.abs(golpe).max() * 0.7).astype(np.float32)
+    y, q = T.arreglar(x)
+    sin, _ = T.arreglar(x, clic=False)
+    pico = lambda z, a, b: float(np.abs(z[:, int(a * sr):int(b * sr)]).max())
+    vale("el clic de la cámara de fotos se va", q["clics"] == 3 and pico(x, 3.3, 3.42) > 4 * pico(x, 3.5, 8.5) and
+         pico(y, 3.3, 3.42) < 1.1 * pico(y, 3.5, 8.5), (q["clics"], [round(pico(z, a, b), 2) for z in (x, y) for a, b in ((3.3, 3.42), (3.5, 8.5))]))
+    vale("y la voz que él frenaba llega a su volumen (3141); con el clic, se queda donde estaba", A.habla_db(y) > A.VOZ_DB - 1.5 and
+         abs(A.habla_db(sin) - A.habla_db(x)) < 1.5, [round(A.habla_db(z), 1) for z in (x, sin, y)])
+    vale("sin clic, ninguno (ni una T ni una ese)", all(T.arreglar(dos(v))[1]["clics"] == 0 for v in (el, ella)))
+    ruido = az.normal(0, 0.01, (2, 5 * sr)).astype(np.float32)
+    vale("donde nadie habla no se inventa nada", np.array_equal(T.arreglar(np.zeros((2, 5 * sr), np.float32))[0], np.zeros((2, 5 * sr), np.float32))
+         and np.abs(np.array(T.arreglar(ruido)[1].get("personas", [{"curva": [0]}])[0]["curva"])).max() < 0.1)
+    r = subprocess.run([sys.executable, "-c", "import sys; sys.modules['scipy'] = None; sys.path.insert(0, sys.argv[1]); import numpy as np, voz_timbre as T; "
+                        "print(T.arreglar(np.random.default_rng(1).normal(0, 0.01, (2, 96000)).astype('f4'))[0].shape)", os.path.join(RAIZ, "analisis")],
+                       capture_output=True, text=True, timeout=120)
+    vale("solo pide numpy (en el programa instalado no hay scipy)", "(2, 96000)" in r.stdout, r.stderr[-300:])
+    timbre_guardado_(mal)
+
+
+def timbre_guardado_(voz):
+    """Lo que ya limpió la IA no se vuelve a limpiar: solo se le añade el timbre, en un wav aparte."""
+    import mezcla
+    import voz_archivo as A
+    import voz_limpia as V
+    base = os.path.join(CASA, "base.wav")
+    A.guardar("ffmpeg", base, voz)
+    falso = archivo(os.path.join(CASA, "limpiador_wav.py"), "import json, shutil, sys\n"
+                    "for t in json.load(open(sys.argv[1], encoding='utf-8'))['tramos']:\n"
+                    "    open(%r, 'a').write('x'); shutil.copyfile(%r, t['sale']); print(json.dumps({'sale': t['sale']}))\n" % (base + ".veces", base))
+    guarda = rutas.codigo, ia_propia.python_torch, ia_propia.variante
+    rutas.codigo = lambda n: falso if n == "motor_isolator.py" else guarda[0](n)
+    ia_propia.python_torch, ia_propia.variante = lambda: sys.executable, lambda: "win-cuda"
+    peso = archivo(os.path.join(rutas.DATOS, "ia", "modelos", *V.MOTORES[0][3]), "bien")
+    toma, dicho = archivo(os.path.join(CASA, "timbre.mov"), "t" * 80), []
+    veces = lambda: os.path.getsize(base + ".veces") if os.path.isfile(base + ".veces") else 0
+    k = (toma, 10.0, 20.0)
+    try:
+        os.environ["TRAILER_MEJORA_3140"] = "0"
+        como_hoy = V.limpiar([k], dicho.append)[k]
+        with open(como_hoy[0], "rb") as f, open(base, "rb") as g:
+            vale("apagada (3140), sale lo que dejó la IA, tal cual", f.read() == g.read() and veces() == 1)
+        os.environ["TRAILER_MEJORA_3140"] = "1"
+        r = V.limpiar([k], dicho.append)[k]
+        vale("encendida, a lo ya limpiado solo se le añade el timbre: la IA no vuelve a trabajar", veces() == 1 and r[0] != como_hoy[0] and
+             os.path.isfile(r[0]) and os.path.isfile(como_hoy[0]) and any("timbre de 1" in d for d in dicho), dicho)
+        vale("en la misma carpeta y desde el mismo segundo (la mezcla la reconoce)", mezcla.es_voz_limpia(r[0]) and r[1] == como_hoy[1] and
+             r[0].split("_")[-2:] == como_hoy[0].split("_")[-2:], (r, como_hoy))
+        dicho.clear()
+        trozo = (toma, 13.0, 16.0)
+        vale("ni ella ni un trozo suyo se rehacen", V.limpiar([k, trozo], dicho.append) == {k: r, trozo: r} and veces() == 1 and not dicho, dicho)
+        os.environ["TRAILER_MEJORA_3141"] = "0"
+        vale("sin quitar los clics se guarda aparte (3141)", V.limpiar([k], dicho.append)[k][0] not in (r[0], como_hoy[0]) and veces() == 1)
+        del os.environ["TRAILER_MEJORA_3141"]
+        viva = V.limpiar([k], dicho.append, vivas={k: [[14.0, 16.0]]})[k][0]
+        x, y = (np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "f32le", "-"], capture_output=True).stdout, np.float32) for f in (base, viva))
+        a, b = int(6.0 * 96000), int(8.0 * 96000)
+        vale("en vivo, con sus aplausos intactos en su segundo", "voz_limpia_vivo" in viva and np.abs(x[a:b] - y[a:b]).max() < 1e-5 and
+             np.abs(x - y).max() > 0.005, (viva, float(np.abs(x[a:b] - y[a:b]).max())))
+        rota = archivo(os.path.join(CASA, "rota.mov"), "r" * 90)
+        with open(falso, encoding="utf-8") as f:
+            archivo(falso, f.read().replace("shutil.copyfile(%r, t['sale'])" % base, "open(t['sale'], 'w').write('esto no es sonido')"))
+        dicho.clear()
+        q = V.limpiar([(rota, 1.0, 9.0)], dicho.append)
+        vale("si el timbre no se puede, va como la dejó la IA y se dice", len(q) == 1 and any("timbre" in d and "Aviso" in d for d in dicho), dicho)
+    finally:
+        rutas.codigo, ia_propia.python_torch, ia_propia.variante = guarda
+        os.environ.pop("TRAILER_MEJORA_3140", None), os.environ.pop("TRAILER_MEJORA_3141", None)
+        os.remove(peso)
+
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     cliente_()
     voz_limpia_()
     volumen_()
+    parejas_()
+    timbre_()
     escribe_()
     quien_()
     discursos_()

@@ -138,3 +138,5 @@ algo a cada una en un equipo limpio de mentira.)
 `python PROGRAMA/herramientas/probar_instalador.py --ias "D:/TRAILER PAQUETE IA/IA" --en D:/carpeta [--nivel w0] [--fotos <carpeta>]`: el recorrido entero en una carpeta
 de prueba (lo que pide, los nombres, «Más tarde» y seguir, actualizar, una pieza dañada, sin la carpeta y sin sitio), con una foto de cada pantalla. No toca nada de la
 persona (`TRAILER_IA_SOLO_AQUI=1`, sin internet). Escribe lo que pesen: 5,6 GB con `w0`, 36 con `w12`.
+
+(27-dic) Sin la carpeta `IA` al lado las baja `ia_origen.py`, y añade dos códigos a `FALLO`: `sin_internet|bytes|cuántas` (no hay, o se fue a mitad) y `siguen|bytes|cuántas` (alguna no se pudo bajar). En los dos el programa sigue solo al abrirse.

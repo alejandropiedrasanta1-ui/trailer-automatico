@@ -95,7 +95,7 @@ def _proveedor_analisis():
             try:
                 import datos_analisis
                 import mosaico_dia
-                im = datos_analisis.MEMORIA.get(ident)
+                im = datos_analisis.la_imagen(ident)
                 im = mosaico_dia.IMAGENES.get(ident) if im is None else im
                 return QPixmap.fromImage(im) if im is not None else QPixmap()
             except Exception:

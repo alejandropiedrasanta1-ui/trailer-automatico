@@ -966,7 +966,15 @@ class SinDormir:
 # de cuando DaVinci sacaba ~9,6 Mb/s) y x2,5 en 4K: el chequeo de espacio se quedaba corto.
 GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53, "pelicula": 3.7, "45min": 8.3}   # la película: 20 min
 GB_3MIN_PLANTILLA = 0.555
-FACTOR_4K = 3.2
+FACTOR_4K = 2.0                 # (27-dic, MEDIDO: los mismos siete trozos, 19,6 MB en 1080p y 39,3 en 4K de verdad con «H.265 Master»)
+
+
+def _en_4k():
+    try:
+        import preajuste
+        return preajuste.en_4k()
+    except Exception:
+        return False
 
 
 def gb_video(version, cuatro_k=False, tres_referencia=True):
@@ -988,7 +996,7 @@ def espacio_para_render(versiones):
         d = os.path.dirname(d)
     libre = shutil.disk_usage(d or rutas.BASE).free / 1e9
     est = leer_estado()
-    return libre, sum(gb_video(v, bool(est.get("entrega_4k")), est.get("tres_min_referencia") is True)
+    return libre, sum(gb_video(v, bool(est.get("entrega_4k")) or _en_4k(), est.get("tres_min_referencia") is True)
                       for v in versiones or VERSIONES) * 2 + 1.0
 
 
@@ -3792,6 +3800,23 @@ def reenlazar(project, log=print):
             for x in fs:
                 hay.setdefault(x.lower(), d)
     por_carpeta = {}
+    try:                                        # (27-dic, 3120) una toma firme cuyo archivo ya no está: se hace otra vez en su sitio; si no
+        import tomas_firmes                     # se puede, va su toma original (PROBADO: en el mismo instante, salvo las que van en cámara lenta)
+        firmes = {nombre for _c, nombre in perdidos if " - FIRME " in nombre}
+        vuelven = set(tomas_firmes.rehacer(sorted(firmes), log)) if firmes else set()
+        if vuelven:
+            n += _reenlazar_lote(mp, [x for x in perdidos if x[1] in vuelven], tomas_firmes.carpeta_archivos())
+            perdidos = [x for x in perdidos if x[1] not in vuelven]
+        quedan = []
+        for c, nombre in perdidos:
+            suya = tomas_firmes.original_de(nombre, None if id(c) in por_carpeta_solo else hay) if " - FIRME " in nombre else None
+            if suya and c.ReplaceClip(suya):
+                n += 1
+                continue
+            quedan.append((c, nombre))
+        perdidos = quedan
+    except Exception as ex:
+        log("Aviso: las tomas firmes que faltan no volvieron a su original (%s)" % ex)
     for c, nombre in perdidos:
         if nombre.lower() in hay and id(c) not in por_carpeta_solo:
             por_carpeta.setdefault(hay[nombre.lower()], []).append((c, nombre))
@@ -4252,7 +4277,8 @@ def encolar_render(project, tl, evento):
     try:                                         # (1.9.28) el preajuste de entrega (entrega/preajuste.py)
         import preajuste
         r = _conexion_viva() or _dvr().scriptapp("Resolve")
-        preajuste.poner(r, project, bool(leer_estado().get("entrega_4k")))
+        k4 = w > h and preajuste.en_4k() and preajuste.linea_en_4k(tl)      # (3151) lo editado, igual que lo armado
+        preajuste.poner(r, project, k4 or bool(leer_estado().get("entrega_4k")))
     except Exception:
         pass
     project.SetRenderSettings(ajustes)
@@ -4655,6 +4681,16 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
     armado = {"1min": 80, "3min": 75, "15min": 130, "30min": 170, "pelicula": 150, "45min": 230}
     p["armar"] = (ARMADO_PRIMERO if versiones or verticales else 0) + sum(armado.get(v, 60) for v in versiones) \
         + 35 * len(verticales) + n_videos * 0.3 + 26 * max(0, int(plantillas or 0))
+    try:                                         # (26-dic, mejora 3113) la primera vez hay que limpiar las voces: 5 min en el de 15
+        import voz_limpia
+        p["armar"] += voz_limpia.segundos(salen, est)
+    except Exception:
+        pass
+    try:                                         # (27-dic, mejora 3120) y la primera vez, dejar firmes las tomas
+        import tomas_firmes
+        p["armar"] += tomas_firmes.segundos(salen, est)
+    except Exception:
+        pass
     p["render"] = p["master"] = p["revisar"] = 0.0
     if render:
         dur = sum(SEGUNDOS.get(v, 60) for v in versiones) + sum(SEGUNDOS.get(v, 60) for v in verticales)
@@ -6542,6 +6578,15 @@ def _de_otra_categoria(elegidas, verticales, infos, cat):
     return fuera if len(fuera) < len(vert) else []
 
 
+def lleva_captions(est, nombre):
+    """(27-dic, mejora 3102; la persona: «agrega motion graphics a las plantillas») ¿Esa plantilla lleva los textos en movimiento? Todas, menos la que la
+    persona apague («captions_sin»). Sin la mejora, solo las encendidas a mano («captions_plantillas»)."""
+    est = est or {}
+    if rutas.mejora(3102):
+        return nombre not in (est.get("captions_sin") or [])
+    return nombre in (est.get("captions_plantillas") or [])
+
+
 def _plantillas_a_armar(est_, tres_min=False):
     """Las plantillas que salen en este armado: ([nombres], {nombre: info}, [las de la otra categoria])."""
     import plantilla_ref
@@ -6712,7 +6757,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                     con_destellos=est_.get("plantillas_destellos", True) is not False,
                     con_fundidos=est_.get("plantillas_fundidos", True) is not False,
                     # (2-dic) «Poner captions» en la tarjeta de la plantilla (si no trae los suyos)
-                    con_captions=n in (est_.get("captions_plantillas") or []))))
+                    con_captions=lleva_captions(est_, n))))
                 try:                             # (1.9.40) guardada en DaVinci y anotada: un corte ya no la pierde
                     rutas.guardar_proyecto(r.GetProjectManager())
                     _anotar_en("plantillas", etiquetas[-1], sub=n)

@@ -32,7 +32,30 @@ PASO = 0.5                 # s por medida (analizar_material, build_trailers.PAS
 # (22-dic, MEDIDO) las dos imágenes de la moviola van DE MEMORIA a la página («image://analisis/<nombre>», barra_qml):
 # guardarlas y volver a leerlas eran 45 de los 60 ms de procesador de cada toma
 MEMORIA = {}               # nombre -> QImage; de cada clase (lo de antes del «_») se quedan las últimas, hasta estos MB (la página ya guarda la que enseña)
-GUARDA = {"pelicula": 12, "traza": 9, "oido": 9, "foto": 24, "grande": 14, "mejor": 52, "cara": 20, "mini": 12, "oye": 8, "nombre": 14, "gusto": 5, "lupa": 3}
+GUARDA = {"pelicula": 12, "traza": 9, "oido": 9, "foto": 24, "grande": 14, "mejor": 52, "cara": 20, "mini": 18, "oye": 8, "nombre": 14, "gusto": 5, "lupa": 3}
+# (26-dic, VISTO al rearmar una boda) de las de _ya, de dónde salió cada una: si su clase se llena antes de que la página la pida (54 miniaturas
+# de golpe) o la página la vuelve a pedir, se lee otra vez en vez de quedar el hueco vacío
+DE_ARCHIVO = {}            # nombre -> (archivo, ancho, alto)
+
+
+def leer_foto(ruta, ancho=0, alto=0):
+    """La imagen de ese archivo, derecha y sin pasar de ese ancho y ese alto; None si no se puede leer."""
+    from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QImage, QImageReader
+    r = QImageReader(ruta)
+    r.setAutoTransform(True)
+    s, tope = r.size(), QSize(ancho or 16384, alto or 16384)
+    if s.width() > tope.width() or s.height() > tope.height():
+        r.setScaledSize(s.scaled(tope, Qt.KeepAspectRatio))
+    im = r.read()
+    return None if im.isNull() else im if im.format() == QImage.Format_RGB32 else im.convertToFormat(QImage.Format_RGB32)
+
+
+def la_imagen(nombre):
+    """La de image://analisis/<nombre>: de memoria o, si ya se fue, otra vez de su archivo. None si no es de aquí."""
+    im = MEMORIA.get(nombre)
+    return leer_foto(*DE_ARCHIVO[nombre]) if im is None and nombre in DE_ARCHIVO else im
+
 
 _B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _DE62 = {c: i for i, c in enumerate(_B62)}
@@ -1361,6 +1384,7 @@ class _Obra(threading.Thread):
                 self._retrato()
             elif MEMORIA and not self.escena:        # (la página ya soltó estas escenas: sus fotos también)
                 MEMORIA.clear()
+            DE_ARCHIVO.clear()
             if self.escena:
                 self.escena = ""
                 self.entregar({"escena": ""}, parte=True)
@@ -3310,10 +3334,10 @@ class _Obra(threading.Thread):
             echadas = [n for n in ns if (self.tomas[n].get("j") or {}).get("v") != 1]
             ns = echadas if len(echadas) >= 6 else ns
             # (hasta tres filas de seis: la página, llena; cada uno con su puesto: donde caben tres, los tres mejores y no los primeros)
-            ven[m] = [[self._ya(r, "mini", 336), k] for r, _q, k in self._mejores(ns, t, 18)]
+            ven[m] = [[self._ya(r, "mini", 336, 224), k] for r, _q, k in self._mejores(ns, t, 18)]
         # (23-dic, mejora 2823) sin clasificar todavía, debajo del día no había nada (VISTO en una boda: media página vacía): sus
         # cuadros, uno por toma y a su hora
-        suelta = [self._ya(r, "mini", 400) for r, _q, _k in self._mejores([x["nombre"] for x in vids], t, 15)] if not moms and _mejora(2823) else []
+        suelta = [self._ya(r, "mini", 400, 240) for r, _q, _k in self._mejores([x["nombre"] for x in vids], t, 15)] if not moms and _mejora(2823) else []
         self.entregar({"resumen": {"id": int(t), "cifras": cif, "fotos": ven, "suelta": suelta}}, parte=True)
 
     CASI = 0.098               # (0 a 1, por color y casilla de 8x8) por debajo, dos cuadros se ven iguales. MEDIDO: 14 de 9.180 pares de tomas de una boda
@@ -3477,27 +3501,20 @@ class _Obra(threading.Thread):
                 MEMORIA.pop(n, None)
         return "image://analisis/" + nombre
 
-    def _ya(self, ruta, clase="foto", ancho=0):
-        """Un cuadro para la página, YA leído (ancho: a ese tamaño, si es más grande). (24-dic, VISTO con el equipo ocupado: el hilo con el que Qt
+    def _ya(self, ruta, clase="foto", ancho=0, alto=0):
+        """Un cuadro para la página, YA leído (ancho, alto: sin pasar de ahí). (24-dic, VISTO con el equipo ocupado: el hilo con el que Qt
         lee los archivos va el último de la fila, y la escena entraba vacía varios segundos o con la frase de un cuadro sobre la foto de otro.) De
         memoria sale en el mismo instante en que se pide. Solo para AnalisisFoto y AnalisisMini: lo que se carga con «asynchronous» (ArmadoMini, la
         luz de fondo de la página), por su archivo."""
         import zlib
-        from PySide6.QtCore import QSize, Qt
-        from PySide6.QtGui import QImage, QImageReader
         if not ruta:
             return ""
         nombre = "%s_%08x" % (clase, zlib.crc32(ruta.encode("utf-8", "replace")))
         im = MEMORIA.get(nombre)
+        im = leer_foto(ruta, ancho, alto) if im is None else im
         if im is None:
-            r = QImageReader(ruta)
-            r.setAutoTransform(True)
-            if ancho and r.size().width() > ancho:
-                r.setScaledSize(r.size().scaled(QSize(ancho, 4096), Qt.KeepAspectRatio))
-            im = r.read()
-            if im.isNull():
-                return self.v._url_de_ruta(ruta)
-            im = im if im.format() == QImage.Format_RGB32 else im.convertToFormat(QImage.Format_RGB32)
+            return self.v._url_de_ruta(ruta)
+        DE_ARCHIVO[nombre] = (ruta, ancho, alto)
         return self._en_memoria(nombre, im)
 
     def _luz(self, ident, x, cu):

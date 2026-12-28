@@ -22,7 +22,11 @@ Item {
     implicitHeight: width * 9 / 16; height: implicitHeight
     onPoneChanged: if (vivo && !_calma) late.restart()
     onTipoChanged: if (vivo && !_calma) cruza.restart()
-    FontLoader { id: letra; source: pn.letraNombre }
+    // (26-dic, VISTO en el registro) sin letra no se pide ninguna: al cambiar de aviso quedaba vacía y Qt la buscaba («Cannot load font: ""»)
+    FontLoader { id: letra }
+    function _letra() { if (letraNombre !== "") letra.source = letraNombre }
+    onLetraNombreChanged: _letra()
+    Component.onCompleted: _letra()
 
     Rectangle { id: mascara; anchors.fill: parent; radius: marco.radius; color: "white"; visible: false; layer.enabled: true }
     MultiEffect { anchors.fill: parent; source: marco; maskEnabled: true; maskSource: mascara; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }   // esquinas redondas de verdad

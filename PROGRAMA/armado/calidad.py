@@ -105,7 +105,7 @@ def _propio(ruta):
     for base in (getattr(rutas, "PROGRAMA", ""), getattr(rutas, "DATOS", "")):
         if base and r.startswith(os.path.abspath(base).lower() + os.sep):
             # por dentro también vive material del evento (1 MATERIAL en DATOS/trabajo) y las tomas rescatadas
-            return not any(os.sep + c + os.sep in r for c in ("trabajo", "1 material", "rescates", "rescate"))
+            return not any(os.sep + c + os.sep in r for c in ("trabajo", "1 material", "rescates", "rescate", "tomas_firmes"))
     try:
         return bool(rutas.es_video_de_plantilla(ruta))
     except Exception:

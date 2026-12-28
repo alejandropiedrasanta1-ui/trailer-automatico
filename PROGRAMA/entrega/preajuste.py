@@ -40,6 +40,60 @@ MAESTRO = "H.265 Master"      # (mejora 2107) el preajuste de DaVinci que la per
 _mejora = rutas.mejora
 
 
+def en_4k():
+    """¿Los videos horizontales salen en 4K? La mejora 3151 (la persona, 27-dic: «Si»; antes, el 1 y el 17-dic, «siempre 1080p»), y nunca en modo liviano.
+    TRAILER_4K=0|1 manda. Los verticales van a redes: siempre en HD."""
+    if os.environ.get("TRAILER_4K") in ("0", "1"):
+        return os.environ["TRAILER_4K"] == "1"
+    try:
+        import rendimiento
+        return _mejora(3151) and not rendimiento.liviano()
+    except Exception:
+        return False
+
+
+def _de_mentira(tl):
+    """¿Esa línea es del DaVinci de mentira (motor propio, Premiere…)? Ahí todo sigue en 1080, que es lo probado."""
+    return type(tl).__module__.split(".")[-1].startswith("davinci_virtual")
+
+
+def doble(tl, vertical=False):
+    """(27-dic; la persona: «sigue puliendo») A cuántas veces 1920x1080 se dibuja lo nuestro (gráficos, frases, la intro): 2 si ese video va a salir con la
+    línea en 4K, 1 si no. Dibujado a 1920 lo agrandaba DaVinci, y las letras y las líneas finas quedaban blandas al lado del video."""
+    return 2 if not vertical and en_4k() and not _de_mentira(tl) else 1
+
+
+def doble_intro(vertical=False):
+    """Lo mismo que doble(), para la intro y el cierre de fotos: se dibujan antes de que haya línea. Con el motor propio, 1."""
+    return 2 if not vertical and en_4k() and os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio" else 1
+
+
+def linea_en_4k(tl, log=None):
+    """(27-dic, mejora 3151; la persona: «mejora la calidad del video») La LÍNEA horizontal a 3840x2160, lo último antes de mandarla a renderizar. True si quedó.
+    MEDIDO en DaVinci 21.2 con el de 15 min de la boda 62: pedir 4K solo en Entrega agranda la imagen de 1080 (el mismo detalle fino, aunque el archivo diga
+    4K); con la línea en 4K gana de 3 a 8,6 dB de detalle, todo queda en su sitio (intro, frases, marcos, columnas y fotos: 1,2 de 255) y tarda igual. Va lo
+    último porque Pan y Tilt se pusieron en píxeles de la de 1080: DaVinci los lleva él."""
+    if _de_mentira(tl):
+        return False
+    try:
+        w, h = int(tl.GetSetting("timelineResolutionWidth")), int(tl.GetSetting("timelineResolutionHeight"))
+        if (w, h) == (3840, 2160):
+            return True
+        if (w, h) != (1920, 1080):
+            return False
+        tl.SetSetting("useCustomSettings", "1")
+        tl.SetSetting("timelineResolutionWidth", "3840")
+        tl.SetSetting("timelineResolutionHeight", "2160")
+        if (int(tl.GetSetting("timelineResolutionWidth")), int(tl.GetSetting("timelineResolutionHeight"))) == (3840, 2160):
+            return True
+        tl.SetSetting("timelineResolutionWidth", "1920")
+        tl.SetSetting("timelineResolutionHeight", "1080")
+    except Exception as ex:
+        if log:
+            log("Aviso: la línea no pasó a 4K (%s): sale en 1080p" % ex)
+    return False
+
+
 def _poner_maestro(project, cuatro_k, log):
     """(mejora 2107, 16-dic, la persona —con la captura del menú de Entrega—: «H.265 Master… SIEMPRE USA ESTE») El
     preajuste «H.265 Master» que trae DaVinci, en todo render (versiones, plantillas, vertical, «Renderizar lo editado»):

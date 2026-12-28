@@ -84,6 +84,17 @@ def titulos_del_molde(g, tl, pt, fps, an, al, intro_f):
     return sorted(out, key=lambda q: q[0])
 
 
+def _dura(it):
+    """Lo que dura el clip recién puesto. (27-dic, VISTO en el de 30 min, probando todas las plantillas) DaVinci a veces contesta None mientras lo asienta, y
+    por eso el video se quedaba sin NINGUNA sombra en sus títulos: se le da hasta un segundo y medio."""
+    for vez in range(6):
+        d = it.GetDuration()
+        if d is not None:
+            return d
+        time.sleep(0.1 * (vez + 1) if vez < 5 else 0)
+    return None
+
+
 def poner(g, tl, mp, png, fps, intro_f=0):
     """Pone las sombras que hagan falta en la pista TEXTOS (debajo de los títulos y encima del video). Devuelve cuántas."""
     if png is None or FUERZA <= 0 or not callable(getattr(tl, "ExportFrame", None)):
@@ -115,8 +126,9 @@ def poner(g, tl, mp, png, fps, intro_f=0):
         it = r[0] if r else None
         if it is None:
             continue
-        if it.GetDuration() != fin - ini:
-            it.SetRightOffset(g["_der"](it) + it.GetDuration() - (fin - ini))
+        dura = _dura(it)
+        if dura is not None and dura != fin - ini:
+            it.SetRightOffset(g["_der"](it) + dura - (fin - ini))
         it.SetName("VELO SOMBRA")
         comp = g["comp_de_texto"](tl, it, "VELO SOMBRA")
         if comp is None:

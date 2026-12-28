@@ -139,12 +139,12 @@ def tramos_vistos(tl, desde_frame=None):
             ok, origen = False, None
             try:
                 m = it.GetMediaPoolItem()
-                ruta_m = m.GetClipProperty("File Path") or ""
+                ruta_m, corre = rutas.toma_original(m.GetClipProperty("File Path") or "")      # (3120) una firme, por su toma
                 d = items.get(ruta_m)
                 if d:                                # (2605) el plano, como en vista_previa._items
                     s0, s1 = (float(it.GetSourceStartTime()), float(it.GetSourceEndTime())) if d.get(
                         "tipo") == "video" else (0.0, 1.0)
-                    tc = _codigo(m, s0, fps) if d.get("tipo") == "video" else 0.0
+                    tc = (_codigo(m, s0, fps) if d.get("tipo") == "video" else 0.0) - corre
                     s0, s1 = s0 - tc, s1 - tc
                     clips.append({"pista": v, "t0": (it.GetStart() - desde) / fps, "t1": (it.GetEnd() - desde) / fps,
                                   "ruta": ruta_m, "src": s0, "src_dur": max(0.04, s1 - s0)})
@@ -158,7 +158,7 @@ def tramos_vistos(tl, desde_frame=None):
                 elif inst:
                     try:
                         s0, s1 = float(it.GetSourceStartTime()), float(it.GetSourceEndTime())
-                        tc = _codigo(m, s0, fps)
+                        tc = _codigo(m, s0, fps) - corre
                         s0, s1 = s0 - tc, s1 - tc
                     except Exception:
                         s0 = s1 = None

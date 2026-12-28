@@ -10,6 +10,7 @@ Dos IA, la que mejor limpia primero (25-dic, la persona: «agrega más IAs local
     Deja la voz en su lugar, con el eco del sitio. Unos 10 s por minuto de voz y 3,2 GB de tarjeta.
   - Mel-Band RoFormer (motor_roformer.py, mejora 2575, 22-dic): la de antes, si falta la primera.
 Y RE-USE (motor_sineco.py, mejora 3057), detrás de la primera, solo para lo que se dijo en una nave que retumba: con menos eco.
+Al final, sin IA, su timbre (voz_timbre.py, mejora 3140): con cuerpo, clara y sin altibajos, sobre lo que ya limpiaron ellas.
 
     limpiar([(ruta, ini, fin), ...], log, vivas) -> {(ruta, ini, fin): (wav, segundo del original donde empieza el wav)}
 vivas (mejora 3052): {(ruta, ini, fin): [[a, b], ...]} los discursos que van EN VIVO, con su propio sonido: el lugar se baja
@@ -40,6 +41,7 @@ VECES, VECES_ECO = 1.5, 4.0   # y como mucho lo que dura la voz y la mitad (tard
 CARPETA = os.path.join(rutas.DATOS, "voz_limpia")
 CARPETA_VIVO = os.path.join(rutas.DATOS, "voz_limpia_vivo")    # aparte: mezcla.es_voz_limpia les pone otro volumen
 CARPETA_SUBIDA = os.path.join(rutas.DATOS, "voz_subida")       # (mejora 3074) las que solo se suben, sin limpiar (subir)
+TIMBRE = 1                    # (mejora 3140) la versión de voz_timbre.py: si cambia, se rehace solo eso, no lo de la IA
 BAJITA_LUFS, SUBIDA_LUFS, SUBE_MAX_DB = -26.0, -14.0, 36.0      # desde qué tan bajita, a cuánto se deja y lo más que se sube
 # (la mejora que la enciende, su motor, su modelo en DATOS/ia/modelos, GB de video libres que pide)
 MOTORES = (("isolator", 3051, "motor_isolator.py", ("voz_isolator_v15", "denoiser.safetensors"), 4.0),
@@ -87,6 +89,16 @@ def eco_en_todas():
         return False
 
 
+def pareja():
+    """(26-dic, mejora 3110) ¿Se lleva a todos los que hablan en una toma a la misma altura? (voz_archivo.pareja)"""
+    return rutas.mejora(3110)
+
+
+def timbre():
+    """(27-dic, mejora 3140) Lo que se le añade al nombre del wav si a la voz ya limpia se le arregla el timbre (voz_timbre.py), o ""."""
+    return "" if not rutas.mejora(3140) else "+timbre%d%s" % (TIMBRE, "+clics" if rutas.mejora(3141) else "")
+
+
 def disponible():
     """¿Está encendida, con el modelo bajado y un Python con torch?"""
     return motor() is not None
@@ -124,14 +136,20 @@ def hablado(item, ini, fin, parte=0.35):
     return suma >= parte * max(0.1, fin - ini)
 
 
-def _wav(cual, ruta, a, b, viva):
+def _pie(pie, con):
+    """El nombre de lo mismo con su timbre arreglado: sale del de lo que limpió la IA, que se queda como estaba."""
+    return hashlib.md5((pie + con).encode("utf-8")).hexdigest()
+
+
+def _wav(cual, ruta, a, b, viva, con=""):
     """Dónde queda el tramo limpio: por el archivo (nombre y tamaño, como el resto de lo analizado), la IA que lo limpia, lo
-    que se deja del lugar y sus segundos. Si ya hay uno que lo contiene (otro video del mismo evento), ese."""
+    que se deja del lugar y sus segundos. Si ya hay uno que lo contiene (otro video del mismo evento), ese. con: timbre()"""
     seca = "" if not sin_eco(cual) else "+seca" if eco_en_todas() else "+eco"
-    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + seca,
+    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + seca + ("+pareja" if pareja() else ""),
                                      VERSION, RESTO_DB if viva is None else RESTO_VIVO_DB,
                                      "" if viva is None else json.dumps([REACCION_DB, viva]))
     donde, pie = CARPETA if viva is None else CARPETA_VIVO, hashlib.md5(clave.encode("utf-8")).hexdigest()
+    pie = _pie(pie, con) if con else pie
     try:
         for f in os.listdir(donde):
             m = re.fullmatch(pie + r"_(\d+)_(\d+)\.wav", f)
@@ -142,8 +160,43 @@ def _wav(cual, ruta, a, b, viva):
     return os.path.join(donde, "%s_%d_%d.wav" % (pie, round(a * 100), round(b * 100))), a
 
 
+HECHAS = os.path.join(CARPETA, "hechas.json")                  # (mejora 3113) las carpetas de material con sus voces ya limpias
+TARDA = (0.32, 0.16)          # s por segundo de video: uno largo (MEDIDO: 285 s la primera vez en el de 15 min) y una plantilla con voces clave
+
+
+def _hechas():
+    try:
+        with open(HECHAS, encoding="utf-8") as f:
+            return set(json.load(f))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def segundos(salen, est):
+    """(26-dic, mejora 3113; MEDIDO: el de 15 min tardó 18 min y se calculaban 13) Lo que tardará limpiar las voces de esos videos {etiqueta: lo que
+    dura}. 0 si ese material ya las tiene (se guardan) o si las limpia DaVinci."""
+    est = est or {}
+    carpetas = [os.path.normcase(os.path.normpath(c)) for c in est.get("carpetas") or []]
+    if not rutas.mejora(3113) or not modelo() or not carpetas or _hechas() & set(carpetas):
+        return 0.0
+    try:
+        import ia_propia
+        if ia_propia.variante() not in ("win-cuda", "mac-arm64"):
+            return 0.0
+    except Exception:
+        return 0.0
+    voz, s = est.get("voz") or {}, 0.0
+    for e, dura in (salen or {}).items():
+        largo = re.fullmatch(r"(\d+)min|pel[ií]cula", str(e), re.I)
+        if largo:
+            s += TARDA[0] * dura if dura >= 480 and voz.get(str(e), True) is not False else 0.0
+        elif str(e).upper().endswith(" HORIZONTAL") and dura >= 120:
+            s += TARDA[1] * dura if voz.get("3min", True) is not False else 0.0
+    return s
+
+
 def limpiar(pedidos, log=print, vivas=None):
-    out, tramos, m = {}, [], motor() if pedidos else None
+    out, tramos, m, con, sin_el = {}, [], motor() if pedidos else None, timbre(), {}
     if not m:
         return out
     for p in dict.fromkeys(tuple(p) for p in pedidos):
@@ -151,14 +204,17 @@ def limpiar(pedidos, log=print, vivas=None):
         viva = (vivas or {}).get(p)
         try:
             a, b = max(0.0, round(ini - AIRE_S, 2)), round(fin + AIRE_S, 2)
-            sale, desde = _wav(m[0], ruta, a, b, viva)
+            sale, desde = _wav(m[0], ruta, a, b, viva, con)
+            if con and not os.path.isfile(sale):             # sin su timbre todavía: primero, lo que deja la IA
+                sale, desde = _wav(m[0], ruta, a, b, viva)
+                sin_el[p] = viva or []
         except OSError:
             continue
         out[p] = (sale, desde)
         if not os.path.isfile(sale):
             tramos.append({"ruta": ruta, "ini": a, "fin": b, "sale": sale,
                            "resto_db": RESTO_DB if viva is None else RESTO_VIVO_DB, "deja": viva or [],
-                           "deja_db": REACCION_DB})
+                           "deja_db": REACCION_DB, "pareja": pareja()})
     if tramos:
         t0 = time.time()
         for d in {os.path.dirname(t["sale"]) for t in tramos} | {CARPETA}:
@@ -167,7 +223,39 @@ def limpiar(pedidos, log=print, vivas=None):
         if hechos:
             log("Voz limpia: %d de %d tramos en %.0f s (sin la música ni el murmullo de alrededor%s)." % (
                 hechos, len(tramos), time.time() - t0, "; %d con menos eco" % secos if secos else ""))
-    return {k: v for k, v in out.items() if os.path.isfile(v[0])}
+        try:                                                 # (mejora 3113) el próximo armado de este material ya no espera por ellas
+            ya = _hechas() | {os.path.normcase(os.path.dirname(os.path.normpath(t["ruta"]))) for t in tramos if hechos}
+            with open(HECHAS, "w", encoding="utf-8") as f:
+                json.dump(sorted(ya)[-200:], f, ensure_ascii=False)
+        except OSError:
+            pass
+    out = {k: v for k, v in out.items() if os.path.isfile(v[0])}
+    return _con_timbre(out, sin_el, con, log) if con else out
+
+
+def _con_timbre(out, sin_el, con, log):
+    """(27-dic, mejora 3140) {voz: (wav, desde)} con el timbre arreglado en un wav aparte (voz_timbre.hacer; MEDIDO: 1 o 2 s por minuto de voz). Lo que
+    limpió la IA no se toca: apagada, vuelve a sonar eso. sin_el: las que aún no lo tienen, con sus aplausos. La que falle va como estaba."""
+    hechas, clics, t0 = {}, 0, time.time()
+    for p in [p for p in out if p in sin_el]:
+        base, desde = out[p]
+        pie, a, b = os.path.basename(base)[:-4].split("_")
+        sale = os.path.join(os.path.dirname(base), "%s_%s_%s.wav" % (_pie(pie, con), a, b))
+        try:
+            if sale not in hechas and not os.path.isfile(sale) and not rutas.PARAR.is_set():
+                import voz_timbre
+                que = voz_timbre.hacer(shutil.which("ffmpeg") or "ffmpeg", base, sale, [[x - desde, y - desde] for x, y in sin_el[p]],
+                                       "+clics" in con)
+                hechas[sale] = que
+                clics += que.get("clics") or 0
+        except Exception as ex:
+            log("Aviso: a una voz no se le pudo arreglar el timbre (%s): va como la dejó la IA." % str(ex)[:120])
+        if os.path.isfile(sale):
+            out[p] = (sale, desde)
+    if hechas:
+        log("Voz limpia: el timbre de %d, en %.0f s (con cuerpo, clara y sin altibajos%s)." % (
+            len(hechas), time.time() - t0, "; %d clics de la cámara de fotos menos" % clics if clics else ""))
+    return out
 
 
 def subir(pedidos, log=print):

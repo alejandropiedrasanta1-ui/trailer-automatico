@@ -32,6 +32,8 @@ import wave
 import rutas
 
 W, H, SR = 1920, 1080, 48000
+K = max(1, min(W, H) // 1080)         # (27-dic) 2 en la copia que dibuja a 3840x2160 (doble): lo que va en píxeles se multiplica
+EN_4K = ("abanico",)                  # las intros que ya saben dibujarse a ese tamaño; las demás, a 1920 y DaVinci las agranda, como siempre
 ADELANTE = max(0, int(os.environ.get("TRAILER_INTRO_ADELANTE", "3")))   # cuadros calculados a la vez (0 = de uno en uno)
 ADELANTE_MAX, ADELANTE_PARTE = 6, 0.4  # (mejora 2325) sin TRAILER_INTRO_ADELANTE: según el procesador (_adelante)
 PISTA = "INTRO FOTOS"
@@ -181,6 +183,25 @@ def vertical():
         exec(compile(src, __file__, "exec"), m.__dict__)
         _VERTICAL["m"] = m
     return _VERTICAL["m"]
+
+
+_DOBLE = {}
+
+
+def doble(clave):
+    """(27-dic; la persona: «sigue puliendo») Este módulo dibujando a 3840x2160 (otra copia, una vez), para la intro o el cierre `clave` de un video en 4K: las letras
+    del nombre y las fotos, tan nítidas como el video. Este mismo, si esa intro aún no sabe (EN_4K)."""
+    if W < H or K > 1 or str(clave or "").lower() not in EN_4K:
+        return sys.modules[__name__]
+    if "m" not in _DOBLE:
+        import types
+        with open(__file__, encoding="utf-8") as f:
+            src = f.read().replace("W, H, SR = 1920, 1080, 48000", "W, H, SR = 3840, 2160, 48000", 1)
+        m = types.ModuleType(__name__ + "_4k")
+        m.__file__ = __file__
+        exec(compile(src, __file__, "exec"), m.__dict__)
+        _DOBLE["m"] = m
+    return _DOBLE["m"]
 
 
 def clave_vertical(clave):
@@ -393,8 +414,10 @@ class _Lienzo:
         else:
             img = img * v1
         if grano:
-            g = rng.standard_normal((H, W, 1), dtype=np.float32)
+            g = rng.standard_normal((H // K, W // K, 1), dtype=np.float32)
             g *= grano
+            if K > 1:                                # el mismo grano, del mismo tamaño en la pantalla
+                g = self.cv2.resize(g, (W, H), interpolation=self.cv2.INTER_CUBIC)[..., None]
             img += g
         return img
 
@@ -909,6 +932,7 @@ def _abanico(L, fotos):
         PASO_A, PX, PY, R = 6.2, 540.0, 1400.0, 600.0
         tam, fondo_tam = (400, 600), (270, 480)
         VIS, ZF = 0.5, 1.7                           # (ahí cada carta enseña una tira: la cara, centrada)
+    PX, PY, R, tam = PX * K, PY * K, R * K, (tam[0] * K, tam[1] * K)
 
     def lado(fo, k):
         par = L._caras.get(id(fo))
@@ -922,14 +946,14 @@ def _abanico(L, fotos):
         return c01((c[0] + c[2] / 2.0 - VIS * fw) / (1.0 - fw))
     cards, fondos = [], []
     for k_, f in enumerate(fotos):
-        c = L.tarjeta(L.cubrir(f, tam[0], tam[1], ax=lado(f, k_), ay=0.3), borde=12)
+        c = L.tarjeta(L.cubrir(f, tam[0], tam[1], ax=lado(f, k_), ay=0.3), borde=12 * K, margen=6 * K)
         # tarjeta y sombra en UNA capa (la sombra corrida abajo a la derecha): la mitad de trabajo por cuadro
-        sm = L.sombra(c, 14, 0.45, 40)
-        sm = cv2.warpAffine(sm, np.float32([[1, 0, 10], [0, 1, 16]]), (sm.shape[1], sm.shape[0]))
-        sm[40:-40, 40:-40] = c + sm[40:-40, 40:-40] * (1 - c[..., 3:4])
+        sm, q = L.sombra(c, 14 * K, 0.45, 40 * K), 40 * K
+        sm = cv2.warpAffine(sm, np.float32([[1, 0, 10 * K], [0, 1, 16 * K]]), (sm.shape[1], sm.shape[0]))
+        sm[q:-q, q:-q] = c + sm[q:-q, q:-q] * (1 - c[..., 3:4])
         cards.append(sm)
         b = cv2.GaussianBlur(L.cubrir(f, fondo_tam[0], fondo_tam[1], nitidez=0), (0, 0), 16)
-        fondos.append(cv2.resize(b, (W, H), interpolation=cv2.INTER_CUBIC) * 0.42 + 0.02)
+        fondos.append(cv2.resize(b, (W // K, H // K), interpolation=cv2.INTER_CUBIC) * 0.42 + 0.02)
     f_cierre = 7 * hb + 9
 
     quietas = {}                                     # el abanico ya abierto y quieto (2 de cada 8 cuadros): se guarda
@@ -942,6 +966,8 @@ def _abanico(L, fotos):
             return quietas[n]
         m = (n - 2) + e if n > 1 else 0.0
         img = fondos[n - 1].copy() if n == 1 else fondos[n - 2] * (1 - e) + fondos[n - 1] * e
+        if K > 1:                                    # (el fondo va muy desenfocado: se guarda a 1920, que son 100 MB menos por foto)
+            img = cv2.resize(img, (W, H), interpolation=cv2.INTER_LINEAR)
         c = eio((f - f_cierre) / (N - f_cierre))
         for k in range(n):
             A = (k - m / 2.0) * PASO_A
@@ -1306,24 +1332,25 @@ class _Texto:
         letra = rutas.archivo_de_letra(_LETRA_TEXTO.get(clave, "GreatVibes-Regular.ttf"))
         if os.path.basename(letra).startswith("Outfit"):     # (25-dic) la pareja de LEMON MILK es más baja: 0,709 cuerpos contra 0,787
             tam = round(tam * 1.11)
+        tam *= K
         while True:                                  # que quepa en el 84 % del ancho
             f1 = ImageFont.truetype(letra, tam)
             x0, y0, x1, y1 = f1.getbbox(titulo)
-            if x1 - x0 <= W * 0.84 or tam <= 40:
+            if x1 - x0 <= W * 0.84 or tam <= 40 * K:
                 break
             tam = int(tam * 0.92)
         alto1 = y1 - y0
-        hueco = 34 if self.bloque else 26
-        tam2, f2, anchos, aire = 38, None, [], 0.0
+        hueco = (34 if self.bloque else 26) * K
+        tam2, f2, anchos, aire = 38 * K, None, [], 0.0
         sub = sub.upper()
         if sub:
             while True:
                 f2 = ImageFont.truetype(os.path.join(dir_f, "Montserrat-SemiBold.ttf"), tam2)
                 aire = tam2 * 0.30
                 anchos = [f2.getlength(ch) for ch in sub]
-                if sum(anchos) + aire * (len(sub) - 1) <= W * 0.70 or tam2 <= 20:
+                if sum(anchos) + aire * (len(sub) - 1) <= W * 0.70 or tam2 <= 20 * K:
                     break
-                tam2 -= 2
+                tam2 -= 2 * K
         alto_b = alto1 + (hueco + tam2 if sub else 0)
         arriba = min(H * _ALTO_TEXTO.get(clave, 0.735) - alto1 / 2.0, H * 0.915 - alto_b)   # nada bajo el 91,5 %
         im1 = Image.new("L", (W, H), 0)
@@ -1337,10 +1364,10 @@ class _Texto:
             for ch, an in zip(sub, anchos):
                 d2.text((x, cy2), ch, font=f2, fill=255, anchor="lm")
                 x += an + aire
-            raya = 54                                # una raya fina a cada lado de la línea de abajo
-            for xa in (W / 2.0 - total / 2.0 - 26 - raya, W / 2.0 + total / 2.0 + 26):
-                d2.rectangle([xa, cy2 - 1, xa + raya, cy2 + 1], fill=215)
-            self.medio2 = total / 2.0 + 26 + raya
+            raya = 54 * K                            # una raya fina a cada lado de la línea de abajo
+            for xa in (W / 2.0 - total / 2.0 - 26 * K - raya, W / 2.0 + total / 2.0 + 26 * K):
+                d2.rectangle([xa, cy2 - 1.5 * K + 0.5, xa + raya, cy2 + 1.5 * K - 0.5], fill=215)
+            self.medio2 = total / 2.0 + 26 * K + raya
         else:
             self.medio2 = 0.0
         self.izq1, self.ancho1 = W / 2.0 - (x1 - x0) / 2.0, float(x1 - x0)
@@ -1349,16 +1376,16 @@ class _Texto:
         a2 = np.asarray(im2, np.float32) / 255.0
         filas = np.where((a1 + a2).max(axis=1) > 0)[0]
         velo_si = _mejora_2372()
-        self.y0 = max(0, int(filas[0]) - (int(3.2 * VELO_SIGMA) if velo_si else 110))   # solo esta franja se toca
+        self.y0 = max(0, int(filas[0]) - (int(3.2 * VELO_SIGMA * K) if velo_si else 110 * K))   # solo esta franja se toca
         self.cx, self.cy1, self.cy2 = W / 2.0, arriba + alto1 / 2.0 - self.y0, cy2 - self.y0
 
         def sombra(al):
-            s = cv2.GaussianBlur(al, (0, 0), 26) * 1.7 * 0.55 + cv2.GaussianBlur(al, (0, 0), 6) * 0.45
+            s = cv2.GaussianBlur(al, (0, 0), 26 * K) * 1.7 * 0.55 + cv2.GaussianBlur(al, (0, 0), 6 * K) * 0.45
             return np.clip(s, 0, 0.82)
         self.a1, self.a2 = a1[self.y0:].copy(), a2[self.y0:].copy()
         self.s1, self.s2 = sombra(a1)[self.y0:].copy(), sombra(a2)[self.y0:].copy()
         if velo_si:                                  # (mejora 2372) el velo: las letras muy desenfocadas, hasta 1
-            ve = cv2.GaussianBlur(np.clip(a1 + a2, 0, 1), (0, 0), VELO_SIGMA)[self.y0:]
+            ve = cv2.GaussianBlur(np.clip(a1 + a2, 0, 1), (0, 0), VELO_SIGMA * K)[self.y0:]
             self.velo = np.clip(ve / max(1e-6, float(ve.max())), 0, 1) ** 0.8
             self.velo[self.velo < 0.01] = 0.0
         else:
@@ -1371,7 +1398,7 @@ class _Texto:
             cols = np.where((self.a1 + self.a2 + self.s1 + self.s2 + self.velo).max(axis=0) > 0)[0]
             if len(cols):
                 lejos = max(self.cx - cols[0], cols[-1] + 1 - self.cx)
-                aire = int(math.ceil(0.25 * lejos)) + 40
+                aire = int(math.ceil(0.25 * lejos)) + 40 * K
                 self.xa, self.xb = max(0, int(cols[0]) - aire), min(W, int(cols[-1]) + 1 + aire)
                 self.a1, self.a2, self.s1, self.s2, self.velo = (np.ascontiguousarray(c[:, self.xa:self.xb])
                                                                  for c in (self.a1, self.a2, self.s1, self.s2, self.velo))
@@ -1406,22 +1433,22 @@ class _Texto:
         if v1 <= 0.003 and v2 <= 0.003:
             return img
         lento = 0.014 * c01((j - self.j0) / max(1.0, self.fin_e - self.j0))        # el empuje lento de los títulos
-        sube = -7.0 * (1 - fuera)                    # al irse, sube un poco
+        sube = -7.0 * K * (1 - fuera)                # al irse, sube un poco
         if self.bloque:                              # las de golpe (ráfaga, glitch): cae de grande, sin subir
             e1, dy1 = 1 + 0.22 * (1 - p1) + lento, sube
         else:
-            e1, dy1 = 1 + 0.03 * (1 - p1) + lento, 8.0 * (1 - p1) + sube
+            e1, dy1 = 1 + 0.03 * (1 - p1) + lento, 8.0 * K * (1 - p1) + sube
         a1 = self._mover(self.a1, self.cy1, e1, dy1)
         s1 = self._mover(self.s1, self.cy1, e1, dy1)
         a2 = self._mover(self.a2, self.cy2, 1 + lento, sube)
         s2 = self._mover(self.s2, self.cy2, 1 + lento, sube)
         if not self.bloque and p1 < 0.999:           # el barrido de la escritura, de izquierda a derecha
-            filo = 150.0
+            filo = 150.0 * K
             hasta = self.izq1 - filo + (self.ancho1 + 2.5 * filo) * eio(c01((j - self.j0) / (1.1 * self.e)))
             cortina = np.clip((hasta - self.xs) / filo, 0, 1)[None, :]
             a1, s1 = a1 * cortina, s1 * cortina
         if self.medio2 and p2 < 0.999:               # la línea de abajo se abre desde el centro hasta sus rayas
-            filo = 70.0
+            filo = 70.0 * K
             cortina = np.clip(((self.medio2 + filo) * p2 - np.abs(self.xs - self.cx)) / filo + 1, 0, 1)[None, :]
             a2, s2 = a2 * cortina, s2 * cortina
         zona = img[self.y0:, self.xa:self.xb]
@@ -1433,7 +1460,7 @@ class _Texto:
             ve = (VELO_BASE + VELO_CLARO * c01((claro_v - 0.30) / 0.40)) * max(v1, v2)
             zona *= (1 - ve * self.velo)[..., None]
         zona *= (1 - np.clip((s1 * v1 + s2 * v2) * fuerza, 0, 0.92))[..., None]
-        corre = int(round(16 * (1 - p1))) if self.parte else 0
+        corre = int(round(16 * K * (1 - p1))) if self.parte else 0
         if corre:                                    # glitch: el azul y el rojo de las letras entran corridos
             for canal, dx in ((0, corre), (1, 0), (2, -corre)):
                 al = np.clip((np.roll(a1, dx, axis=1) if dx else a1) * v1 + a2 * v2, 0, 1)
@@ -1764,6 +1791,8 @@ def mezclar_sfx(eventos, n_intro, fps, salida, a_clip=None):
 # ------------------------------------------------------------------ para el armado
 def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None, focos=None):
     h = hashlib.sha1(("%s|%s|%s|%s|%s|%s" % (VERSION, clave, fps, n, list(marcas or []), cola)).encode("utf-8"))
+    if K > 1:
+        h.update(b"|4k")
     if focos:                                        # (mejora 2543) otro recorte = otro clip
         h.update(("|focos %s" % sorted((os.path.basename(str(k)), [round(float(x), 2) for c in v for x in c])
                                        for k, v in focos.items() if v)).encode("utf-8", "replace"))

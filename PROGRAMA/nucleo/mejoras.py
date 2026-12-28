@@ -1287,6 +1287,52 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
 registrar(3072, "Una sombra suave tras el título, si lo de detrás es claro", True,
           "(25-dic, la persona: «sombra sutil, leve») solo alrededor de las letras y solo donde lo que hay detrás es blanco o muy claro (el vestido, el "
           "velo): ahí un título blanco casi no se leía. La imagen no se apaga")
+registrar(3102, "Textos en movimiento en todas las plantillas", True,
+          "(27-dic, la persona: «agrega motion graphics a las plantillas») las frases escritas a mano y la palabra grande detrás de la gente, también en las "
+          "demás horizontales, en las verticales (dos como mucho en un reel) y en los videos del programa. Se apagan plantilla por plantilla con «Poner "
+          "captions». Apagada, solo en la Horizontal 2")
+registrar(3103, "La canción de fiesta entra con la fiesta", True,
+          "(27-dic, la persona: «mejora la edición de las plantillas») en las horizontales automáticas, donde la canción cambia o sube entran los novios (o la "
+          "festejada) al salón; la bendición en la casa y las fotos de antes se cuentan antes. Y lo que tapa el cierre de fotos no gasta tomas. En los de "
+          "15, 30 y 45 min, un rezo o el sacerdote ya no suenan sobre la fiesta (el video volvía con ellos a la casa) ni entra ahí nada de antes")
+registrar(3104, "La fiesta, al ritmo", True,
+          "(27-dic) en esa parte, un plano por compás y algunos de medio, con los instantes que la IA vio mejor (los brazos arriba, las risas) y solo si están "
+          "nítidos; cada escena (brindis, ramo, pastel, baile, hora loca) tiene su rato y ninguna se lo come todo. En los de 15, 30 y 45 min, los planos "
+          "borrosos o flojos de lo que va al ritmo y las fotos de alguien bebiendo de la botella dejan su sitio a otros mejores de esa noche")
+registrar(3105, "Ni la misma escena una y otra vez, ni objetos para abrir", True,
+          "(27-dic) una escena grabada en un solo sitio llena como mucho su parte del video, el avance del principio lleva cada plano de otra escena, y un reel "
+          "vertical abre con lo más bonito de ella o de los novios, no con la mesa de los zapatos. En los de 15, 30 y 45 min, igual en el resumen del "
+          "principio (la bendición en la casa salía en 12 planos seguidos), y los detalles de los preparativos van repartidos y no en fila")
+registrar(3106, "Los sonidos de lo que se ve, en todas las plantillas", True,
+          "(27-dic, la persona: «mejora los SFX») campanas, gente que celebra y aplausos de verdad donde se ven, también en las demás automáticas; un lápiz "
+          "bajito cuando una frase se escribe, y un aire cuando entra un gráfico. Sin golpes graves en las cámaras lentas. En los de 15, 30 y 45 min, solo "
+          "donde manda la música: la gente celebrando, si el oído la oyó en esa toma, y nada donde suena el evento")
+registrar(3107, "Tres imágenes a la vez en la fiesta", True,
+          "(27-dic, la persona: «agrega más motion graphics») en las horizontales automáticas, tres instantes de la fiesta entran uno tras otro al golpe de la "
+          "canción, en tres columnas que siguen la cara de los novios. Ahí caben enteras las tomas verticales. En el de 15 min, una vez; en el de 30, dos; "
+          "en el de 45, tres: siempre con otras tomas y nunca sobre un baile o algo que va en vivo")
+registrar(3108, "Un marco fino que se dibuja solo", True,
+          "(27-dic) una línea blanca rodea la imagen y se va, con un icono de línea en medio: anillos en los votos, copas en el brindis, un corazón o una corona "
+          "en los preparativos. Uno por capítulo (en un reel, uno), nunca sobre un texto. En los de 15, 30 y 45 min, al entrar cada una de esas escenas, en "
+          "un plano que no vaya en vivo")
+registrar(3151, "Los videos horizontales, en 4K de verdad", True,
+          "(27-dic, la persona: «mejora la calidad del video») el material es 4K y el video salía en 1080p. Encendida, la línea entera se renderiza en 4K: más "
+          "detalle en la piel, la ropa y las flores. Pesa el doble y tarda casi igual. Los verticales, para redes, siguen en HD. En un equipo modesto no entra. "
+          "Apagada, todo en 1080p")
+registrar(3150, "Las tomas de pie llenan la pantalla en los videos largos", True,
+          "(27-dic, la persona: «mejora la calidad del video») lo grabado con el celular de pie llena la pantalla a la altura de la cara, como en las plantillas "
+          "cortas. Antes entraba entero y DaVinci estiraba los lados: brazos y piernas hechos una mancha. Una toma en 4K no pierde nitidez. Apagada, como antes")
+registrar(3130, "El de 45 min, sin la tarjeta final en medio del baile", True,
+          "(27-dic, VISTO) el de 45 min se arma sobre la línea de 30, y su tarjeta con los nombres y la fecha salía en 29:53, encima del primer baile, con su "
+          "brillo. Todos acaban en una toma que se funde a negro: esa tarjeta sobra. Apagada, como antes")
+registrar(3101, "Horizontal 2: los textos en movimiento", True,
+          "(26-dic, la persona eligió «el 3 con el 2, variado, que se lea bien») las frases se escriben solas, como a mano, y en los momentos grandes la palabra "
+          "fuerte sale enorme detrás de la gente. Cada una mira lo que tiene debajo y va donde mejor se lee; la grande solo entra si la gente tapa "
+          "una quinta parte como mucho. Ninguna letra va sobre una cara: si no hay hueco, esa frase no sale. Apagada, los textos de antes")
+registrar(3100, "Horizontal 2: el sonido de lo que pasa", True,
+          "(26-dic, la persona: «hay SFX que no cuadran… acorde a lo que pasa») cada sonido sale de lo que se ve: campanas en la iglesia, gritos cuando vuela "
+          "el ramo y al salir, aplausos con el pastel (los de los propios invitados si se grabaron limpios). Solo grabaciones de verdad, sin golpes sobre los "
+          "abrazos ni nada encima de una voz. Apagada, los golpes y aires de antes")
 registrar(3075, "Todas las voces, sin eco", True,
           "(25-dic, la persona: «todas las voces deben estar sin eco») el eco solo se quitaba a lo dicho en una iglesia que retumba mucho. Ahora, "
           "a todo el que habla: los votos, la prédica, los discursos y los brindis, sobre la canción y en vivo. Si al quitarlo se "
@@ -2075,10 +2121,10 @@ registrar(2504, "Horizontal: tráilers y videos largos separados", True,
           "(21-dic, la persona: «ordena mejor las plantillas») en la página Horizontal los puntos del carrusel van en dos "
           "grupos con su nombre, TRÁILERS (Horizontal 0-2) y VIDEOS LARGOS (15 min en adelante); el que se mira, más "
           "claro. Los nombres Horizontal 0-6 no cambian. Apagada, una sola fila de puntos")
-registrar(2503, "Ninguna toma se estabiliza", True,
+registrar(2503, "El estabilizador de antes, apagado", True,
           "(21-dic, la persona: «en ninguna plantilla estabilices las tomas, ya que haces cosas raras como zoom extremo o "
-          "efecto gelatina») ni las plantillas ni los videos del programa ponen el estabilizador propio: cada toma va "
-          "como se grabó (siguen prefiriéndose las tomas firmes). Apagada, se estabilizan los planos que tiemblan")
+          "efecto gelatina») ni las plantillas ni los videos del programa ponen el estabilizador de antes. Las que tiemblan entran ya "
+          "corregidas con la 3120, que acerca muy poco y quita la gelatina. Apagada, vuelve el de antes en las que la 3120 no corrigió")
 registrar(2502, "Música cristiana en las plantillas horizontales, con su mismo armado", True,
           "(21-dic, la persona: «sonará en todas las plantillas horizontales manteniendo el armado, solo se reemplaza "
           "la música») con «Música cristiana» encendida, una plantilla horizontal de referencia se arma con sus mismos "
@@ -2681,3 +2727,51 @@ registrar(3191, "De parte de quién viene cada persona", True,
           "no está; y quién arregla a la novia. Apagada, «familia cercana»")
 registrar(3098, "En los preparativos, la novia por su nombre", True,
           "(26-dic, VISTO: «una mujer peina a otra» con la cara de la novia reconocida) a quien arreglan es ella. Apagada, «una mujer»")
+registrar(3160, "Un anillo se abre al cambiar de capítulo", True,
+          "(27-dic, la persona: «mejora los motion graphics en las plantillas») al pasar de los preparativos a la ceremonia, o de la ceremonia a la fiesta, una línea "
+          "fina dibuja un anillo que se abre: por dentro ya se ve el plano siguiente. Nunca cruza una cara. Apagada, un corte, como antes")
+registrar(3161, "Mosaico en la fiesta", True,
+          "(27-dic, la persona: «mejora los motion graphics en las plantillas») cuatro imágenes entran al golpe de la canción alrededor del video, que sigue vivo en "
+          "medio, y se apartan para dejar el plano siguiente a pantalla completa. Una vez por video, y otras imágenes, no las que ya salen. Apagada, no sale")
+registrar(3162, "Las iniciales, escritas a pluma", True,
+          "(27-dic, la persona: «mejora los motion graphics en las plantillas») las iniciales de los novios (o la de la festejada) dentro de su anillo, sobre la "
+          "fachada o una toma aérea, donde no hay nadie. Solo si el evento tiene los nombres. Apagada, no sale")
+registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
+          "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
+          "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
+          "Apagada, solo lo que diga la IA grande")
+registrar(3110, "Todos los que hablan, a la misma altura", True,
+          "(26-dic, MEDIDO en el video de 15 min de una boda: en la misma toma, los votos 9 dB por debajo del sacerdote) al limpiar una voz, quien habló "
+          "lejos del micrófono se sube hasta donde está el otro, sin tocar los acentos de cada frase. Apagada, un solo volumen para toda la toma")
+registrar(3111, "Lo que va en vivo, 3 dB sobre la música", True,
+          "(26-dic, MEDIDO: los discursos y los bailes en vivo sonaban 8 dB más fuerte que la canción sola del final) Apagada, como antes")
+registrar(3112, "El mismo equilibrio de principio a fin", True,
+          "(26-dic, MEDIDO: la misma música, 6 dB más fuerte al principio del video que al final) el volumen final se pone de una vez para todo el "
+          "video. Apagada, se va ajustando según lo que lleva sonado")
+registrar(3114, "En plena ceremonia, los novios", True,
+          "(26-dic, VISTO: en mitad de los votos, invitados caminando por el pasillo) en las plantillas no entra una toma de la ceremonia ya empezada "
+          "donde no se reconoce a ninguno de los dos ni se ve a la novia, si quedan otras. Apagada, puede entrar")
+registrar(3113, "El tiempo de limpiar las voces, en la cuenta", True,
+          "(26-dic, MEDIDO: el video de 15 min calculaba 13 minutos y tardó 18) la primera vez que un material saca voces se suma lo que tarda limpiarlas; "
+          "después ya están guardadas. Apagada, no se cuenta")
+registrar(3115, "Quien habla, solo donde se ve bien", True,
+          "(26-dic, VISTO: seis segundos de una cabeza tapando el cuadro mientras se oía una bendición) si el juez ya vio mal ese trozo, la voz sigue "
+          "sobre la imagen que había. Apagada, se le ve aunque algo tape")
+registrar(3140, "El timbre de las voces", True,
+          "(27-dic, la persona: «mejora la calidad de audio de las voces») a la voz ya limpia de cada persona se le da lo que le falta o le sobra "
+          "frente al habla natural (retumbona, apagada, nasal, con eses que pinchan) y las sílabas que se pierden se acercan a las demás, sin tocar "
+          "los aplausos ni el volumen con que sale. Apagada, como la deja la IA")
+registrar(3141, "Sin el clic de la cámara de fotos en las voces", True,
+          "(27-dic, MEDIDO en 17 voces de una boda: en 10 había golpes secos más fuertes que quien hablaba, y una se quedaba 10 dB más baja por uno) "
+          "se baja el golpe, no lo que se dice, y la voz que él frenaba llega a su volumen. Va con la 3140. Apagada, se oyen")
+registrar(3120, "Tomas firmes: sin temblor, sin gelatina y la persona quieta", True,
+          "(26-dic, la persona: «sin que tambaleen, pura gelatina», «si metelo pero pulelo mas»; 27-dic: «horizontales, verticales como "
+          "drone», «Optical Flow») cada toma que tiembla entra ya corregida (armado/tomas_firmes.py): el recorrido de la cámara, línea a "
+          "línea, y el fondo quieto o la persona en su sitio, sin acercar más de 1,12. La que no queda mejor, como se grabó. Reemplaza al "
+          "estabilizador que la 2503 dejó apagado. Apagada, todas van como se grabaron")
+registrar(3121, "Tomas firmes: el borde se rellena con los cuadros vecinos", True,
+          "(27-dic, la persona: «utiliza Optical Flow también para lograr resultados perfectos») en una toma muy movida, lo que falta en el "
+          "borde sale de un instante antes o después, casado con flujo óptico, en vez de acercar más. Apagada, solo el recorte de 1,12")
+registrar(3122, "Las tomas largas, también firmes", True,
+          "(27-dic) la entrada, los votos y el vals de los videos de 15 y 30 minutos (más de 24 s cada una) también quedan firmes, de una sola pieza. "
+          "Apagada, van como se grabaron. En un equipo liviano no se hace: pide memoria")

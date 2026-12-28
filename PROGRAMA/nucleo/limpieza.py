@@ -85,6 +85,12 @@ def que_hay():
 
     agregar("davinci", "Caché de render de DaVinci", _davinci())
     agregar("proxies", "Proxies de los videos", [rutas.carpeta_proxies(), rutas.PROXIES_VIEJOS])   # (19-nov) en Videos
+    try:                                        # (27-dic) ~40 MB por plano; las del evento de ahora, nunca: su línea las usa
+        import motor
+        import tomas_firmes
+        agregar("firmes", "Tomas firmes de eventos anteriores", tomas_firmes.de_otros_eventos(motor.leer_estado().get("carpetas")))
+    except Exception:
+        pass
     resp = sorted((os.path.join(rutas.RESPALDOS, f) for f in os.listdir(rutas.RESPALDOS)
                    if f.lower().endswith(".drp")), key=os.path.getmtime) if os.path.isdir(rutas.RESPALDOS) else []
     agregar("respaldos", "Respaldos viejos del proyecto (queda el último)", resp[:-1])

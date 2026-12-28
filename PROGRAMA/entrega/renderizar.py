@@ -420,7 +420,7 @@ def _puede_venir_al_reves(it):
     cabeza) o el analisis de lo que se ve dijo 180. Si no se puede saber, True (como antes)."""
     try:
         mpi = it.GetMediaPoolItem()
-        ruta = mpi.GetClipProperty("File Path") if mpi else ""
+        ruta = motor.rutas.toma_original(mpi.GetClipProperty("File Path") or "")[0] if mpi else ""      # (3120: una firme, por su toma)
         if not ruta or not os.path.isfile(ruta):
             return True
         import json as _json
@@ -1074,6 +1074,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 len(mal), len(jobs), ", ".join(motor.rutas.etiqueta_de(j["TimelineName"]) for j in mal),
                 " — DaVinci dice: %s" % motivo if motivo else ""))
             time.sleep(10)
+            try:                                      # (27-dic, 3120) si no pudo con una toma firme, otra en su sitio antes de repetir
+                import tomas_firmes
+                tomas_firmes.quitar_mala(p, motivo, log)
+            except Exception as ex:
+                log("Aviso: la toma que DaVinci no pudo leer sigue igual (%s)" % ex)
             correr([j["JobId"] for j in mal])
             mal = fallados()
         if mal and faltan_fuentes and not puestas:
