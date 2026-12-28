@@ -2775,3 +2775,6 @@ registrar(3121, "Tomas firmes: el borde se rellena con los cuadros vecinos", Tru
 registrar(3122, "Las tomas largas, también firmes", True,
           "(27-dic) la entrada, los votos y el vals de los videos de 15 y 30 minutos (más de 24 s cada una) también quedan firmes, de una sola pieza. "
           "Apagada, van como se grabaron. En un equipo liviano no se hace: pide memoria")
+registrar(3180, "Las pausas de un discurso, con su ambiente", True,
+          "(27-dic, MEDIDO: silencios de 5 a 9 segundos casi mudos en los votos) si quien habla en vivo calla más de dos segundos y medio, vuelve poco "
+          "a poco el sonido del lugar, por debajo de su voz. Apagada, la pausa queda casi muda")

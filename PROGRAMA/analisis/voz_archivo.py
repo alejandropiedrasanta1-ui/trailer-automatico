@@ -102,6 +102,7 @@ def lugar(t, n, resto_db, sr=48000):
     poco, rampa = float(g[0]) if n else 0.0, 0.4
     for q in t.get("deja") or []:
         a, b, alto = q[0], q[1], 10 ** (float(q[2] if len(q) > 2 else t.get("deja_db", -2.0)) / 20.0)
+        rampa = q[3] if len(q) > 3 else 0.4
         s = np.arange(n, dtype=np.float64) / sr + t["ini"]
         sube = np.clip(np.minimum((s - a) / rampa + 1.0, (b - s) / rampa + 1.0), 0.0, 1.0)
         g = np.maximum(g, (poco + (alto - poco) * (0.5 - 0.5 * np.cos(np.pi * sube))).astype(np.float32))
@@ -153,6 +154,30 @@ def pareja(v, sr=48000):
     return (10 ** (np.interp(np.arange(v.shape[1]) / float(sr), sitio * paso * 0.02, g) / 20.0)).astype(np.float32)
 
 
+# (27-dic, mejora 3180; MEDIDO en el video de 15 min de una boda: tres silencios de 5 a 9 s en los votos, casi mudos) sin eco y con el lugar 14 dB
+# más bajo, una pausa larga suena a que se cortó el sonido. Ahí vuelve el lugar, despacio y siempre por debajo de quien habla
+PAUSA_S = 2.5                      # de menos es la respiración de quien habla
+PAUSA_CALLA_DB = 26.0              # tan por debajo de lo que se dice, nadie habla
+PAUSA_RUIDO_S = 0.12               # un golpe o una tos más cortos no parten la pausa
+PAUSA_LUGAR_DB = 16.0              # el lugar, ahí, tanto por debajo de quien habla…
+PAUSA_TOPE_DB = -2.0               # …y nunca más fuerte que como se grabó
+PAUSA_COLA_S, PAUSA_ANTES_S, PAUSA_RAMPA_S = 0.6, 0.2, 1.0      # tras la última palabra, antes de la siguiente, y lo que tarda en volver
+
+
+def pausas(v, sr=48000):
+    """[[a, b]] en segundos: donde nadie habla durante PAUSA_S o más, también antes de la primera palabra y después de la última."""
+    habla = 10 * np.log10(_cuadros(v, sr) + 1e-12) > habla_db(v, sr) - PAUSA_CALLA_DB
+    borde = np.flatnonzero(np.diff(np.concatenate([[0], habla.astype(np.int8), [0]])))
+    dichos = [(i, j) for i, j in zip(borde[::2], borde[1::2]) if (j - i) * 0.02 >= PAUSA_RUIDO_S]
+    if not dichos:
+        return []
+    n, out = len(habla), []
+    for i, j in zip([0] + [d[1] for d in dichos], [d[0] for d in dichos] + [n]):
+        if (j - i) * 0.02 >= PAUSA_S:
+            out.append([i * 0.02 + (PAUSA_COLA_S if i else 0.0), j * 0.02 - (PAUSA_ANTES_S if j < n else 0.0)])
+    return out
+
+
 def limpio(t, x, voz, resto_db, sr=48000, suena=None):
     """Lo que se guarda: la voz (al centro), el lugar por debajo, con sus dos lados, y todo más fuerte si se grabó bajito.
     suena (mejora 3057): cómo se oye esa voz, si ya no es como se separó (con menos eco)."""
@@ -169,6 +194,11 @@ def limpio(t, x, voz, resto_db, sr=48000, suena=None):
         q = otro[:, max(0, int((a - t["ini"]) * sr)):max(0, int((b - t["ini"]) * sr))]
         fuerte = 10 * float(np.log10((q ** 2).mean() + 1e-12)) if q.size else -120.0
         deja.append([a, b, max(baja, min(float(t.get("deja_db", -2.0)), dice + REACCION_SOBRE_DB - fuerte))])
+    for a, b in pausas(v, sr) if t.get("pausas") else ():
+        q = otro[:, int(a * sr):int(b * sr)]
+        cuanto = min(PAUSA_TOPE_DB, dice - PAUSA_LUGAR_DB - 10 * float(np.log10((q ** 2).mean() + 1e-12))) if q.size else baja
+        if cuanto > baja + 1.0:                              # (la subida y la bajada, dentro de la pausa)
+            deja.append([t["ini"] + a + PAUSA_RAMPA_S, t["ini"] + b - PAUSA_RAMPA_S, cuanto, PAUSA_RAMPA_S])
     y = v + otro * lugar(dict(t, deja=deja), x.shape[1], resto_db, sr)
     piso = 10 * float(np.log10(np.median(_cuadros(otro, sr)) + 1e-12)) + baja
     sube = min(VOZ_DB - dice, PISO_DB - piso, SUBE_DB, PICO_DB - 20 * float(np.log10(np.abs(y).max() + 1e-9)))

@@ -511,6 +511,27 @@ def motor_():
          s[3].startswith("True float32 True") and float(s[3].split()[-1]) < 1e-3, s[3:] or r.stderr[-400:])
 
 
+def pausas_():
+    """(27-dic, mejora 3180) En vivo, una pausa larga no se queda muda: vuelve el lugar, despacio y por debajo de quien habla."""
+    import voz_archivo as A
+    print("Las pausas de un discurso:")
+    sr, rng = 48000, np.random.default_rng(4)
+    s = np.arange(30 * sr) / float(sr)
+    voz = (0.12 * np.sin(2 * np.pi * 190 * s) * (np.sin(2 * np.pi * 3.0 * s) > -0.6) * ((s < 10) | (s > 18)) * ~((s > 5) & (s < 6))).astype(np.float32)
+    lado = rng.standard_normal((2, len(s))).astype(np.float32)
+    nivel = lambda y, a, b: 20 * float(np.log10(np.sqrt((y[:, int(a * sr):int(b * sr)] ** 2).mean()) + 1e-9))
+
+    def sale(lugar_db, pausas=True):
+        return A.limpio({"ini": 50.0, "resto_db": -14.0, "deja": [], "pausas": pausas}, voz + lado * 10 ** (lugar_db / 20.0), voz, -14.0)
+    y, z = sale(-44.0), sale(-44.0, False)
+    vale("en la pausa larga vuelve el lugar", nivel(y, 13, 15) - nivel(z, 13, 15) > 9.0, "%.1f y %.1f" % (nivel(y, 13, 15), nivel(z, 13, 15)))
+    vale("mientras habla, y en una pausa corta, sigue igual de bajo", np.abs(y[:, :10 * sr] - z[:, :10 * sr]).max() < 1e-4 and np.abs(y[:, 18 * sr:] - z[:, 18 * sr:]).max() < 1e-4)
+    vale("siempre por debajo de quien habla", A.habla_db(y[:, 19 * sr:], sr) - nivel(sale(-26.0), 13, 15) > 12.0)
+    pasos = np.diff([nivel(y, k / 10.0, k / 10.0 + 0.1) for k in range(106, 176)])
+    vale("y vuelve poco a poco", np.abs(pasos).max() < 4.0, "%.1f" % np.abs(pasos).max())
+    vale("un golpe suelto no parte la pausa", len(A.pausas(voz[None] + 0.1 * ((s > 14) & (s < 14.06)).astype(np.float32))) == 1)
+
+
 def parejas_():
     """(26-dic, mejoras 3110, 3111, 3112 y 3113) En la misma toma, uno pegado al micrófono y otro no; lo de en vivo con su música; el volumen final."""
     import subprocess
@@ -728,6 +749,7 @@ if __name__ == "__main__":
     voz_limpia_()
     volumen_()
     parejas_()
+    pausas_()
     timbre_()
     escribe_()
     quien_()

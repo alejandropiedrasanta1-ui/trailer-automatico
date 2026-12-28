@@ -145,7 +145,7 @@ def _wav(cual, ruta, a, b, viva, con=""):
     """Dónde queda el tramo limpio: por el archivo (nombre y tamaño, como el resto de lo analizado), la IA que lo limpia, lo
     que se deja del lugar y sus segundos. Si ya hay uno que lo contiene (otro video del mismo evento), ese. con: timbre()"""
     seca = "" if not sin_eco(cual) else "+seca" if eco_en_todas() else "+eco"
-    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + seca + ("+pareja" if pareja() else ""),
+    clave = "%s|%d|%s|%d|%.0f|%s" % (os.path.basename(ruta), os.path.getsize(ruta), cual + seca + ("+pareja" if pareja() else "") + ("+pausas" if viva is not None and rutas.mejora(3180) else ""),
                                      VERSION, RESTO_DB if viva is None else RESTO_VIVO_DB,
                                      "" if viva is None else json.dumps([REACCION_DB, viva]))
     donde, pie = CARPETA if viva is None else CARPETA_VIVO, hashlib.md5(clave.encode("utf-8")).hexdigest()
@@ -214,7 +214,7 @@ def limpiar(pedidos, log=print, vivas=None):
         if not os.path.isfile(sale):
             tramos.append({"ruta": ruta, "ini": a, "fin": b, "sale": sale,
                            "resto_db": RESTO_DB if viva is None else RESTO_VIVO_DB, "deja": viva or [],
-                           "deja_db": REACCION_DB, "pareja": pareja()})
+                           "deja_db": REACCION_DB, "pareja": pareja(), "pausas": viva is not None and rutas.mejora(3180)})
     if tramos:
         t0 = time.time()
         for d in {os.path.dirname(t["sale"]) for t in tramos} | {CARPETA}:
