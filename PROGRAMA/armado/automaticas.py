@@ -87,6 +87,9 @@ LARGA_S = {"15min": 900.0, "30min": 1800.0}
 # Horizontal 5 (TRAILER PLANTILLA 8), el video largo que dura lo que dé el material (10-20 min, build_trailers
 # «pelicula»), con su tarjeta en Tráilers › 15-30 min. Sin la mejora 2001 no existe (limpiar_copias quita su tarjeta)
 PELICULA_H = "TRAILER PLANTILLA 8"
+# (27-dic, la persona: «Elimina la plantilla de 45 y la de 20») ya no se ofrecen ni se arman, aunque estuvieran marcadas (limpiar_copias quita su tarjeta).
+# Su código sigue: para traerlas de vuelta, RETIRADAS = ()
+RETIRADAS = ("TRAILER PLANTILLA 8", "TRAILER PLANTILLA 10")
 try:
     import mejoras as _mejoras_p
     _CON_PELICULA = _mejoras_p.activa(2001)
@@ -97,13 +100,13 @@ except Exception:
 _mejora = rutas.mejora
 
 
-if _CON_PELICULA:
+if _CON_PELICULA and PELICULA_H not in RETIRADAS:
     LARGAS[PELICULA_H] = "pelicula"
     LARGA_S["pelicula"] = 1200.0
 # (21-dic, mejora 2390; la persona: «crea una plantilla horizontal 6 de 45 minutos») Horizontal 6 (TRAILER PLANTILLA
 # 10): el video largo del programa en 45 min (build_trailers «45min»), con su tarjeta en Tráilers › 15-30 min
 LARGA_45_H = "TRAILER PLANTILLA 10"
-if _mejora(2390):
+if _mejora(2390) and LARGA_45_H not in RETIRADAS:
     LARGAS[LARGA_45_H] = "45min"
     LARGA_S["45min"] = 2700.0
 GRANDE_H = {PELICULA_H: "10-20 MIN"}     # lo que dice en grande su portada (la película dura lo que dé el material)
@@ -1721,7 +1724,7 @@ def limpiar_copias(log=print):
         if d.get("vertical", True):
             misma = [v for v in VERTICALES if _base_anterior(v) and _base_anterior(v) == d.get("base")]
             original = misma[0] if misma else VERTICALES[0]
-        elif n == PELICULA_H:                    # (mejora 2001 apagada) la tarjeta de la película se quita y desmarca
+        elif n == PELICULA_H or n in RETIRADAS:                    # (mejora 2001 apagada) la tarjeta de la película se quita y desmarca
             original = None
         else:
             original = HORIZONTAL
