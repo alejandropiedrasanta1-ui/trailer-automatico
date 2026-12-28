@@ -4362,6 +4362,20 @@ def videos_editables(evento):
     return sorted(nombres, key=orden)
 
 
+def videos_que_se_pisan(evento, salen):
+    """(28-dic, la persona: «si armé una plantilla y luego quiero armar otra, no me gusta que salga esto») De los videos que va a sacar «Empezar»
+    (salen: sus etiquetas), los que ese evento YA tiene armados: solo el proyecto de esos se hace otra vez (preparar_edicion, `solo`) y ahí se perdería
+    lo retocado a mano. El del dron se arma solo con cualquier plantilla: cuenta si se abrió para editarlo."""
+    import re
+
+    def corta(n):
+        n = rutas.etiqueta_de(re.sub(r" - \d{4}-\d{2}-\d{2}$", "", str(n).strip())).upper()
+        return re.sub(r" (HORIZONTAL|VERTICAL)$", "", n)
+    van, est = {corta(x) for x in salen or []}, leer_estado()
+    abiertos = est.get("editando") or [] if est.get("editando_evento") in (None, evento) else []
+    return [v for v in videos_editables(evento) if corta(v) in van and (corta(v) != "VIDEO DRON" or v in abiertos)]
+
+
 def _exportar_drp(pm, nombre, drp):
     """Exporta el proyecto encima de su .drp sin dejarlo a medias: primero a un temporal y luego lo cambia.
     (19-nov) DaVinci agrega «.drp» si el nombre no termina asi: «x.drp.nuevo» quedaba «x.drp.nuevo.drp» y el .drp

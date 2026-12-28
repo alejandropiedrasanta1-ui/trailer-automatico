@@ -114,7 +114,7 @@ EN = {
     "Ver lo que va haciendo": "See what it's doing", "Agregar evento…": "Add event…", "Empezar ahora": "Start now",
     "Cambiar el orden": "Change the order",
     # pasos y estados
-    "Analizar": "Analyze", "Armar": "Build", "Renderizar": "Render", "Masterizar": "Master", "Plantilla DaVinci": "DaVinci template", "Revisar": "Review",
+    "Analizar": "Analyze", "Elegir tomas": "Choose shots", "Material ya analizado": "Footage already analyzed", "Armar": "Build", "Renderizar": "Render", "Masterizar": "Master", "Plantilla DaVinci": "DaVinci template", "Revisar": "Review",
     "Revisar material": "Review footage", "IA y oído": "AI and listening", "Plan y ritmo": "Plan and rhythm",
     "Armar versiones": "Build versions", "Abrir DaVinci": "Open DaVinci", "Analizando": "Analyzing",
     "Armando timelines": "Building timelines", "Renderizando": "Rendering", "Masterizando": "Mastering",

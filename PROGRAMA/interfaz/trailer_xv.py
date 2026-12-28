@@ -9211,6 +9211,11 @@ def app():
             self._cola_soltar = []
             if not auto:                                  # ya armado con este material: ¿lo editado o desde cero?
                 armado = self._ya_armado()
+                if armado:                                # (28-dic) otra plantilla no borra nada de las de antes: se arma sin preguntar
+                    try:
+                        armado = armado if motor.videos_que_se_pisan(armado, list(self._lo_que_sale())) else ""
+                    except Exception as ex:
+                        registro.info("▶ no se pudo mirar qué videos se harían otra vez (%s): se pregunta" % ex)
                 if armado:
                     que = self._preguntar_ya_armado(armado)
                     registro.info("▶ ya armado: la persona eligio %s" % (que or "cancelar"))
@@ -9404,7 +9409,10 @@ def app():
             self._escenas_empezar(op)
             # (2-dic) «Renderizar lo editado» ni analiza, ni pasa por la IA, ni revisa antes: esos pasos quedan saltados
             # (antes salian «Analizar 0 s» como si se hubieran hecho)
-            self._progreso = progreso.Progreso([(c, "Abrir DaVinci" if funcion is not None and c == "armar" else n)
+            faltan, total = getattr(self, "_faltan_analizar", None) or (0, 0)
+            repasa = funcion is None and total > 0 and not faltan      # (28-dic) con todo ya analizado aquí solo se eligen las tomas: que lo diga
+            self._progreso = progreso.Progreso([(c, "Abrir DaVinci" if funcion is not None and c == "armar" else
+                                                 "Elegir tomas" if repasa and c == "analizar" else n)
                                                 for c, n in PASOS_VISTA], ETAPAS_VISTA, partes, vers, self._t_trabajo,
                                                getattr(self, "_nuevos_est", 0) if funcion is None else 0,
                                                saltar=("analizar", "ia", "revisar") if funcion is not None else (),
@@ -9412,7 +9420,9 @@ def app():
                                                            **(self._lo_que_sale() if funcion is None and _mejora(3073) else {})},
                                                tramos=tramos)
             # (2-dic) en «Renderizar lo editado» el paso de en medio solo abre DaVinci: se llama asi
+            self._progreso.repasa = repasa
             if hasattr(self.pasos, "renombrar"):
+                self.pasos.renombrar("analizar", "Elegir tomas" if repasa else dict(PASOS_VISTA)["analizar"])
                 self.pasos.renombrar("armar", "Abrir DaVinci" if funcion is not None else dict(PASOS_VISTA)["armar"])
                 import i18n                            # (25-dic) «Plantilla DaVinci» o «Acabado», según con qué se arma hoy
                 self.pasos.renombrar("master", i18n.traducir(dict(PASOS_VISTA)["master"]))
