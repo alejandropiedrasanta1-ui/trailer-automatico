@@ -36,7 +36,7 @@ Item {
     property var lista: []
 
     onPideChanged: _mira()
-    onLibreChanged: _mira()
+    onLibreChanged: if (libre) aire.restart()
     onAndaChanged: if (!anda) _sale(); else _mira()
     onEtqChanged: descansa.stop()
     onTocaChanged: if (toca && dentro) arranca.restart()
@@ -53,7 +53,7 @@ Item {
         return out
     }
     function _mira() {
-        if (dentro || !anda || !libre || pide === "" || descansa.running || pide !== "firme" && ya[etq + pide]) return
+        if (dentro || !anda || !libre || aire.running || pide === "" || descansa.running || pide !== "firme" && ya[etq + pide]) return
         var s = _cuales(pide)
         if (s.length < (pide === "une" ? 6 : 1)) return
         lista = s; cual = pide; seguidas = 0; t = 0; ya[etq + pide] = 1
@@ -76,6 +76,7 @@ Item {
         Qt.callLater(_mira)                                                          // si ya va otra cosa, la suya
     }
     Timer { id: descansa; interval: 14000; onTriggered: mo._mira() }
+    Timer { id: aire; interval: 900; onTriggered: mo._mira() }                       // que la línea acabe de posarse
 
     // las dos imágenes: la que se ve y la que entra
     Item {

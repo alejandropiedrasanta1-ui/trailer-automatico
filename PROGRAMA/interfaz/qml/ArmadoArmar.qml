@@ -81,5 +81,5 @@ Item {
     Parte { id: prepara; cual: "prepara"; source: "ArmadoPrepara.qml" }
     Parte { id: linea; cual: "linea"; source: "ArmadoLinea.qml" }
     Parte { id: momento; cual: "momento"; source: "ArmadoMomento.qml" }
-    Binding { target: momento.item; property: "libre"; when: momento.item !== null; value: ar.toca && ar.pide === "linea" && linea.item !== null && linea.item.puesta && !linea.item.ocupado }
+    Binding { target: momento.item; property: "libre"; when: momento.item !== null; value: ar.toca && ar.pide === "linea" && linea.item !== null && linea.item.libre }
 }
