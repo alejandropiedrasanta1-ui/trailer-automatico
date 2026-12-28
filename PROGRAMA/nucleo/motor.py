@@ -6053,7 +6053,7 @@ def _esperar_plan(log):
             time.time() - t, time.time() - _PLAN_A_LA_VEZ["t0"]))
 
 
-def plan_adelantado(log=print, avance=None, juez=False, a_la_vista=False):
+def plan_adelantado(log=print, avance=None, juez=False, a_la_vista=False, todas=False):
     """(8-dic, la persona: «planifica los espacios para que el armado solo se ponga y listo, por eso es una plantilla
     solo de poner y renderizar» y «igual aplica el plan para las verticales, así es más fácil de armar») EL PLAN HECHO
     ANTES: con el material ya analizado y esperando «Empezar», el plan de CADA plantilla marcada (verticales y
@@ -6063,7 +6063,8 @@ def plan_adelantado(log=print, avance=None, juez=False, a_la_vista=False):
     Las LARGAS del programa (Horizontal 3 y 4) se planean en 0,8 s al armar: no hace falta. No analiza nada (lee lo
     analizado), no renombra ni saca capturas (eso es del armado). Devuelve {plantilla: {planos, tomas, s}} o None.
     juez: (22-dic, mejora 2547) en la sala de espera, además, el juez mira las tomas elegidas (_juez_adelantado).
-    a_la_vista: (mejora 2621) la página del armado está delante: cada cuadro que mira el juez se le dice también."""
+    a_la_vista: (mejora 2621) la página del armado está delante: cada cuadro que mira el juez se le dice también.
+    todas: (28-dic, mejora 3200) y después, las tomas de TODAS las demás plantillas y videos del programa (_juez_de_todas)."""
     import copy
     try:
         with open(am._cache_ruta(), encoding="utf-8") as f:
@@ -6181,7 +6182,108 @@ def plan_adelantado(log=print, avance=None, juez=False, a_la_vista=False):
         raise
     except Exception:
         pass
+    if todas and juez and not a_la_vista and mejoras.activa(3200):
+        try:
+            if avance:
+                avance(100, "las demas")             # (lo marcado ya está: la sala de espera deja de contar; lo que sigue, callado)
+            out["todas"] = _juez_de_todas(analisis, est_, tipo, planear, log)
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Las demás plantillas no se pudieron dejar miradas (%s): las mira cada armado." % ex)
     return out or None
+
+
+JUEZ_TODAS = "juez_todas.json"
+JUEZ_TODAS_VUELTAS = 4             # MEDIDO en la boda 62: con una sola, la de 15 y la de 30 min aún pedían 21 y 42 cuadros
+JUEZ_TODAS_POCO = 15               # si desde que se planeó una el juez ha aprendido menos que esto, su plan sigue valiendo
+
+
+def _lo_que_se_puede_armar(analisis, est_):
+    """(mejora 3200) [(clave, videos del programa, verticales, [(plantilla, info)])] de todo lo que se le puede pedir a este evento, cada cosa
+    ella sola (como lo pide la persona: una plantilla hoy y otra mañana): los videos del programa primero, luego las horizontales y al final
+    las verticales, que solo cuentan si hay tomas de pie."""
+    import armar_ref
+    import plantilla_ref
+    hay_v = any(armar_ref.solo_vertical(i) for i in analisis.get("items") or [])
+    prog, hor, ver = [], [], []
+    for info in plantilla_ref.lista(todas=True):
+        n = info.get("nombre")
+        if not n or plantilla_ref.escondida(info):
+            continue
+        if info.get("motor"):
+            if info["motor"] in VERSIONES + versiones_largas():
+                prog.append((info["motor"], [info["motor"]], [], []))
+            continue
+        es_v = bool(info.get("vertical", True))
+        if es_v and not hay_v:
+            continue
+        try:
+            if not plantilla_ref.esta_al_dia(info):
+                continue
+        except Exception:
+            continue
+        (ver if es_v else hor).append((n, [], [], [(n, info)]))
+    if hay_v and est_.get("versiones_vertical") is not None:
+        ver.insert(0, ("VERTICAL 1min", [], ["1min"], []))
+    return prog + hor + ver
+
+
+def _juez_de_todas(analisis, est_, tipo, planear, log=print):
+    """(28-dic, mejora 3200; la persona: «si hay metadatos y armo la 1, y luego quiero armar la 3 horizontal, listo, no debe volver a
+    analizar») El juez mira de una vez las tomas de cada plantilla que se le puede pedir a este evento, no solo de las marcadas. Lo que mira
+    queda en su memoria y viaja con el material (bóveda), así que ninguna espera después. Lo que ve en una cambia el plan de las de antes, así que
+    se repasan hasta que ninguna pide nada. En JUEZ_TODAS queda la firma de cada una (el material, la versión y la plantilla) y cuánto sabía
+    el juez entonces: lo que no ha cambiado no se repite. Si la persona empieza un armado, para, y lo mirado se queda. Devuelve {clave: cuadros nuevos}."""
+    import hashlib
+    import juez_plan
+    import musica_propia
+    base, evento = _firma_base_estructura(analisis, tipo), _nombre_evento(est_.get("evento_manual") or "", None, con_fecha(analisis), tipo)
+    ruta = os.path.join(rutas.ANALISIS, JUEZ_TODAS)
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            hechas = json.load(f)
+    except (OSError, ValueError):
+        hechas = {}
+    previo = os.path.join(rutas.ANALISIS, "plan_previo.json")         # (es el de lo marcado: lo enseña «Qué entra al video»)
+    try:
+        with open(previo, "rb") as f:
+            guardado = f.read()
+    except OSError:
+        guardado = None
+    out, t0, al_empezar = {}, time.time(), juez_plan.mirados()
+    try:
+        todo = _lo_que_se_puede_armar(analisis, est_)
+        for _vuelta in range(JUEZ_TODAS_VUELTAS):
+            corrio = False
+            for clave, hor, ver, plantillas in todo:
+                firma = hashlib.sha1((base + clave + json.dumps([i.get("planos") for _n, i in plantillas], default=str)).encode("utf-8")).hexdigest()
+                era = hechas.get(clave)
+                if isinstance(era, list) and era[0] == firma and juez_plan.sabe() - era[1] < JUEZ_TODAS_POCO:
+                    continue
+                rutas.revisar_parada()
+                musica_propia.tanda(hor + ver + [n for n, _i in plantillas], evento)
+                antes = juez_plan.mirados()
+                if _juez_adelantado(analisis, est_, tipo, plantillas, planear, lambda *_a, **_k: None, None, False, (hor, ver)) is None:
+                    return out                       # el juez está apagado, o no pudo mirar: otra vez será
+                corrio = True
+                out[clave] = out.get(clave, 0) + juez_plan.mirados() - antes
+                hechas[clave] = [firma, juez_plan.sabe()]
+                with open(ruta + ".parte", "w", encoding="utf-8") as f:
+                    json.dump(hechas, f, ensure_ascii=False)
+                os.replace(ruta + ".parte", ruta)
+            if not corrio:
+                break
+    finally:
+        if guardado is not None:
+            with open(previo, "wb") as f:
+                f.write(guardado)
+        if out:
+            log("Las demás plantillas ya están miradas: %d, con %d cuadros nuevos en %.0f s. Ninguna espera al armarla." % (
+                len(out), juez_plan.mirados() - al_empezar, time.time() - t0))
+    if out:
+        boveda_tras_armar(log)                       # y viaja con el material: ni otra PC ni un «Borrar caché» lo vuelven a mirar
+    return out
 
 
 JUEZ_VUELTAS = 4               # (2547) las veces que el juez repite el plan en la espera, como mucho
@@ -6222,7 +6324,7 @@ def _del_programa(version, vertical):
     return n + (" vertical" if vertical else "")
 
 
-def _juez_adelantado(analisis, est_, tipo, plantillas, planear, log=print, avance=None, a_la_vista=False):
+def _juez_adelantado(analisis, est_, tipo, plantillas, planear, log=print, avance=None, a_la_vista=False, videos=None):
     """(22-dic, mejora 2547; la persona: «sigue mejorando… su rendimiento de análisis y juez». MEDIDO en el XV 13-dic: con
     un evento nuevo el juez de cuadros mira 250-400 cuadros por video, 4-6 min de cada armado) EL JUEZ EN LA SALA DE
     ESPERA: con el plan ya hecho, repite el plan de lo que se va a armar —los videos del programa pedidos y cada
@@ -6235,7 +6337,7 @@ def _juez_adelantado(analisis, est_, tipo, plantillas, planear, log=print, avanc
     import armar_ref
     import juez_plan
     import mejoras
-    pedidas, verticales = _versiones_pedidas(est_)
+    pedidas, verticales = videos if videos is not None else _versiones_pedidas(est_)      # (3200) videos: otros que los pedidos
     t0, cuenta = time.time(), {"hechos": 0, "dicho": 0.0}
     ensayo = _con_fotos_de_ensayo(analisis)      # (2707) sin fotos ni capturas todavía
     hasta_el_final = mejoras.activa(2707)

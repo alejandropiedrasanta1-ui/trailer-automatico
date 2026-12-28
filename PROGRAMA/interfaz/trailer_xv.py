@@ -7161,6 +7161,8 @@ def app():
                 m = re.match(r"juez (\d+)$", str(texto))
                 if m and self.trabajo is None and self._en_espera and self._plan_turno == turno:
                     self._sub("Revisando tus tomas  ·  %s" % m.group(1), "ok")
+                elif str(texto) == "las demas" and self.trabajo is None and self._en_espera and self._plan_turno == turno:
+                    self._sub(" ", "ok")                 # (3200) lo suyo ya está; las demás plantillas, sin decir nada
             # (23-dic, VISTO) guardado en la ventana: suelto, Python lo destruía en el OTRO hilo al acabar (puede tumbar el
             # programa) y se perdía lo último que había contado
             avisa = self._avisa_plan = qt_kit.Avisador(cuenta)
@@ -7168,7 +7170,7 @@ def app():
             def hacer():
                 try:
                     hecho, res = trabajo_aparte.correr_y_esperar(
-                        "plan_adelantado", {"juez": True}, registro.info, avance=avisa,
+                        "plan_adelantado", {"juez": True, "todas": True}, registro.info, avance=avisa,
                         seguir=lambda: self.trabajo is None and self._plan_turno == turno)
                 except rutas.Detenido:
                     return None
@@ -7183,6 +7185,37 @@ def app():
                     return
                 if error is None and res and self.trabajo is None and self._en_espera:
                     self._sub(" ", "ok")
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _mirar_las_demas(self):
+            """(28-dic, mejora 3200; la persona: «si luego quiero armar otra plantilla, listo, no debe volver a analizar») Con el evento
+            terminado y la PC libre (nada en marcha, DaVinci cerrado y sitio en la tarjeta), el juez mira las tomas de las demás plantillas:
+            la próxima ya no espera. Si no es buen momento, lo vuelve a intentar a los 5 min. Lo corta cualquier trabajo que empiece."""
+            libre = lambda: self.trabajo is None and self.flujo is None and self.copia is None      # noqa: E731
+            if getattr(self, "_demas_va", False) or getattr(self, "_demas_listo", False) or not _mejora(3200):
+                return
+            otra_vez = lambda: QTimer.singleShot(300000, self._mirar_las_demas)                    # noqa: E731
+            if not libre() or self._en_espera:                # (en la sala de espera ya lo hace _adelantar_plan)
+                if self.trabajo is None:
+                    otra_vez()
+                return
+            self._demas_va = True
+
+            def hacer():
+                import rendimiento
+                import trabajo_aparte
+                sitio = rendimiento.vram_libre_gb()
+                if motor.resolve_abierto() or (sitio is not None and sitio < 9.0):
+                    return None
+                hecho, _res = trabajo_aparte.correr_y_esperar("plan_adelantado", {"juez": True, "todas": True}, registro.info,
+                                                              seguir=lambda: libre() and not self._en_espera)
+                return hecho
+
+            def listo(hecho, error):
+                self._demas_va = False
+                self._demas_listo = bool(hecho and error is None)
+                if not self._demas_listo and self.trabajo is None:
+                    otra_vez()
             qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _parar_plan(self):
@@ -11509,6 +11542,8 @@ def app():
 
         def _liberar(self):
             self.trabajo = None
+            self._demas_listo = False                    # (3200) al minuto, si la PC queda libre, las tomas de las demás plantillas
+            QTimer.singleShot(60000, self._mirar_las_demas)
             self._escenas_terminar()
             self._fin_trabajo_t = time.time()
             if self.windowTitle() != TITULO_APP:         # (15-dic, mejora 1146) sin el % del armado
