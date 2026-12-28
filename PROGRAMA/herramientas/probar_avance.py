@@ -186,7 +186,32 @@ def ya_analizado():
     assert abs(pg.estado(0.0)["resto"] - s) < 15, "la página no dice lo mismo que la sala: %.0f y %.0f s" % (pg.estado(0.0)["resto"], s)
 
 
+def paso_ya_hecho():
+    """(28-dic, la persona: «se saltó un paso o qué pasó») boda 62, 14:54: con las voces ya escuchadas, el oído salía apagado entre la IA y el juez."""
+    def corre(lineas):
+        pg, t = progreso.Progreso([x for x in PASOS if x[0] != "ia"], ETAPAS, {"analizar": 30, "ia": 300, "armar": 300}, ["30min"], 0.0, 0,
+                                  tramos={"ia": 60, "oido": 30, "juez": 200}), 0.0
+        for m in lineas:
+            t += 4.0
+            pg.linea(m, t)
+            pg.estado(t)
+        return {x["n"]: (x["e"], x["f"]) for x in pg._tramos(t)}
+    antes = ["== Analizando material ==", "Material YA ANALIZADO: 137 videos y 728 fotos (no se vuelven a analizar): directo a las plantillas.",
+             "Momento de cada archivo: 643 seguros, 220 probables y 2 dudosos", "Viendo cada toma con la IA: ya vio 125; lo que dijo de 3"]
+    juez = "El juez mira las tomas elegidas mientras DaVinci abre (lo ya mirado no se repite)."
+    r = corre(antes)
+    assert r["Oído"][0] == "pendiente", "el oído sale hecho antes de que le toque: %s" % r
+    r = corre(antes + [juez])
+    print("rearmado, el juez mira:", r)
+    assert r["Oído"] == ("hecho", 1.0) and r["Juez"][0] == "activo", "el oído, ya hecho, sale apagado: %s" % r
+    r = corre(antes + [juez, "Voces: Whisper escucha 5 tomas"])
+    assert r["Oído"][0] == "activo", "si de verdad escucha, tiene que verse: %s" % r
+    r = corre(["== Analizando material ==", "La IA local revisa cada toma: 3 de 10", juez])
+    assert r["Oído"][0] != "hecho", "material nuevo sin escuchar no puede salir hecho: %s" % r
+
+
 ya_analizado()
+paso_ya_hecho()
 editado()
 armado_continuado()
 paso_acabado()

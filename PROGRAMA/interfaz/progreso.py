@@ -1041,7 +1041,11 @@ class Progreso:
     def _tramos(self, t):
         """Los tramos de «Analizar» para la barra: nombre, estado, avance, segundos (los suyos o los estimados) y su cuenta."""
         restos, out = self._restos(t), []
-        for k, nombre in TRAMOS:
+        # (28-dic, la persona, con el oído apagado y el juez ya mirando: «se saltó un paso o qué pasó») lo que quedó hecho de otra vez (las voces ya
+        # escuchadas) no se salta: sale hecho. Solo cuando es seguro: con material nuevo el juez puede empezar y escuchar después
+        repaso = bool((self.pistas.get("ia") or {}).get("repaso") or (self.cerrada and not self.pistas))
+        seguro = repaso or self.juez_n or self.tr["juez"]["t1"] is not None
+        for i, (k, nombre) in enumerate(TRAMOS):
             x, d = self.tr[k], ""
             e = "pendiente" if x["t0"] is None else "activo" if x["t1"] is None else "hecho"
             if k == "oido":                       # dos ratos: el sonido (a la vez que la IA) y lo que se dice; no lo de en medio
@@ -1074,7 +1078,8 @@ class Progreso:
                         d = "%d de %d" % (q["n"], q["total"])
                 elif k == "juez" and self.juez_n:
                     d = "%s cuadro%s" % (_miles(self.juez_n), "" if self.juez_n == 1 else "s")
-            out.append({"n": nombre, "e": e, "f": round(x["f"], 3), "s": self._quieto("a." + k, s, e), "d": d})
+            ya = e == "pendiente" and seguro and any(self.tr[j]["t0"] is not None for j, _ in TRAMOS[i + 1:])
+            out.append({"n": nombre, "e": "hecho" if ya else e, "f": 1.0 if ya else round(x["f"], 3), "s": self._quieto("a." + k, s, e), "d": d})
         return out
 
     def _tramos_videos(self, c, t):
