@@ -39,6 +39,8 @@ _FASE_FIN = re.compile(r"^\s*\S.*?: (.+) en \d+:\d\d\.$")
 _OTRA_VEZ = ("Material YA ANALIZADO", "Recuperé el análisis", "== Analizando material", "Clasificacion automatica", "Momento de cada archivo",
              "Viendo cada toma con la IA", "== Plan previo", "== Formato vertical", "== Conectando con DaVinci", "Abriendo el proyecto",
              "== Armando timelines", "Archivos reenlazados", "Media pool: ", "Metadatos en DaVinci", "DaVinci contestó")
+# (28-dic, la persona: «si hay metadatos ya no debe analizar») lo que se dice al abrir lo ya analizado sonaba a analizarlo otra vez
+_YA_VISTO = ("Revisando fotos y videos", "Reconociendo a las personas", "Ordenando por momentos", "La IA mira cada toma", "La IA vio qué pasa en cada toma")
 _FIN_JOB = re.compile(r"^(.+?): (Complete|Failed|Cancelled)\s")                    # «… 3 MIN: Complete  C:\…»
 _VIDEO = re.compile(r"\.(mp4|mov|mxf|m4v|avi|mts|m2ts|mkv|insv|lrv|3gp|webm)\b", re.I)
 # «IA y oído»: tres pistas a la vez; lo que pesa cada una (medido 23-nov, boda de 654 archivos: 265 / 850 / 713 s)
@@ -327,6 +329,8 @@ def _mayus(s):
 
 
 class Progreso:
+    repasa = False                           # todo el material estaba ya analizado (trailer_xv._arrancar)
+
     def __init__(self, pasos, etapas, estimados=None, versiones=(), t=None, videos_nuevos=0, saltar=(),
                  duraciones=None, tramos=None):
         """pasos: [(clave, nombre)] de la fila; etapas: [(texto del registro, clave)] = el paso que empieza;
@@ -506,6 +510,8 @@ class Progreso:
                     self._activar(c, t)
                 break
         self._contar(m, t)
+        if self.repasa and self.ahora in _YA_VISTO and self.activo() == "analizar":
+            self.ahora = "Material ya analizado"
 
     def avance(self, pct, texto, t=None):
         """El avance(pct, texto) del motor: 45-95 es el render."""
@@ -1041,7 +1047,11 @@ class Progreso:
     def _tramos(self, t):
         """Los tramos de «Analizar» para la barra: nombre, estado, avance, segundos (los suyos o los estimados) y su cuenta."""
         restos, out = self._restos(t), []
-        for k, nombre in TRAMOS:
+        # (28-dic, la persona, con el oído apagado y el juez ya mirando: «se saltó un paso o qué pasó») lo que quedó hecho de otra vez (las voces ya
+        # escuchadas) no se salta: sale hecho. Solo cuando es seguro: con material nuevo el juez puede empezar y escuchar después
+        repaso = bool((self.pistas.get("ia") or {}).get("repaso") or (self.cerrada and not self.pistas))
+        seguro = repaso or self.juez_n or self.tr["juez"]["t1"] is not None
+        for i, (k, nombre) in enumerate(TRAMOS):
             x, d = self.tr[k], ""
             e = "pendiente" if x["t0"] is None else "activo" if x["t1"] is None else "hecho"
             if k == "oido":                       # dos ratos: el sonido (a la vez que la IA) y lo que se dice; no lo de en medio
@@ -1074,7 +1084,8 @@ class Progreso:
                         d = "%d de %d" % (q["n"], q["total"])
                 elif k == "juez" and self.juez_n:
                     d = "%s cuadro%s" % (_miles(self.juez_n), "" if self.juez_n == 1 else "s")
-            out.append({"n": nombre, "e": e, "f": round(x["f"], 3), "s": self._quieto("a." + k, s, e), "d": d})
+            ya = e == "pendiente" and seguro and any(self.tr[j]["t0"] is not None for j, _ in TRAMOS[i + 1:])
+            out.append({"n": nombre, "e": "hecho" if ya else e, "f": 1.0 if ya else round(x["f"], 3), "s": self._quieto("a." + k, s, e), "d": d})
         return out
 
     def _tramos_videos(self, c, t):

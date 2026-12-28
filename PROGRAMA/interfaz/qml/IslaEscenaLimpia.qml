@@ -37,4 +37,9 @@ IslaEscena {
         readonly property vector4d rb: fo._trozo(_im[1])
         fragmentShader: "isla_limpia.frag.qsb"
     }
+    // (27-dic, mejora 3170) y si el video sale en 4K, se dice al quedar limpia
+    Text {
+        text: "4K"; color: "white"; font.family: e.letra; font.pixelSize: Math.round(46 * e.k); font.weight: Font.Light; font.letterSpacing: 3 * e.k
+        x: e.width - width - 44 * e.k; y: e.height - height - 30 * e.k; opacity: e.suave(e.f, 0.86, 1); visible: opacity > 0.01 && !!e.p && !!e.p.lineaDato && e.p.lineaDato.k4 === true
+    }
 }

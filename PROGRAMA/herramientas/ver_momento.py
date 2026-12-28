@@ -1,0 +1,116 @@
+# -*- coding: utf-8 -*-
+"""ver_momento.py - (27-dic, mejora 3170) Las escenas de lo que se le hace a cada toma (ArmadoMomento.qml y, en «Isla», IslaEscenaUne/Limpia), SOLAS: con
+las fotos libres del programa y su reloj de verdad, sin abrir el programa ni DaVinci ni repetir un evento grabado (ver_escena.py tarda minutos).
+
+  python PROGRAMA/herramientas/ver_momento.py hoja.jpg              las cuatro, seis cuadros de cada una (~20 s)
+  python PROGRAMA/herramientas/ver_momento.py hoja.jpg vertical     como salen con un video vertical
+  python PROGRAMA/herramientas/ver_momento.py hoja.jpg isla [vertical]
+  Más: --solo voz   (firme · nitida · voz · une)     --cada 0.1 (carpeta con un cuadro cada tanto, para mirar el movimiento)
+
+La ventana queda fuera de la vista, sin foco. Con QSG_RENDER_LOOP=basic: con el bucle de siempre, una ventana que no se ve no mueve sus animaciones."""
+import argparse
+import glob
+import json
+import os
+import sys
+import time
+
+os.environ.setdefault("QSG_RHI_BACKEND", "d3d11" if os.name == "nt" else "metal")
+os.environ["QSG_RENDER_LOOP"] = "basic"
+PROG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+QML = os.path.join(PROG, "interfaz", "qml")
+CLASICA = (("firme", "Dejando firmes las tomas", (.5, 1.2, 1.9, 2.5, 3.1, 4.1)), ("nitida", "Poniendo ruido, nitidez y color", (.4, 1.3, 1.8, 2.9, 3.7, 4.4)),
+           ("voz", "Mezclando voces y música", (.5, 1.5, 2.1, 2.7, 3.3, 4.0)), ("une", "Ordenando sus pistas y capítulos", (.4, 1.2, 2.0, 2.7, 3.2, 4.4)))
+ISLA = (("nitida", "IslaEscenaLimpia", "f", (.05, .3, .6, .85, .97, 1.0)), ("une", "IslaEscenaUne", "t", (.06, .2, .36, .5, .6, .9)))
+
+
+def main():
+    a = argparse.ArgumentParser(); a.add_argument("salida"); a.add_argument("modo", nargs="*"); a.add_argument("--solo", default=""); a.add_argument("--cada", type=float, default=0)
+    a = a.parse_args()
+    from PySide6.QtCore import QElapsedTimer, QObject, Qt, QUrl
+    from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
+    from PySide6.QtQuick import QQuickView
+    app = QGuiApplication([])
+    de_pie, isla = "vertical" in a.modo, "isla" in a.modo
+    fotos = [QUrl.fromLocalFile(f).toString() for f in sorted(glob.glob(os.path.join(PROG, "recursos", "inicio_fotos", "*.jpg")))]
+    clips = [{"p": 1, "a": i * 2.0, "b": i * 2.0 + 2, "n": "x%d" % i, "c": i // 4, "v": int(i % 5 == 2), "f": 0, "i": 0} for i in range(len(fotos))]
+    linea = {"clips": clips, "vertical": de_pie, "dur": 60, "k4": not de_pie}
+    cab = "import QtQuick\n"
+    if isla:
+        an, al = 804, 484
+        cuerpo = '''Rectangle { width: 804; height: 484; color: "black"
+          QtObject { id: pg; property real k: 1; property bool quieta: false; property bool vivo: true; property bool amplia: true; property int vuelta: 1
+            property var tomas: %s; property var lineaDato: %s; property var i: ({ "familia": "Segoe UI" }) }
+          %s { objectName: "mm"; p: pg } }'''
+    else:
+        an, al = 1150, 636
+        d = {"fase": "linea", "actual": "v", "haciendo": {}, "lineas": {"v": linea}, "fotos": {"v": fotos}}
+        cuerpo = '''Rectangle { id: r; width: 1150; height: 636; color: "#071013"; property string hace: ""; property var d: (%s)
+          onHaceChanged: { var y = Object.assign({}, d); y.haciendo = hace !== "" ? { "x": hace } : {}; d = y }
+          QtObject { id: pg; property bool vivo: true; property var datosArmado: r.d }
+          ArmadoMomento { objectName: "mm"; pagina: pg; toca: true; libre: true; width: 1150; height: 636 } }''' % json.dumps(d)
+
+    def abre(texto):
+        tmp = os.path.join(QML, "_ver_momento_%d.qml" % os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(cab + texto)
+        try:
+            v = QQuickView()
+            v.setFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput); v.setPosition(-6000, 100)
+            v.engine().warnings.connect(lambda ws: [print("QML:", w.toString()[-220:]) for w in ws])
+            v.setSource(QUrl.fromLocalFile(tmp))
+        finally:
+            os.remove(tmp)
+        if v.status() == QQuickView.Error:
+            sys.exit("\n".join(e.toString() for e in v.errors()))
+        v.show()
+        return v, v.rootObject(), v.rootObject().findChild(QObject, "mm")
+
+    def gira(ms):
+        e = QElapsedTimer(); e.start()
+        while e.elapsed() < ms:
+            app.processEvents(); time.sleep(0.002)
+
+    def foto(v):
+        im = v.grabWindow(); im.setDevicePixelRatio(1)
+        return im
+    filas = []
+    if isla:
+        for clave, pieza, cual, ts in ISLA:
+            if a.solo and a.solo != clave:
+                continue
+            v, r, m = abre(cuerpo % (json.dumps(fotos), json.dumps(linea), pieza)); gira(700); fila, e = [], QElapsedTimer(); e.start()
+            for t in ts:
+                while (m.property(cual) < t or t == ts[0] and m.property(cual) > t + 0.1) and e.elapsed() < 9000:
+                    gira(6)
+                fila.append((m.property(cual), foto(v)))
+            filas.append(fila); v.close()
+    else:
+        v, r, m = abre(cuerpo); gira(500)
+        for clave, que, ts in CLASICA:
+            if a.solo and a.solo != clave:
+                continue
+            r.setProperty("hace", que); fila, e = [], QElapsedTimer(); e.start()
+            for t in ([k * a.cada for k in range(1, int(4.2 / a.cada))] if a.cada else ts):
+                while m.property("t") < t and e.elapsed() < 6500:
+                    gira(6)
+                fila.append((m.property("t"), foto(v)))
+            r.setProperty("hace", ""); filas.append(fila)
+            while m.property("dentro") and e.elapsed() < 12000:
+                gira(20)
+    if a.cada:
+        os.makedirs(a.salida, exist_ok=True)
+        for j, fila in enumerate(filas):
+            for i, (t, im) in enumerate(fila):
+                im.save(os.path.join(a.salida, "%d_%03d.jpg" % (j, i)), "JPG", 92)
+        return print("%d cuadros en %s" % (sum(map(len, filas)), a.salida))
+    w, h = 480, round(480 * al / an); o = QImage(w * max(map(len, filas)), h * len(filas), QImage.Format_RGB32); o.fill(QColor("#000")); p = QPainter(o); p.setRenderHint(QPainter.SmoothPixmapTransform)
+    for j, fila in enumerate(filas):
+        for i, (t, im) in enumerate(fila):
+            p.drawImage(w * i, h * j, im.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)); p.setPen(QColor("#ffdd00")); p.drawText(w * i + 6, h * j + 14, "%.2f" % t)
+    p.end(); o.save(a.salida, "JPG", 88)
+    print("hoja %s · %d x %d" % (a.salida, o.width(), o.height()))
+
+
+if __name__ == "__main__":
+    main()

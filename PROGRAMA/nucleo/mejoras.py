@@ -2740,6 +2740,13 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3200, "Todas las plantillas listas con un solo análisis", True,
+          "(28-dic, la persona: «si luego quiero armar otra, no debe volver a analizar») mientras espera «Empezar», y al terminar un evento con la PC "
+          "libre, la IA mira de una vez las tomas de todas las plantillas. Apagada, cada plantilla mira las suyas al armarla")
+registrar(3170, "Lo que se le hace a cada toma, a la vista", True,
+          "(27-dic, la persona: «mejora los motion graphics en la interfaz») mientras DaVinci arma, la página enseña cada cosa en el momento en que la hace, con "
+          "las tomas de ese video y sin palabras: el temblor que se quita, el ruido que se limpia, la voz que se queda sola y las tomas que se unen. Apagada, la "
+          "línea de siempre")
 registrar(3110, "Todos los que hablan, a la misma altura", True,
           "(26-dic, MEDIDO en el video de 15 min de una boda: en la misma toma, los votos 9 dB por debajo del sacerdote) al limpiar una voz, quien habló "
           "lejos del micrófono se sube hasta donde está el otro, sin tocar los acentos de cada frase. Apagada, un solo volumen para toda la toma")

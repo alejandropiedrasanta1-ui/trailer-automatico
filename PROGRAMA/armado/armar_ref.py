@@ -7287,6 +7287,13 @@ def _intro_en_vertical(info, log=print):
 INTRO_CORTA_MIN_S = 1.2          # (mejora 2366) lo menos que dura un plano de video nuevo tras la intro corta
 
 
+def _fase(nombre, texto, log=print):
+    """(27-dic, mejora 3170; MEDIDO armando las siete plantillas: de 40 a 85 s quitándole el temblor a cada una y hasta 80 con sus textos, y la página no decía
+    nada) lo que empieza con ESTA plantilla, a la página en ese segundo: el mismo aviso de los videos del programa (build_trailers.fase). "" = ya acabó."""
+    if os.environ.get("TRAILER_PAGINA") == "1" and _mejora_n(2826) and _mejora_n(3170):
+        log("  @fase %s | %s" % (rutas.nombre_video(nombre), texto))
+
+
 def _mejora_n(n):
     """mejoras.activa(n); False si no se puede saber (las de la propuesta 2 van apagadas de fábrica)."""
     try:
@@ -8110,15 +8117,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     extra_hueco = []                              # (30-nov) la 2.a parte de un speed ramp tambien es de su hueco
     calc_set = getattr(elegir_tomas, "calcados", None) or set()
     rampas_c = dict(getattr(calcar, "rampa", None) or {}) if calc_set else {}
-    firmes = [None] * len(elegidas)
-    try:                                          # (26-dic, mejora 3120) sin temblor ni gelatina y con la persona quieta: la toma ya
-        import tomas_firmes                       # corregida, como archivo; la que no queda mejor va como se grabó
-        firmes = tomas_firmes.de_plantilla(elegidas, info, lentos, rampas_c, fps, LENTO_VEL, log)
-        tomas_firmes.importar(mp, evento, firmes, por_ruta, log)
-    except Exception as ex:
-        if type(ex).__name__ == "Detenido":
-            raise
-        log("  plantilla: sin tomas firmes (%s)" % ex)
+    firmes, rampas_f = [None] * len(elegidas), dict(rampas_c)      # (las rampas de los calcados: con las de la referencia, que se suman aquí abajo, no)
     # (30-nov) el plano que no se calco (otra boda) lleva el speed ramp que midio la referencia (plantilla_ref.velocidades)
     vel_cc = getattr(calcar, "vel", None) or {}
     for k_r, ((it_r, _i, _d), h_r) in enumerate(zip(elegidas, info["planos"])):
@@ -8201,6 +8200,21 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             vista_previa.anotar_plan(nombre, fps, 0, sec_p, log, ext_p)
         except Exception:
             pass
+    # (26-dic, mejora 3120) sin temblor ni gelatina y con la persona quieta: la toma ya corregida, como archivo; la que no queda mejor va como se
+    # grabó. (27-dic, mejora 3170) con el plan ya anunciado: la página enseña ESTE video mientras se le quita el temblor, y no el de antes
+    _fase(nombre, "dejando firmes las tomas", log)
+    try:
+        import tomas_firmes
+        carpeta_f = mp.GetCurrentFolder()
+        firmes = tomas_firmes.de_plantilla(elegidas, info, lentos, rampas_f, fps, LENTO_VEL, log)
+        tomas_firmes.importar(mp, evento, firmes, por_ruta, log)
+        if carpeta_f is not None:
+            mp.SetCurrentFolder(carpeta_f)
+    except Exception as ex:
+        if type(ex).__name__ == "Detenido":
+            raise
+        log("  plantilla: sin tomas firmes (%s)" % ex)
+    _fase(nombre, "poniendo %d planos en la línea de DaVinci" % len(elegidas), log)
     for k, ((item, ini, dur), hueco) in enumerate(zip(elegidas, info["planos"])):
         if k < len(cap_de):                       # (8-dic) la página enciende el capítulo que se llena
             c_k = cap_de[k]
@@ -8841,6 +8855,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     except Exception as ex:
         log("  plantilla: sin fundidos de entrada y salida (%s)" % ex)
     if con_captions and not n_cap:                   # (2-dic) «Poner captions»: la plantilla no trae los suyos
+        _fase(nombre, "poniendo los títulos y textos", log)
         try:
             captions_propios(tl, mp, root, g, info, fps, con_toma, tipo_evento, log,
                              ya_ocupado=[(0, intro_c["bordes"][-1])] if intro_c and intro_c.get("texto") else (),
@@ -8958,6 +8973,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         drx = rd.drx_activo(intensidad)
         medidas = {}
         if intensidad > 0:                       # (1.9.6) tambien con el de DaVinci: decide a que tomas va
+            _fase(nombre, "poniendo ruido, nitidez y color en %d planos" % len(con_toma), log)
             try:
                 import ruido_tomas
                 medidas = ruido_tomas.medir_varios(sorted({(it_.get("ruta"), None) for _x, it_, _a, _d in con_toma
@@ -9216,6 +9232,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     except Exception as ex:
         log("  plantilla: color sin grupo (%s)" % ex)
     # 5a2) (21-dic, mejora 2385) voces clave en las horizontales automáticas de ~3 min, con la línea ya armada
+    _fase(nombre, "voces y mezcla del sonido", log)
     try:
         if not _de_todo(tipo_evento):                # (24-dic) votos y discursos: en un «Otro» no hay
             voces_clave(tl, mp, por_ruta, analisis.get("items") or [], info, g, fps, log, evento)
@@ -9223,12 +9240,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         log("  plantilla: sin voces clave (%s)" % ex)
     # 5a3) (21-dic, mejora 2394) diseño sonoro de las automáticas: subida y golpe donde entra la fiesta, aire en cada
     # cambio de momento, golpe grave suave en la cámara lenta y al empezar el último plano
+    _fase(nombre, "capítulos listos; whoosh, efectos de sonido y luces", log)
     try:
         sfx_automatica(tl, mp, root, info, fps, elegidas, lentos, log, analisis.get("items") or [])
     except Exception as ex:
         log("  plantilla: sin diseño sonoro (%s)" % ex)
     # 5b) (mejoras 2025 y 2027, 16-dic, la persona: «más ordenado… una estructura de video más profesional») las pistas
     # sin nombre por lo que llevan (TOMAS, MUSICA DE LA PLANTILLA…) y la toma en vivo enlazada con su sonido
+    _fase(nombre, "ordenando la línea: pistas, capítulos y tomas en vivo", log)
     try:
         import orden_linea
         orden_linea.nombrar_pistas(tl, fps, log)
@@ -9310,4 +9329,5 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         "%d en cámara lenta, %d aéreas centradas, %d con color por toma, %d sin ruido, título «%s»%s (%.0f s)." % (
             nombre, len(puestos), fundidos + negros, destellos, n_est + sum(1 for f in firmes or [] if f and f.get("clip") is not None), n_lentos, n_centradas, n_color, n_ruido, titulo or "—",
             "" if en_cola else "; NO quedo en la cola de render", time.time() - t0))
+    _fase(nombre, "", log)
     return nombre

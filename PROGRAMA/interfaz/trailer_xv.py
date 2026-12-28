@@ -7161,6 +7161,8 @@ def app():
                 m = re.match(r"juez (\d+)$", str(texto))
                 if m and self.trabajo is None and self._en_espera and self._plan_turno == turno:
                     self._sub("Revisando tus tomas  ·  %s" % m.group(1), "ok")
+                elif str(texto) == "las demas" and self.trabajo is None and self._en_espera and self._plan_turno == turno:
+                    self._sub(" ", "ok")                 # (3200) lo suyo ya está; las demás plantillas, sin decir nada
             # (23-dic, VISTO) guardado en la ventana: suelto, Python lo destruía en el OTRO hilo al acabar (puede tumbar el
             # programa) y se perdía lo último que había contado
             avisa = self._avisa_plan = qt_kit.Avisador(cuenta)
@@ -7168,7 +7170,7 @@ def app():
             def hacer():
                 try:
                     hecho, res = trabajo_aparte.correr_y_esperar(
-                        "plan_adelantado", {"juez": True}, registro.info, avance=avisa,
+                        "plan_adelantado", {"juez": True, "todas": True}, registro.info, avance=avisa,
                         seguir=lambda: self.trabajo is None and self._plan_turno == turno)
                 except rutas.Detenido:
                     return None
@@ -7183,6 +7185,37 @@ def app():
                     return
                 if error is None and res and self.trabajo is None and self._en_espera:
                     self._sub(" ", "ok")
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _mirar_las_demas(self):
+            """(28-dic, mejora 3200; la persona: «si luego quiero armar otra plantilla, listo, no debe volver a analizar») Con el evento
+            terminado y la PC libre (nada en marcha, DaVinci cerrado y sitio en la tarjeta), el juez mira las tomas de las demás plantillas:
+            la próxima ya no espera. Si no es buen momento, lo vuelve a intentar a los 5 min. Lo corta cualquier trabajo que empiece."""
+            libre = lambda: self.trabajo is None and self.flujo is None and self.copia is None      # noqa: E731
+            if getattr(self, "_demas_va", False) or getattr(self, "_demas_listo", False) or not _mejora(3200):
+                return
+            otra_vez = lambda: QTimer.singleShot(300000, self._mirar_las_demas)                    # noqa: E731
+            if not libre() or self._en_espera:                # (en la sala de espera ya lo hace _adelantar_plan)
+                if self.trabajo is None:
+                    otra_vez()
+                return
+            self._demas_va = True
+
+            def hacer():
+                import rendimiento
+                import trabajo_aparte
+                sitio = rendimiento.vram_libre_gb()
+                if motor.resolve_abierto() or (sitio is not None and sitio < 9.0):
+                    return None
+                hecho, _res = trabajo_aparte.correr_y_esperar("plan_adelantado", {"juez": True, "todas": True}, registro.info,
+                                                              seguir=lambda: libre() and not self._en_espera)
+                return hecho
+
+            def listo(hecho, error):
+                self._demas_va = False
+                self._demas_listo = bool(hecho and error is None)
+                if not self._demas_listo and self.trabajo is None:
+                    otra_vez()
             qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _parar_plan(self):
@@ -9211,6 +9244,11 @@ def app():
             self._cola_soltar = []
             if not auto:                                  # ya armado con este material: ¿lo editado o desde cero?
                 armado = self._ya_armado()
+                if armado:                                # (28-dic) otra plantilla no borra nada de las de antes: se arma sin preguntar
+                    try:
+                        armado = armado if motor.videos_que_se_pisan(armado, list(self._lo_que_sale())) else ""
+                    except Exception as ex:
+                        registro.info("▶ no se pudo mirar qué videos se harían otra vez (%s): se pregunta" % ex)
                 if armado:
                     que = self._preguntar_ya_armado(armado)
                     registro.info("▶ ya armado: la persona eligio %s" % (que or "cancelar"))
@@ -9404,7 +9442,10 @@ def app():
             self._escenas_empezar(op)
             # (2-dic) «Renderizar lo editado» ni analiza, ni pasa por la IA, ni revisa antes: esos pasos quedan saltados
             # (antes salian «Analizar 0 s» como si se hubieran hecho)
-            self._progreso = progreso.Progreso([(c, "Abrir DaVinci" if funcion is not None and c == "armar" else n)
+            faltan, total = getattr(self, "_faltan_analizar", None) or (0, 0)
+            repasa = funcion is None and total > 0 and not faltan      # (28-dic) con todo ya analizado aquí solo se eligen las tomas: que lo diga
+            self._progreso = progreso.Progreso([(c, "Abrir DaVinci" if funcion is not None and c == "armar" else
+                                                 "Elegir tomas" if repasa and c == "analizar" else n)
                                                 for c, n in PASOS_VISTA], ETAPAS_VISTA, partes, vers, self._t_trabajo,
                                                getattr(self, "_nuevos_est", 0) if funcion is None else 0,
                                                saltar=("analizar", "ia", "revisar") if funcion is not None else (),
@@ -9412,7 +9453,9 @@ def app():
                                                            **(self._lo_que_sale() if funcion is None and _mejora(3073) else {})},
                                                tramos=tramos)
             # (2-dic) en «Renderizar lo editado» el paso de en medio solo abre DaVinci: se llama asi
+            self._progreso.repasa = repasa
             if hasattr(self.pasos, "renombrar"):
+                self.pasos.renombrar("analizar", "Elegir tomas" if repasa else dict(PASOS_VISTA)["analizar"])
                 self.pasos.renombrar("armar", "Abrir DaVinci" if funcion is not None else dict(PASOS_VISTA)["armar"])
                 import i18n                            # (25-dic) «Plantilla DaVinci» o «Acabado», según con qué se arma hoy
                 self.pasos.renombrar("master", i18n.traducir(dict(PASOS_VISTA)["master"]))
@@ -11499,6 +11542,8 @@ def app():
 
         def _liberar(self):
             self.trabajo = None
+            self._demas_listo = False                    # (3200) al minuto, si la PC queda libre, las tomas de las demás plantillas
+            QTimer.singleShot(60000, self._mirar_las_demas)
             self._escenas_terminar()
             self._fin_trabajo_t = time.time()
             if self.windowTitle() != TITULO_APP:         # (15-dic, mejora 1146) sin el % del armado

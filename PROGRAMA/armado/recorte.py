@@ -22,9 +22,11 @@ procesador (cuentas en fp32 y la convolucion deformable con Gather en vez de Gri
 
     python PROGRAMA/armado/recorte.py <video> <salida.mov> [ini_s dur_s]        prueba suelta
 """
+import contextlib
 import os
 import subprocess
 import sys
+import threading
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "nucleo"))
@@ -37,6 +39,8 @@ ANCHO_IA = 1024                    # el alfa se calcula a 1024 x 576 (576 x 1024
 VRAM_LIBRE_GB = 3.0                # la red ocupa 2,1 GB de video: con menos de esto libre (DaVinci abierto), en el procesador
 BLOQUE, SOLAPE = 180, 24           # cuadros que se calman juntos, y los de alrededor que miran (lo normal, un titulo, cabe en uno)
 _sesiones = {}
+_ABIERTA = [0]                     # cuántos la quieren abierta (abierta())
+_CANDADO = threading.RLock()       # con la tarjeta, de a uno: dos cuadros a la vez en la misma sesión de DirectML la cuelgan
 
 
 def disponible():
@@ -77,7 +81,22 @@ def _sesion_ia(vertical=False, procesador=False):
 
 def soltar():
     """Suelta la red (2,1 GB de video): DaVinci la necesita en cuanto se acaba de recortar. Abrirla otra vez son 2-3 s."""
-    _sesiones.clear()
+    if not _ABIERTA[0]:
+        _sesiones.clear()
+
+
+@contextlib.contextmanager
+def abierta():
+    """Varios recortes seguidos con la red abierta UNA vez; al salir se suelta. (27-dic, MEDIDO en los videos largos: buscar dónde escribir cada frase la abría
+    y la soltaba en cada plano, una docena de veces por frase: de los 7 min 21 s de los textos del de 30, casi todo era eso.)"""
+    with _CANDADO:
+        _ABIERTA[0] += 1
+    try:
+        yield
+    finally:
+        with _CANDADO:
+            _ABIERTA[0] -= 1
+            soltar()
 
 
 def _alfa(rgb):
@@ -85,10 +104,11 @@ def _alfa(rgb):
     import numpy as np
     vertical = rgb.shape[0] > rgb.shape[1]
     x = rgb.transpose(2, 0, 1)[None].astype(np.float32) / 255.0
-    try:
-        a = _sesion_ia(vertical).run(None, {"rgb": x})[0]
-    except Exception:                                          # la tarjeta fallo a medias: este y los demas, en el procesador
-        a = _sesion_ia(vertical, procesador=True).run(None, {"rgb": x})[0]
+    with _CANDADO:
+        try:
+            a = _sesion_ia(vertical).run(None, {"rgb": x})[0]
+        except Exception:                                      # la tarjeta fallo a medias: este y los demas, en el procesador
+            a = _sesion_ia(vertical, procesador=True).run(None, {"rgb": x})[0]
     return (np.clip(a[0, 0], 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
 
 

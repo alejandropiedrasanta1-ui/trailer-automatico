@@ -44,6 +44,8 @@ Item {
     readonly property int nTomas: l && l.tomas ? l.tomas : clips.length
     readonly property bool ocupa: l !== null && clips.length > 0
     readonly property bool ocupado: fase === "llena" && van < clips.length
+    // (27-dic, mejora 3170) se le puede tapar un momento: ya está llena o, en una plantilla (el temblor se le quita antes de ponerla), ya enseñó su plan entero
+    readonly property bool libre: ocupa && (puesta ? fase !== "llena" : conPlan && planF > 0.99)
     readonly property string luz: _luz
     property string _luz: ""
     property double _luzT: 0

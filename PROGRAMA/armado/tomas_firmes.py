@@ -17,6 +17,7 @@ En DaVinci entra como ARCHIVO ya corregido con el mismo tamaño, ritmo, color, a
 lo unico que respeta la velocidad y los nodos del clip y se puede mover y recortar; un DCTL no sabe por que cuadro va, y un
 Transform no puede corregir linea a linea). `usar()` cambia la toma por su archivo al ponerla en la linea.
 """
+import collections
 import hashlib
 import json
 import math
@@ -951,7 +952,7 @@ def con_su_cabeza(planos, out, log=print):
         os.replace(apunte + ".parte", apunte)
     quita = [k for k in van if sabe.get(clave(k))]
     for k in quita:
-        out[k] = {"modo": "NADA", "por": "le quitaba la cabeza a alguien", "ini": planos[k]["ini"], "dur": planos[k]["dur"], "tipo": planos[k].get("tipo")}
+        out[k] = None                            # (28-dic, VISTO en la boda 62: aqui quedaba un apunte SIN archivo, importar() fallaba y por UNA no entraba NINGUNA)
     if quita:
         log("  tomas firmes: %d van como se grabaron: al quedar quietas, a alguien se le iba la cabeza." % len(quita))
     return len(quita)
@@ -1091,15 +1092,23 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
             tareas.setdefault((idt, round(p["ini"], 2), round(p["dur"], 2), round(float(p.get("cola") or 0.0), 2)), []).append(k)
     if tareas:
         tmp = tempfile.mkdtemp(prefix="firmes_")
-        faltan, listas, parar = queue.Queue(), queue.Queue(n + 1), threading.Event()
-        for t in sorted(tareas.items(), key=lambda q: -q[0][2]):         # las largas, primero: son las que mas tardan y las que mas se ven
-            faltan.put(t)
+        # (28-dic, MEDIDO en el de 30 min de la boda 62: con las largas primero, 8 se llevaron los 32 min y las 98 cortas fueron como se grabaron) un
+        # lector empieza por las largas y el otro por las cortas, y la mitad de los procesos prefiere cada clase: ninguna deja sin tiempo a la otra
+        faltan = collections.deque(sorted(tareas.items(), key=lambda q: -q[0][2]))
+        listas, leido, parar = {True: queue.Queue(max(2, n // 2)), False: queue.Queue(n + 1)}, threading.Event(), threading.Event()
+        try:                                     # (MEDIDO: buscar a la gente, 0,02 s por cuadro en la tarjeta y 1,3 en el procesador, que es donde
+            import recorte                       # cae si Gemma se quedo en la tarjeta con DaVinci abierto)
+            import vision_ia
+            vision_ia.soltar_gpu()
+            recorte.soltar()
+        except Exception:
+            pass
 
-        def lector():                            # leer el video y buscar a la gente
+        def lector(saca):                        # leer el video y buscar a la gente
             while not parar.is_set():
                 try:
-                    (idt, *_r), ks = faltan.get_nowait()
-                except queue.Empty:
+                    (idt, *_r), ks = saca()
+                except IndexError:
                     return
                 p, v = planos[ks[0]], None
                 if time.time() - t0 > tope_s:
@@ -1120,7 +1129,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
                                  **({"larga": 1} if v.get("larga") else {}))
                         while not parar.is_set():
                             try:
-                                listas.put((idt, ks, p, f), timeout=1.0)
+                                listas[bool(v.get("larga"))].put((idt, ks, p, f), timeout=1.0)
                                 break
                             except queue.Full:
                                 pass
@@ -1130,14 +1139,20 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
                     continue
                 apunta(ks, {"modo": "NADA", "por": "no se pudo leer"})
 
-        def capataz(ob):                         # un proceso de cuentas y lo que le toca
+        def capataz(ob, largas):                 # un proceso de cuentas y lo que le toca (largas: las que prefiere)
             while not parar.is_set():
-                try:
-                    x = listas.get(timeout=1.0)
-                except queue.Empty:
-                    continue
+                fin, x = leido.is_set(), None    # (antes de mirar las colas: despues de «leido» ya no entra nada)
+                for q in (listas[largas], listas[not largas]):
+                    try:
+                        x = q.get_nowait()
+                        break
+                    except queue.Empty:
+                        pass
                 if x is None:
-                    return
+                    if fin:
+                        return
+                    time.sleep(0.2)
+                    continue
                 idt, ks, p, f = x
                 try:
                     q = {w: p.get(w) for w in ("ruta", "ini", "dur", "cola", "tipo", "dur_toma")}
@@ -1155,8 +1170,8 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
                     pass
                 apunta(ks, g)
         obs = [_Obrero(hilos) for _ in range(min(n, len(tareas)))]
-        L = [threading.Thread(target=lector, daemon=True) for _ in range(2)]
-        K = [threading.Thread(target=capataz, args=(o,), daemon=True) for o in obs]
+        L = [threading.Thread(target=lector, args=(s,), daemon=True) for s in (faltan.popleft, faltan.pop)]
+        K = [threading.Thread(target=capataz, args=(o, k % 2 == 0), daemon=True) for k, o in enumerate(obs)]
         for t in L + K:
             t.start()
         bien = False
@@ -1166,16 +1181,12 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
                 time.sleep(0.3)
             try:
                 import recorte
+                if any(rendimiento.proveedor(s) == "procesador" for s in recorte._sesiones.values()):
+                    log("  tomas firmes: sin sitio en la tarjeta, a la gente se la busco con el procesador (tarda mucho mas).")
                 recorte.soltar()                 # la tarjeta, libre para DaVinci
             except Exception:
                 pass
-            for _ in K:
-                while any(t.is_alive() for t in K):
-                    try:
-                        listas.put(None, timeout=1.0)
-                        break
-                    except queue.Full:
-                        rutas.revisar_parada()
+            leido.set()
             while any(t.is_alive() for t in K):
                 rutas.revisar_parada()
                 time.sleep(0.3)
@@ -1185,11 +1196,11 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
             for o in obs:
                 o.cierra(ya=not bien)
             shutil.rmtree(tmp, ignore_errors=True)
+    f = cuenta["FONDO"] + cuenta["PERSONA"]
     try:
-        con_su_cabeza(planos, out, log)
+        f -= con_su_cabeza(planos, out, log)
     except Exception as ex:
         log("  tomas firmes: no se pudo mirar si a alguien se le iba la cabeza (%s)" % ex)
-    f = cuenta["FONDO"] + cuenta["PERSONA"]
     log("  tomas firmes: %d de %d planos (%d con la persona quieta en su sitio, %d con el fondo quieto) en %.0f s, %d nuevos." % (
         f, sum(1 for p in planos if p and p.get("tipo") != "foto"), cuenta["PERSONA"], cuenta["FONDO"], time.time() - t0, nuevos[0]))
     if porques:
@@ -1201,7 +1212,7 @@ def preparar(planos, log=print, paralelo=None, tope_s=None):
 def importar(mp, evento, firmes, tomas=None, log=print):
     """Los archivos corregidos, al media pool (VIDEO > evento > TOMAS FIRMES): cada apunte queda con su "clip". tomas: {ruta: clip} de
     las tomas originales, para que entren con su mismo color de entrada. Devuelve {ruta del archivo: clip}."""
-    van = [f for f in firmes if f]
+    van = [f for f in firmes if f and f.get("archivo")]
     if not van:
         return {}
     try:

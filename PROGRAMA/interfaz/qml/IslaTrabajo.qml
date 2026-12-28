@@ -55,7 +55,7 @@ IslaPagina {
     readonly property bool escucha: !!da.oyendo && !!da.oyendo.u && !!da.prepara && (da.prepara.van || 0) < (da.prepara.oye || 0)      // DaVinci, antes de armar
     // lo que DaVinci hace ahora mismo con esa línea (datosArmado.haciendo, dicho por el armado al empezarlo): cada cosa tiene la suya
     readonly property string hace: {
-        var x = da.haciendo ? String(da.haciendo.x || "") : "", j, l = [["encuadr", "encuadra"], ["ruido|nitidez", "limpia"], ["estabiliz|dejando firmes", "estable"], ["intro con las fotos", "intro"], ["títulos|textos|el nombre detrás", "titulo"], ["voces|mezcl", "mezcla"], ["sonido|luces|transiciones", "capas"]]
+        var x = da.haciendo ? String(da.haciendo.x || "") : "", j, l = [["ordenando sus|listo para render", "une"], ["encuadr", "encuadra"], ["ruido|nitidez", "limpia"], ["estabiliz|dejando firmes", "estable"], ["intro con las fotos", "intro"], ["títulos|textos|el nombre detrás", "titulo"], ["voces|mezcl", "mezcla"], ["sonido|luces|transiciones", "capas"]]
         if (x !== "") for (j = 0; j < l.length; j++) if (new RegExp(l[j][0], "i").test(x)) return l[j][1]; return "" }
     readonly property string evento: i && i.e ? String(i.e.nombre || "") : ""
     readonly property string momento: {          // lo que hace ahora: al cambiar, su escena entra ya
@@ -70,7 +70,7 @@ IslaPagina {
     property int _seguidas: 0
     property int _lado: 0
     property int _desdeN: -9
-    readonly property var siguen: ["mide", "mira", "oye", "juez", "revisa", "revela", "nivel", "voz", "iris", "limpia", "estable", "encuadra"]      // estas no vuelven a empezar: les va llegando lo suyo
+    readonly property var siguen: ["mide", "mira", "oye", "juez", "revisa", "revela", "nivel", "voz", "iris", "limpia", "estable", "encuadra", "une"]      // estas no vuelven a empezar: les va llegando lo suyo
     function _lista() {                          // {m: las de este paso, o: las que las acompañan}
         var m = [], o = []
         if (clave === "analizar" || clave === "ia") {
@@ -103,6 +103,7 @@ IslaPagina {
         case "linea": return lineaFotos.length > 3
         case "capas": return !!lineaDato && (lineaDato.clips || []).length > 5 && (!!lineaDato.encima || !!lineaDato.onda && (lineaDato.onda.n || []).length > 0)
         case "encuadra": case "limpia": case "estable": case "intro": return tomas.length > 3
+        case "une": return tomas.length > 5 && (typeof pulido === "undefined" || pulido.m3170 !== false)
         case "titulo": return evento !== ""
         case "mezcla": return !!lineaDato && !!lineaDato.onda && (lineaDato.onda.n || []).length > 0 && (((lineaDato.encima || {}).voces || []).length > 0 || lineaClips.some(function (c) { return !!c.v }))
         case "hilo": return delEvento.length > 4 || lineaFotos.length > 4
@@ -366,7 +367,8 @@ IslaPagina {
             Component { id: cIntro; IslaEscenaIntro { p: yo } }
             Component { id: cTitulo; IslaEscenaTitulo { p: yo } }
             Component { id: cMezcla; IslaEscenaMezcla { p: yo } }
-            readonly property var piezas: ({ mide: cMide, caras: cCaras, mira: cMira, oye: cOnda, nivel: cOnda, voz: cVoz, dia: cDia, duelo: cDuelo, juez: cJuez, iris: cIris, carpetas: cCarpetas, linea: cLinea, capas: cCapas, revisa: cRevisa, revela: cRevela, hilo: cHilo, encuadra: cEncuadra, limpia: cLimpia, estable: cEstable, intro: cIntro, titulo: cTitulo, mezcla: cMezcla })
+            Component { id: cUne; IslaEscenaUne { p: yo } }
+            readonly property var piezas: ({ mide: cMide, caras: cCaras, mira: cMira, oye: cOnda, nivel: cOnda, voz: cVoz, dia: cDia, duelo: cDuelo, juez: cJuez, iris: cIris, carpetas: cCarpetas, linea: cLinea, capas: cCapas, revisa: cRevisa, revela: cRevela, hilo: cHilo, encuadra: cEncuadra, limpia: cLimpia, estable: cEstable, intro: cIntro, titulo: cTitulo, mezcla: cMezcla, une: cUne })
             // dos sitios: la que llega entra mientras la de antes se va
             component Sitio: Loader {
                 id: g

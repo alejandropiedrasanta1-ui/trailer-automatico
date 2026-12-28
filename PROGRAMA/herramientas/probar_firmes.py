@@ -15,7 +15,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 P = os.path.dirname(AQUI)
 TMP = tempfile.mkdtemp(prefix="firmes_")
 os.environ.update(TRAILER_DATOS=TMP, TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_CODIFICADOR="libx265")
-sys.path[:0] = [os.path.join(P, d) for d in ("nucleo", "armado")]
+sys.path[:0] = [os.path.join(P, d) for d in ("nucleo", "armado", "analisis")]
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import rutas  # noqa: E402
@@ -125,8 +125,99 @@ def media(f, t):
     return [round(float(x.mean()), 1) for x in (a[:n], a[n:n * 5 // 4], a[n * 5 // 4:])]
 
 
+class _Clip:
+    def __init__(self, ruta, n):
+        self.d = {"File Path": ruta, "Frames": str(n)}
+
+    def GetClipProperty(self, q):
+        return self.d.get(q, "")
+
+
+class _Pool:
+    """Un media pool de mentira: una carpeta y lo que se importa."""
+    def GetRootFolder(self):
+        return self
+
+    def GetSubFolderList(self):
+        return []
+
+    def GetClipList(self):
+        return []
+
+    def AddSubFolder(self, c, _n):
+        return c
+
+    def SetCurrentFolder(self, _c):
+        return True
+
+    def ImportMedia(self, rutas_):
+        return [_Clip(r, 90) for r in rutas_]
+
+
+def cabeza_fuera(TF):
+    """(28-dic, VISTO en la boda 62: 68 tomas firmes hechas en 10 min y 12 en 32 min, y ninguna entro) una que le quita la cabeza a alguien va como
+    se grabo, y las demas entran. Devuelve (lo que queda de esa, cuantas entraron)."""
+    import cabezas
+    import orientacion
+    A_ = [os.path.join(TMP, "cabeza %d.mov" % k) for k in range(3)]
+    for a in A_:
+        open(a, "wb").close()
+    planos = [{"ruta": a.replace(".mov", " toma.mov"), "ini": 1.0, "dur": 2.0, "tipo": "video"} for a in A_]
+    out = [{"modo": "FONDO", "archivo": a, "ini": 1.0, "dur": 2.0, "a": 0.5, "n": 90, "ruta": p["ruta"]} for a, p in zip(A_, planos)]
+    antes = cabezas.disponible, cabezas.cuadros, orientacion._cuadro
+    cabezas.disponible, orientacion._cuadro = (lambda *_a: True), (lambda r, *_a: r)
+    cabezas.cuadros = lambda ims, *_a: [(1.0 if r == A_[1] else 0.0,) for r in ims]                # (a la segunda se le va; en su toma, no)
+    try:
+        quita = TF.con_su_cabeza(planos, out, lambda *_a: None)
+    finally:
+        cabezas.disponible, cabezas.cuadros, orientacion._cuadro = antes
+    TF.importar(_Pool(), "PRUEBA", out, {}, lambda *_a: None)
+    return quita, out[1], sum(1 for g in out if g and g.get("clip") is not None)
+
+
+def reparto(TF):
+    """(28-dic, VISTO en el de 30 min: 8 tomas largas se llevaron todo el tiempo y las 98 cortas fueron como se grabaron) con el tiempo justo se
+    hacen de las dos clases, y sin prisa, todas una vez. Con cuentas de mentira: una larga tarda diez veces una corta."""
+    class Ob:
+        def __init__(self, _h):
+            pass
+
+        def pide(self, t):
+            time.sleep(0.5 if t["p"]["dur"] > TF.LARGO_MAX_S else 0.05)
+            return {"modo": "NADA", "por": "hecha", "ini": t["p"]["ini"], "dur": t["p"]["dur"], "pasajero": True}
+
+        def cierra(self, ya=False):
+            pass
+
+    def mira(r, ini, dur, *_a):
+        time.sleep(0.3 if dur > TF.LARGO_MAX_S else 0.02)
+        return {"G": np.zeros(1), "T": np.zeros(1), "M": {}, "larga": dur > TF.LARGO_MAX_S}
+    planos = [{"ruta": "toma %d.mov" % k, "ini": 0.0, "dur": 60.0 + k if k < 20 else 2.0 + k / 100.0, "tipo": "video"} for k in range(118)]
+    antes = {q: getattr(TF, q) for q in ("_Obrero", "mirar", "mirar_larga", "_toma_id", "guardado", "con_su_cabeza")}
+    TF._Obrero, TF.mirar, TF.mirar_larga, TF._toma_id = Ob, mira, mira, lambda r: r
+    TF.guardado, TF.con_su_cabeza = (lambda *_a: None), (lambda *_a: 0)
+    import vision_ia
+    suelta, vision_ia.soltar_gpu = vision_ia.soltar_gpu, lambda *_a: 0        # (preguntar si Gemma esta abierta son 2 s, que aqui son todo el tiempo)
+    res = []
+    try:
+        for tope in (2.0, 600.0):
+            dice = []
+            TF.preparar(planos, dice.append, paralelo=4, tope_s=tope)
+            x = " ".join(dice)
+            res.append(int((x.split(" hecha")[0].split() or ["0"])[-1]) if " hecha" in x else 0)
+    finally:
+        for q, v in antes.items():
+            setattr(TF, q, v)
+        vision_ia.soltar_gpu = suelta
+    return res
+
+
 def main():
     t0, rng = time.time(), np.random.default_rng(5)
+    quita, queda, entran = cabeza_fuera(TF)
+    di(quita == 1 and queda is None and entran == 2, "la que le quita la cabeza a alguien va como se grabó, y las demás entran", "%d entran" % entran)
+    justo, todo = reparto(TF)
+    di(justo >= 40 and todo == 118, "con el tiempo justo, las largas no dejan sin turno a las cortas", "%d de 118; sin prisa, %d" % (justo, todo))
     im, T = escena(rng), np.arange(84) / 29.97
     # 1) una cámara que tiembla y lee en 16 ms
     med = medida(graba(im, camara(rng, 9), T, 0.016, rng), T)
