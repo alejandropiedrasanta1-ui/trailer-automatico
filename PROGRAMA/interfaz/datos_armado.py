@@ -221,6 +221,7 @@ class Datos:
         self.v, self.entregar = ventana, entregar
         self._cola, self._n = queue.PriorityQueue(), itertools.count()
         self._hilo, self._haciendo = None, False
+        self._k4 = None                                  # se sabe al llegar la primera línea
         self._serie = 0               # sube con cada trabajo: lo que quedaba en la cola del de antes se tira
         self._candado = threading.Lock()
         self._fallos = set()
@@ -892,6 +893,7 @@ class Datos:
                 # primeros golpes de una canción larga: con esos se marcan los cortes, pero la cuenta es la del armado
                 "alGolpe": max(al_golpe, self.al_ritmo.get(etq) or 0),
                 "tomas": sum(1 for c in clips if not c["i"]), "vista": self._vista(clips)}
+        esta["k4"] = not esta["vertical"] and self._en_4k()
         if final:
             self._con_letras[etq] = self._letras(d)
             esta["encima"] = self._encima(d)
@@ -956,6 +958,16 @@ class Datos:
         if clips and all(c["c"] == -1 for c in clips):
             self._cap_por_tiempo(clips, linea)
         return clips, archivos
+
+    def _en_4k(self):
+        """¿Los horizontales de este armado salen en 4K? (mejora 3151). La escena de la nitidez (ArmadoMomento) lo escribe solo si es verdad."""
+        if self._k4 is None:
+            try:
+                import preajuste
+                self._k4 = bool(preajuste.en_4k()) and os.environ.get("TRAILER_EDITOR", "").strip().lower() != "propio"
+            except Exception:
+                self._k4 = False
+        return self._k4
 
     @staticmethod
     def _vista(clips):
