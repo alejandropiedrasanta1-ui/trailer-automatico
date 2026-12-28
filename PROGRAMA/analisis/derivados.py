@@ -272,7 +272,7 @@ GPS_VEL = 14.0                 # metros por segundo (50 km/h): más rápido no s
 
 
 def _gps_atrasado(anclas, de, centros):
-    """(26-dic, mejora 3100; VISTO en la boda 62: dos videos de la entrada al salón, a las 18:39, con la ubicación de la iglesia)
+    """(26-dic, mejora 3190; VISTO en la boda 62: dos videos de la entrada al salón, a las 18:39, con la ubicación de la iglesia)
     El celular escribe a veces la última ubicación que supo. Un ratito en otro sitio, entre dos tomas del mismo, sin tiempo
     para ir o para volver (444 m en 9 s), es de ese mismo. Cambia `de` en su sitio y devuelve los id de las corregidas."""
     fin = lambda it: _dt(it) + datetime.timedelta(seconds=float(it.get("dur") or 0))
@@ -305,7 +305,7 @@ def _lugares(items, log):
     de, centros = _agrupar(puntos)
     if not centros:
         return []
-    atrasadas = _gps_atrasado(anclas, de, centros) if _mejora(3100) else set()
+    atrasadas = _gps_atrasado(anclas, de, centros) if _mejora(3190) else set()
     zonas = sorted(gps[id(it)][3] for it in anclas if len(gps[id(it)]) > 3 and gps[id(it)][3] is not None)
     centro = _centro(puntos)
     RESUMEN["centro"] = (centro[0], centro[1], zonas[len(zonas) // 2] if zonas else None)   # para el sol; no se guarda

@@ -434,7 +434,7 @@ def _evento(items, tipo):
     out["equipo"] = [{"persona": p, "con_camara": camara[p], "archivos": cuenta[p]}
                      for p in sorted(camara, key=lambda p: (-camara[p], _numero(p)))
                      if p not in fam_s and camara[p] >= EQUIPO_VECES and camara[p] >= EQUIPO_PARTE * cuenta[p]]
-    out["lados"] = _de_parte(items, por_item, out) if _mejora(3101) else {}
+    out["lados"] = _de_parte(items, por_item, out) if _mejora(3191) else {}
     return out
 
 
@@ -443,7 +443,7 @@ ARREGLA_VECES, ARREGLA_PARTE = 8, 0.9      # quien maquilla o peina: siempre con
 
 
 def _de_parte(items, por_item, out):
-    """(26-dic, mejora 3101; MEDIDO en la boda 62, las 26 caras que más salen: 20 contra 2, 23 contra 1, 29 contra 0) {persona: "de
+    """(26-dic, mejora 3191; MEDIDO en la boda 62, las 26 caras que más salen: 20 contra 2, 23 contra 1, 29 contra 0) {persona: "de
     parte de la novia" | "de parte del novio" | "la arregla"}: con quién de los dos sale cuando el otro no está. Quien solo sale con
     la novia en los preparativos, y nunca más, es quien la maquilla o la peina."""
     papel = {p["persona"]: p["papel"] for p in out["pareja"]}

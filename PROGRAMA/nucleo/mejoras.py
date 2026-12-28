@@ -2673,10 +2673,10 @@ registrar(3097, "¿De verdad son los novios? Se pregunta otra vez", True,
 registrar(3099, "El resumen y el catálogo, con las escenas del día", True,
           "(26-dic) «15:51 Entrada a la iglesia · 52 fotos y 7 videos» en vez de tres momentos y otra lista de lo que pasa; en el catálogo, "
           "una portada por escena para saltar a ella. Quién sale, sin repetir a los novios. Apagada, por momentos")
-registrar(3100, "Una ubicación atrasada del celular no cambia el lugar", True,
+registrar(3190, "Una ubicación atrasada del celular no cambia el lugar", True,
           "(26-dic, VISTO: la entrada al salón con la ubicación de la iglesia) un ratito en otro sitio, sin tiempo para ir o volver, es del "
           "mismo sitio que las tomas de al lado. Apagada, como antes")
-registrar(3101, "De parte de quién viene cada persona", True,
+registrar(3191, "De parte de quién viene cada persona", True,
           "(26-dic, MEDIDO en 26 caras: 23 contra 1, 29 contra 0) «Persona 8 (de parte del novio)»: con quién de los dos sale cuando el otro "
           "no está; y quién arregla a la novia. Apagada, «familia cercana»")
 registrar(3098, "En los preparativos, la novia por su nombre", True,

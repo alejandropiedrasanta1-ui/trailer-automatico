@@ -1098,7 +1098,7 @@ def _personas_campo(item, caras):
         for p in d.get(clave) or [] if isinstance(d.get(clave), list) else []:
             papel.setdefault(str(p).strip(), texto)
     nombres = [str(c.get("nombre") if isinstance(c, dict) else c).strip() for c in caras or []]
-    for p, texto in (d.get("de_parte") or {}).items():      # (3101) «de parte del novio» dice más que «familia cercana»
+    for p, texto in (d.get("de_parte") or {}).items():      # (3191) «de parte del novio» dice más que «familia cercana»
         if papel.get(p) in (None, "familia cercana"):
             papel[p] = texto
     for n in list(papel) + nombres:
