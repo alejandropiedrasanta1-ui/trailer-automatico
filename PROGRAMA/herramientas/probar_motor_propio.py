@@ -469,6 +469,36 @@ def cortado(l, sale, ref, sin_letra):
     return n
 
 
+def diez_bits(sal):
+    """Una toma de 10 bits (las tomas firmes, el HDR de un celular) recortada en cuatro sitios seguidos, pares e impares: los cuatro con sus
+    colores. (28-dic: en los impares la imagen salía morada y verde, y solo donde no hay una NVIDIA que la lea.)"""
+    import cv2
+    import motor_propio as mp
+    n, toma, quieta, t = Notas(), os.path.join(sal, "diez bits.mov"), os.path.join(sal, "diez bits.png"), time.time()
+    im = dibujo(1, 3840, 2160)
+    cv2.imencode(".png", im)[1].tofile(quieta)
+    ff("-loop", "1", "-framerate", "24", "-i", quieta, "-frames:v", "30", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le",
+       "-c:v", "libx265", "-preset", "ultrafast", "-crf", "14", "-x265-params", "log-level=error", "-tag:v", "hvc1", "-colorspace", "bt709",
+       "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", toma)
+    cs = [{"id": "z%d" % k, "pista": 1, "desde": k * 24, "dura": 24, "tipo": "video", "ruta": toma, "en_s": 0.0, "fps_fuente": 24.0, "ruido": 2,
+           "zoom": 2.0, "x": float(k)} for k in range(4)]       # (al doble de tamaño: cada píxel que se corre es uno de la toma)
+    l = {"v": 1, "nombre": "PRUEBA - DIEZ BITS", "evento": "PRUEBA", "fps": 24.0, "ancho": W, "alto": H, "cuadros": 96, "clips": cs, "textos": [],
+         "transiciones": [], "audio": [], "marcas": []}
+    mp._COD.update(n=None, args=None, visto=set(), fallos=0)
+    os.environ["TRAILER_CODIFICADOR"] = "libx265"        # (que también la lea el procesador)
+    try:
+        mp.hacer(l, os.path.join(sal, "diez bits sale.mov"))
+        debe = cv2.resize(im[540:1620, 960:2880], (VW, VH), interpolation=cv2.INTER_AREA)
+        va = [distancia(debe, x)[0] for x in cuadros_de(os.path.join(sal, "diez bits sale.mov"))[12::24]]
+        n.ver(len(va) == 4 and max(va) < 4.0, "los cuatro recortes con sus colores (el que más, %.1f de 255)" % max(va or [255.0]))
+    except Exception as ex:
+        n.ver(False, "%s: %s" % (type(ex).__name__, str(ex)[:160]))
+    os.environ.pop("TRAILER_CODIFICADOR", None)
+    mp._COD.update(n=None, args=None, visto=set(), fallos=0)
+    n.seg = time.time() - t
+    return n
+
+
 # ------------------------------------------------------------------ cada camino
 def hay(codec):
     """(¿codifica aquí?, por qué no). Que este equipo no lo tenga no es un fallo; que ffmpeg no entienda lo que se le pide, sí."""
@@ -557,6 +587,8 @@ def mini(sal, solo=(), exige=(), rehacer=False):
         cuenta(nombre, n)
         if n.im is not None and len(n.im) == CUADROS:
             filas.append([n.im[k] for k in MIRA])
+    if "procesador" in quiere and not rehacer:
+        cuenta("Una toma de 10 bits recortada", diez_bits(sal))
     if "fallos" in quiere:
         trozo = pedazo(l, 196, 296)
         for como, que in (("cae", "Si la tarjeta se cae a la mitad"), ("traba", "Si se queda trabada"), ("mal", "Si saca mal la imagen")):

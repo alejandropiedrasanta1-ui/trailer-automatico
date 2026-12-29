@@ -367,7 +367,9 @@ class Fuente:
                     _matriz(d), r_lut.replace("\\", "/").replace(":", "\\:")))
         fi += gira
         if not entero:
-            fi.append("crop=%d:%d:%d:%d:exact=1" % (w, h, x, y))
+            # (28-dic, VISTO en un vertical con tomas firmes, que van en 10 bits: la imagen entera morada y verde) en un punto impar, ffmpeg
+            # corta por la mitad el color de un video de 10 bits: se empieza un píxel de la TOMA antes, que no se nota. (Con la LUT ya va en RGB.)
+            fi.append("crop=%d:%d:%d:%d:exact=1" % (w, h, x if c.get("lut") else x - x % 2, y))
         como = "lanczos" if w > self.w or afila else "bicubic"
         if pasos:                                    # (en YUV y ya al tamaño del video: el grano que queda es el que se ve)
             fi += ["scale=%d:%d:flags=%s+accurate_rnd" % (_par(self.w), _par(self.h), como), "format=yuv420p"] + pasos
