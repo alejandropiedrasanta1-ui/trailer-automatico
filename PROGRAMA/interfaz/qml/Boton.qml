@@ -49,6 +49,10 @@ Item {
     property bool _teclado: false
     onActiveFocusChanged: _teclado = activeFocus && !zona.pressed
 
+    // (29-dic, 3260) al pulsarlo: el principal estalla por detrás; a los demás los cruza una luz
+    signal pulsa()
+    onPulsa: if (b.principal) chispaB.da(); else barreB.da()
+    Estallido { id: chispaB; anchors.centerIn: parent; width: Math.max(b.width * 1.45, b.height * 3.4); height: width; n: 24; dura: 700; vivo: !b._quieto }
     Vidrio {
         anchors.fill: parent
         radio: height / 2
@@ -87,8 +91,9 @@ Item {
             font.family: b.familia; font.pixelSize: b.px(34); font.weight: b.principal ? Font.Bold : Font.DemiBold
         }
     }
+    Barrido { id: barreB; anchors.fill: parent; anchors.leftMargin: height * 0.4; anchors.rightMargin: height * 0.4; dura: 620; vivo: !b._quieto }
     MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; enabled: b.activo && !b.ocupado
         cursorShape: b.ocupado ? Qt.BusyCursor : Qt.PointingHandCursor
         onPressed: b._teclado = false
-        onClicked: { if (b.girar) vuelta.restart(); b.clic() } }
+        onClicked: { if (b.girar) vuelta.restart(); b.pulsa(); b.clic() } }
 }

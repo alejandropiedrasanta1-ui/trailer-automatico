@@ -15,6 +15,7 @@ Item {
     property color bien: "#5CD69A"
     property color rojo: "#E5534B"
     property real grosor: Math.max(1.5, width * 0.095)
+    property bool estalla: true          // (29-dic, 3260) al cerrarse con su palomita
     property string icono: ""            // lo que lleva dentro mientras espera o avanza (opcional)
     readonly property bool _calma: typeof quieto !== "undefined" && quieto
     readonly property bool _anima: vivo && !_calma
@@ -37,6 +38,7 @@ Item {
     SequentialAnimation {
         id: cierra
         NumberAnimation { target: aro; property: "_f"; to: 1; duration: 260; easing.type: Easing.OutCubic }
+        ScriptAction { script: if (aro.estalla && aro.estado === "listo") chispaA.da() }
         ParallelAnimation {
             NumberAnimation { target: aro; property: "_lleno"; to: 1; duration: 240; easing.type: Easing.OutCubic }
             NumberAnimation { target: aro; property: "_traza"; to: 1; duration: 320; easing.type: Easing.InOutCubic }
@@ -53,6 +55,7 @@ Item {
     }
     transform: Translate { id: tiembla }
     readonly property color _c: estado === "mal" ? rojo : estado === "listo" ? bien : oro
+    Estallido { id: chispaA; anchors.centerIn: parent; width: Math.min(620, Math.max(90, aro.width * 4.4)); height: width; n: 16; uno: aro.bien; dos: "#F4FFF9"; vivo: aro._anima }
     Arco { anchors.fill: parent; grosor: aro.grosor; color: "white"; opacity: aro.estado === "espera" ? 0.2 : 0.12; inicio: -90; barrido: 360 }
     Arco { anchors.fill: parent; grosor: aro.grosor; color: aro._c; visible: aro._f > 0.002; inicio: -90; barrido: 360 * aro._f }
     Arco {      // no se sabe cuánto falta: un trozo que gira

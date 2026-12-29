@@ -30,6 +30,7 @@ Item {
     Behavior on opacity { NumberAnimation { duration: 240 } }
     Accessible.role: alterna ? Accessible.CheckBox : Accessible.Button; Accessible.checked: alterna && encendido; Accessible.name: nombre || texto || ({ "mas": qsTr("Agregar"), "pie": qsTr("Vertical") })[icono] || icono
     Accessible.onPressAction: if (!apagado) b.clic()
+    Estallido { id: chispaB; anchors.centerIn: parent; width: Math.max(b.width * 1.45, b.height * 3.2); height: width; n: 20; dura: 650; uno: "white"; dos: "#A9A9B0" }      // (29-dic, 3260) al pulsarlo, por detrás
     Rectangle { anchors.fill: parent; radius: height / 2; antialiasing: true; color: b.oscuro
         Rectangle { anchors.fill: parent; radius: parent.radius; antialiasing: true; color: "white"; opacity: m.containsMouse && !b.encendido && !b.apagado ? 0.09 : 0; Behavior on opacity { NumberAnimation { duration: 140 } } }
         Rectangle { id: luz; anchors.fill: parent; radius: parent.radius; antialiasing: true; color: "white"; opacity: b.encendido ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } }
@@ -42,5 +43,5 @@ Item {
             Text { id: letra; text: b.texto; font { family: b.familia; pixelSize: Math.max(1, b.tam * b.k); weight: b.peso; letterSpacing: -0.02 * b.tam * b.k } color: b.encendido ? "black" : b.gris; Behavior on color { ColorAnimation { duration: 240 } } }
             Text { visible: b.unidad !== ""; anchors.baseline: letra.baseline; text: b.unidad; color: letra.color; opacity: 0.78; font { family: b.familia; pixelSize: Math.max(1, 22 * b.k); weight: Font.Medium } } }
     }
-    MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; enabled: !b.apagado; cursorShape: Qt.PointingHandCursor; onClicked: b.clic() }
+    MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; enabled: !b.apagado; cursorShape: Qt.PointingHandCursor; onClicked: { chispaB.da(); b.clic() } }
 }

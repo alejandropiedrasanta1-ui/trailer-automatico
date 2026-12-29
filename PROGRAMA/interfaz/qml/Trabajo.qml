@@ -2673,7 +2673,7 @@ Item {
                     PasoVivo { id: iconoG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso !== ""
                         paso: titular.paso; vivo: raiz.vivo; cada: 0; tono: raiz.oro; opacity: titular.env
                         scale: raiz.mix(0.82, 1, raiz.ob(raiz.seg(titular.f, 0, 0.26))) + 0.06 * raiz.seg(titular.f, 0.76, 1) }
-                    Aro { id: aroG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso === ""; vivo: raiz.vivo
+                    Aro { id: aroG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso === ""; vivo: raiz.vivo; estalla: false
                         f: 0.7; opacity: titular.env }
                     Item {
                         anchors.fill: parent

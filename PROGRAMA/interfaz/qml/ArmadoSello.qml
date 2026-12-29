@@ -38,7 +38,7 @@ Item {
              : k === "movida" ? qsTr("Movida") : k === "sinpersona" ? (/espaldas|cabeza/.test(m) ? qsTr("De espaldas") : /novios/.test(m) ? qsTr("Sin novios") : /gente|piso/.test(m) ? qsTr("Sin gente") : qsTr("No se ve"))
              : k === "encuadre" ? (/ladead|al rev/.test(m) ? qsTr("Ladeada") : qsTr("Cortada")) : k === "estrella" ? qsTr("Había mejor") : k === "ojo" ? qsTr("No gustó") : qsTr("Floja")
     }
-    function poner() { if (vivo) cae.restart(); else { f = 1; cayo() } }
+    function poner() { chispaS.da(150); if (vivo) cae.restart(); else { f = 1; cayo() } }
     function quitar() { cae.stop(); f = 0 }
     SequentialAnimation {
         id: cae
@@ -61,4 +61,5 @@ Item {
         color: se.chapa ? "#F4F5F5" : se.tono; font.family: se.letra; font.weight: Font.Bold; font.pixelSize: Math.max(8, Math.round(se.tam * (se.chapa ? 0.44 : 0.12)))
     }
     Pista { texto: se.motivo }
+    Estallido { id: chispaS; anchors.centerIn: parent; width: Math.max(110, parent.width * 3.2); height: width; n: 18; dura: 800; uno: "#E5534B"; dos: "#FFC2BC" }      // (29-dic, 3260)
 }

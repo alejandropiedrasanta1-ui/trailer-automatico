@@ -15,7 +15,7 @@ Item {
     width: px(96); height: px(52)
     // (23-dic, mejora 2832) con el teclado: Tab llega aquí, Espacio o Enter lo cambian, y un aro dice dónde se está
     activeFocusOnTab: typeof pulido !== "undefined" && !!pulido.m2832
-    function cambia() { i.v = !i.v; i.cambiado(i.v) }
+    function cambia() { i.v = !i.v; if (i.v) chispaE.da(130); i.cambiado(i.v) }      // (29-dic, 3260) al encender, una chispa
     Keys.onSpacePressed: cambia()
     Keys.onReturnPressed: cambia()
     Keys.onEnterPressed: cambia()
@@ -54,4 +54,5 @@ Item {
     }
     MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
         onClicked: i.cambia() }
+    Estallido { id: chispaE; anchors.centerIn: perilla; width: i.px(250); height: width; n: 14; dura: 650 }
 }

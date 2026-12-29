@@ -95,4 +95,7 @@ Item {
         Pista { texto: chapa.si ? vi.insigniaDice : "" }
     }
     Item { id: capa; x: vi.x0; width: vi.an; height: vi.alto }
+    // (29-dic, 3260) el capítulo que empieza, con una chispa en su dibujo
+    onTituloChanged: if (titulo !== "") chispaV.da(160)
+    Estallido { id: chispaV; x: vi.x0 + 46 - width / 2; y: vi.alto - 44 - height / 2; width: 230; height: width; n: 12; dura: 800; uno: "#" + vi.tinte; abajo: 44; vivo: vi.vivo }
 }

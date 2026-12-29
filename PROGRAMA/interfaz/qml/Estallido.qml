@@ -17,9 +17,12 @@ Item {
     property real t: 1
     property real semilla: 0
     readonly property bool puede: vivo && !(typeof quieto !== "undefined" && quieto) && (typeof pulido === "undefined" || pulido.m3260 !== false)
-    function da() { if (!puede) return; semilla = (semilla + 3.7) % 47; corre.restart() }
+    property int espera: 0
+    function da(ms) { if (!puede) return; semilla = (semilla + 3.7) % 47; corre.stop(); t = 1; espera = ms || 0; corre.start() }      // (ms: cuánto espera antes de saltar)
     onPuedeChanged: if (!puede) { corre.stop(); t = 1 }
-    NumberAnimation { id: corre; target: es; property: "t"; from: 0; to: 1; duration: es.dura }
+    SequentialAnimation { id: corre
+        PauseAnimation { duration: es.espera }
+        NumberAnimation { target: es; property: "t"; from: 0; to: 1; duration: es.dura } }
     ShaderEffect {
         anchors.fill: parent; visible: es.t < 1
         readonly property real t: es.t

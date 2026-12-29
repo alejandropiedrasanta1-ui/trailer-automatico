@@ -83,7 +83,7 @@ Item {
                 id: nodoA
                 width: barra.nodo; height: width; anchors.verticalCenter: parent.verticalCenter
                 estado: paso.e === "hecho" ? "listo" : paso.e === "error" ? "mal" : paso.e === "activo" ? "va" : "espera"
-                f: 1; vivo: barra.vivo; grosor: Math.max(1.5, width * 0.07); bien: "#E8EBEC"
+                f: 1; vivo: barra.vivo; estalla: false; grosor: Math.max(1.5, width * 0.07); bien: "#E8EBEC"
                 icono: barra.iconos[paso.m ? paso.m.clave : ""] || "claqueta"
                 Pista { texto: !paso.m ? "" : [paso.m.nombre].concat(paso.e === "hecho" ? [paso.m.tiempo] : paso.e === "pendiente" ? [paso.m.est > 0 ? "~" + barra.dura(paso.m.est) : ""]
                                    : [paso.m.pct >= 0 ? Math.floor(paso.m.pct * 100) + " %" : ""]).filter(function (x) { return x !== "" }).join(", ") }
