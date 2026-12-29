@@ -1778,6 +1778,23 @@ def faltan():
 DEFECTO_V = 1                    # al subirlo se vuelven a marcar (aunque la persona las haya quitado)
 
 
+def esconder_viejas(est, lista):
+    """(26-nov, la persona: «solo mostrar las 7») La PRIMERA vez, las plantillas de fábrica que sobraban y las viejas van a
+    «plantillas_ocultas»; no se borra ningún archivo. NUNCA las automáticas ni las que subió la persona: (28-dic, la persona: «veo que
+    eliminaste mis plantillas verticales») con los datos nuevos se hacen AUTOMATICO 1-3 y enseguida esto las escondía, así que en toda
+    instalación nueva la página Vertical salía vacía. Las que quedaron escondidas así vuelven a verse. True si cambió `est`."""
+    if not est.get("plantillas_solo7"):
+        siete = {"PLANTILLA %d" % k for k in range(1, 8)} | set(TODAS) | {CORTA_H}
+        ocultas = sorted(i["nombre"] for i in lista or [] if i.get("nombre") and not i.get("subida") and i["nombre"].upper() not in siete)
+        est.update(plantillas_ocultas=ocultas, plantillas_solo7=True,
+                   plantillas_ref=[n for n in est.get("plantillas_ref") or [] if n not in ocultas])
+        return True
+    ocultas = est.get("plantillas_ocultas") or []
+    quedan = [n for n in ocultas if n not in TODAS and n != CORTA_H]       # (nadie las puede esconder a mano: solo fue aquel error)
+    est["plantillas_ocultas"] = quedan
+    return len(quedan) != len(ocultas)
+
+
 def marcar_por_defecto(est):
     """(7-dic, la persona, tras ver las vistas previas: «ok, si ya está mejor, déjalos por default siempre») AUTOMATICO
     1-3 en las plantillas verticales y TRAILER PLANTILLA 4 en las de tráiler salen MARCADAS: una vez por DEFECTO_V (en

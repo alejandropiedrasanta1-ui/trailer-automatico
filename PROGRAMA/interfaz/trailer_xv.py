@@ -4456,13 +4456,8 @@ def app():
                     # ahora («Agregar plantilla») si se ve. Para traer una de vuelta: quitarla de plantillas_ocultas.
                     try:
                         est = motor.leer_estado()
-                        if not est.get("plantillas_solo7"):
-                            siete = {"PLANTILLA %d" % k for k in range(1, 8)}
-                            ocultas = sorted(i["nombre"] for i in res or []
-                                             if i.get("nombre") and i["nombre"].upper() not in siete)
-                            est["plantillas_ocultas"] = ocultas
-                            est["plantillas_solo7"] = True
-                            est["plantillas_ref"] = [n for n in est.get("plantillas_ref") or [] if n not in ocultas]
+                        import automaticas
+                        if automaticas.esconder_viejas(est, res):      # (28-dic: nunca las automáticas ni las que subió)
                             motor.guardar_estado(est)
                         ocultas = set(est.get("plantillas_ocultas") or [])
                         res = [i for i in res or [] if i.get("nombre") not in ocultas]
