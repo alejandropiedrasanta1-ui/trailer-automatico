@@ -99,6 +99,10 @@ IslaPagina {
         readonly property bool solo: f.videos.length === 0                                       // (sin tarjetas: la palomita se queda)
         readonly property real lado: i ? i._mix(132, 80, f.suave(1240, 1660)) * k : 0
         visible: !f.mal && f.activa && (solo || f.gesto * 3200 < 1810); z: 9; width: lado; height: lado; x: i ? i.ex(cx) - lado / 2 : 0; y: i ? i.ey(cy) - lado / 2 : 0; opacity: solo ? 1 : 1 - f.tr(1660, 1800)
+        // (29-dic, 3260) al llenarse el círculo, estalla
+        readonly property bool puso: f.activa && !f.mal && f.suave(900, 1240) >= 0.5
+        onPusoChanged: if (puso) chispaF.da()
+        Estallido { id: chispaF; anchors.centerIn: parent; width: 660 * k; height: width; uno: "white"; dos: "#C9C9D0"; n: 26; dura: 1100; vivo: !!f.i && f.i.vivo }
         Rectangle { anchors.fill: parent; radius: width / 2; antialiasing: true; color: "#8C101012"; opacity: f.tr(120, 360) }
         Rectangle { readonly property real q: f.suave(900, 1240); anchors { fill: parent; margins: parent.width / 2 * (1 - q) } visible: q > 0; radius: width / 2; antialiasing: true; color: "white" }
         IslaArco { anchors.fill: parent; grosor: Math.max(1.6, 5 * k); riel: "transparent"; f: ya.f1; opacity: 1 - f.tr(1000, 1240) }

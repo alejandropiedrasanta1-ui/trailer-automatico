@@ -77,6 +77,7 @@ Item {
             }
             SequentialAnimation {
                 id: enciende
+                ScriptAction { script: { chispaI.da(); if (chispaI.puede) giraI.restart() } }      // (29-dic, 3260) estalla y la medalla da una vuelta
                 NumberAnimation { target: una; property: "brillo"; to: 1; duration: 120; easing.type: Easing.OutQuad }
                 NumberAnimation { target: una; property: "brillo"; to: 0; duration: 1500; easing.type: Easing.OutCubic }
             }
@@ -86,12 +87,16 @@ Item {
             Item {                                       // la medalla con su icono y, al lado, la cifra
                 width: medalla.width + ins.tam * 0.42 + cifra.implicitWidth; height: medalla.height; anchors.verticalCenter: parent.verticalCenter
                 scale: 1 + 0.5 * (1 - una.llega); transformOrigin: Item.Left
+                Estallido { id: chispaI; anchors.centerIn: medalla; width: ins.tam * 5.4; height: width; n: 12; dura: 800; vivo: ins._anima
+                    uno: una.roja ? "#E5534B" : "#E2B04F"; dos: una.roja ? "#FFB4AE" : "#FFF1CF" }
                 RectangularShadow {                      // la luz del que acaba de llegar
                     anchors.fill: medalla; radius: width / 2; blur: ins.tam * 0.9; spread: ins.tam * 0.1
                     color: una.roja ? "#E5534B" : "#E2B04F"; opacity: 0.7 * una.brillo; visible: una.brillo > 0.01
                 }
                 Rectangle {
                     id: medalla
+                    transform: Rotation { id: giroI; origin.x: medalla.width / 2; origin.y: medalla.height / 2; axis { x: 0; y: 1; z: 0 } }
+                    NumberAnimation { id: giraI; target: giroI; property: "angle"; from: 0; to: 360; duration: 820; easing.type: Easing.OutCubic }
                     width: Math.round(ins.tam * 1.46); height: width; radius: width / 2; color: "#CC0E1214"
                     border.width: Math.max(1, ins.tam * 0.055); border.color: una.fresca ? (una.roja ? "#E5534B" : "#E2B04F") : "#3A4449"
                     Behavior on border.color { enabled: ins._anima; ColorAnimation { duration: 500 } }

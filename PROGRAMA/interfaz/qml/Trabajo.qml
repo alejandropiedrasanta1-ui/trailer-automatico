@@ -116,6 +116,7 @@ Item {
     readonly property bool p1165: typeof pulido !== "undefined" && !!pulido.m1165   // un clic en la miniatura abre
     readonly property bool p2343: typeof pulido !== "undefined" && !!pulido.m2343   // (17-dic) «Tu día» y la cámara lenta
     readonly property bool p2344: typeof pulido !== "undefined" && !!pulido.m2344   // (17-dic) «La música» sobre los capítulos
+    readonly property bool p3260: (typeof pulido === "undefined" || pulido.m3260 !== false) && !liviano      // (29-dic) más movimiento, en la misma página
     readonly property bool p2821: typeof pulido !== "undefined" && !!pulido.m2821   // (23-dic) la barra de abajo, a escala del tiempo
     readonly property bool p2885: typeof pulido !== "undefined" && !!pulido.m2885   // (23-dic) los avisos, enteros y sin tapar nada
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
@@ -813,10 +814,20 @@ Item {
                 property real brilla: 0
                 NumberAnimation { id: apagaPunta; target: puntaD; property: "brilla"; from: 1; to: 0; duration: 1300; easing.type: Easing.OutCubic }
                 Connections { target: raiz
-                    function onProgresoChanged() { dial.ultimoAvance = Date.now(); if (raiz.vivo && !raiz.rindiendo) apagaPunta.restart() } }
+                    function onProgresoChanged() { dial.ultimoAvance = Date.now(); if (raiz.vivo && !raiz.rindiendo) { apagaPunta.restart(); correD.da() } } }
                 RectangularShadow { x: (parent.width - width) / 2; y: aroD.grosor / 2 - height / 2; width: aroD.grosor * 1.4; height: width; radius: width / 2
                     blur: aroD.grosor * (1.6 + 1.6 * puntaD.brilla); color: Qt.rgba(1, 0.78, 0.36, 0.4 + 0.5 * puntaD.brilla) }
                 Rectangle { x: (parent.width - width) / 2; y: aroD.grosor / 2 - height / 2; width: aroD.grosor * (1.15 + 0.35 * puntaD.brilla); height: width; radius: width / 2; color: "#FFF8E8" }
+            }
+            Item {                               // (29-dic, 3260) y una luz recorre lo que lleva, del principio a la punta
+                id: correD
+                property real q: 1
+                property double _t: 0
+                function da() { var d = Date.now(); if (!raiz.p3260 || d - _t < 4000 || aroD._f < 0.05) return; _t = d; correA.restart() }
+                NumberAnimation { id: correA; target: correD; property: "q"; from: 0; to: 1; duration: 1200; easing.type: Easing.InOutQuad }
+                readonly property real arcoD: 360 * aroD._f * q
+                anchors.fill: parent; rotation: arcoD; visible: q < 1 && raiz.final === "" && raiz.vivo; opacity: Math.sin(Math.PI * Math.min(1, q * 1.08))
+                Arco { anchors.fill: parent; grosor: aroD.grosor; color: "#FFF8E8"; barrido: Math.min(46, correD.arcoD); inicio: -90 - barrido }
             }
             Row {
                 anchors.centerIn: parent; spacing: dial.width * 0.015
@@ -2647,7 +2658,7 @@ Item {
                         if (!raiz.vivo || !g) return
                         pasaT.stop(); f = 1
                         paso = p; grande = g; aroG.estado = "va"
-                        f = 0; pasaT.restart()
+                        f = 0; pasaT.restart(); chispaG.da()
                         if (p !== "") iconoG.gesto(); else aroG.estado = "listo"
                     }
                     NumberAnimation { id: pasaT; target: titular; property: "f"; from: 0; to: 1; duration: 1300 }
@@ -2657,10 +2668,12 @@ Item {
                     readonly property real abre: Math.max(0, Math.min(40, (920 - mideT.advanceWidth) / Math.max(1, grande.length)))
                     RectangularShadow { anchors.centerIn: parent; width: 900; height: 300; radius: 130; blur: 240; spread: 0
                         color: "#E6000000"; opacity: raiz.tapado ? 0 : titular.env }       // (la escena nueva ya se apaga ella: no hace falta)
+                    Estallido { id: chispaG; anchors.horizontalCenter: parent.horizontalCenter; y: 251 - height / 2; width: 760; height: width; n: 26; dura: 1150; arriba: 251
+                        vivo: raiz.vivo && !raiz.liviano; opacity: raiz.seg(titular.f, 0, 0.1) }
                     PasoVivo { id: iconoG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso !== ""
                         paso: titular.paso; vivo: raiz.vivo; cada: 0; tono: raiz.oro; opacity: titular.env
                         scale: raiz.mix(0.82, 1, raiz.ob(raiz.seg(titular.f, 0, 0.26))) + 0.06 * raiz.seg(titular.f, 0.76, 1) }
-                    Aro { id: aroG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso === ""; vivo: raiz.vivo
+                    Aro { id: aroG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso === ""; vivo: raiz.vivo; estalla: false
                         f: 0.7; opacity: titular.env }
                     Item {
                         anchors.fill: parent
@@ -3082,7 +3095,7 @@ Item {
                 celebrar(0)
                 raiz.anunciarListo(dato.etq || "")
             }
-            if (e === "armada" && _antes === "armando") claquetaT.gesto()
+            if (e === "armada" && _antes === "armando") { claquetaT.gesto(); chispaT.da(); barreT.da() }
             _antes = e
         }
         function celebrar(espera) {
@@ -3139,6 +3152,10 @@ Item {
             anchors.fill: parent; radius: cuadroT.radio
             gradient: Gradient { GradientStop { position: 0.36; color: "#00060A0B" } GradientStop { position: 1; color: "#D9060A0B" } }
         }
+        // (29-dic, 3260) el video que se está armando: una luz lo cruza de vez en cuando; al quedar armado, estalla su aro
+        Barrido { id: barreT; anchors.fill: parent; anchors.margins: raiz.u(1); vivo: raiz.vivo && !raiz.rindiendo && !raiz.liviano }
+        Timer { interval: 6500; repeat: true; triggeredOnStart: true; running: tv.e === "armando" && barreT.puede; onTriggered: barreT.da() }
+        Estallido { id: chispaT; anchors.centerIn: aroV; width: raiz.u(210); height: width; n: 16; vivo: raiz.vivo && !raiz.liviano }
         Rectangle { anchors.fill: parent; anchors.margins: -raiz.u(3); radius: cuadroT.radio + raiz.u(3); color: "transparent"
             border.width: raiz.u(2); border.color: raiz.oro; opacity: (1 - tv.cel) * 0.9; visible: tv.cel < 1 }
         Rectangle {                              // la onda al quedar listo

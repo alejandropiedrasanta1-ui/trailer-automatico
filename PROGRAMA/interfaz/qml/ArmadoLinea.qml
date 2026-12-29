@@ -215,12 +215,27 @@ Item {
     function _monitor(i, corte) {
         // si la suya aún no se ha sacado (las de un video largo tardan más en salir que en ponerse), la última de ese capítulo que sí
         if (fase !== "pasa") for (var k = i; k >= 0 && clips[k] && clips[k].c === clips[i].c; k--) if (fotoDe(k)) { i = k; break }
+        _vuela(i, corte)
         ahoraC = i
         mon.cuadro.funde = corte ? (_funde(clips[i] ? clips[i].a : 0) ? 420 : 0) : 160
         mon.url = fotoDe(i)
         var d = Date.now()
         if (d - _luzT > 4200 && mon.url) { _luzT = d; _luz = mon.url }
     }
+    // (29-dic, 3260) LA TOMA QUE SE VA BAJA A SU SITIO: de la pantalla a su lugar en la línea, y ahí estalla. Una cada segundo y medio como mucho
+    property real vueloF: 1
+    property string vueloU: ""
+    property int vueloI: -1
+    property double _vueloT: 0
+    readonly property bool puedeVolar: posa.puede && !parado
+    function _vuela(i, corte) {
+        if (!corte || !puedeVolar || fase !== "pasa" || !mon.hay || mon.url === "" || ahoraC < 0 || ahoraC === i || pps < 12 || Date.now() - _vueloT < 1500) return
+        _vueloT = Date.now(); vueloU = mon.url; vueloI = ahoraC; vuelaA.restart()
+    }
+    NumberAnimation { id: vuelaA; target: ln; property: "vueloF"; from: 0; to: 1; duration: 560; easing.type: Easing.InOutCubic; onFinished: posa.da() }
+    readonly property var vueloC: vueloI >= 0 && vueloI < clips.length ? clips[vueloI] : null
+    readonly property real vueloX: vueloC ? Math.max(0, Math.min(1130, (vueloC.a - cam) * pps)) : 0
+    readonly property real vueloW: vueloC ? Math.max(20, Math.min(1150 - vueloX, (vueloC.b - vueloC.a) * pps - 2)) : 60
     // ¿ahí el video pasa fundiéndose? (las transiciones que puso DaVinci, cuando la línea ya está lista)
     function _funde(s) {
         var x = encima ? encima.trans : null
@@ -274,6 +289,16 @@ Item {
         titulo: c && c.i ? "" : ln.caps[ln.capK] ? String(ln.caps[ln.capK].t) : ""; tinte: ln.tonoCap(ln.capK)      // (la intro ya trae el suyo)
         insignia: ln.fase === "llena" || !c ? "" : c.v ? "microfono" : c.l ? "lenta" : ""; insigniaDice: c && c.v ? "Con su sonido en vivo" : "En cámara lenta"
     }
+
+    ArmadoMini {                             // (mientras no vuela ya lleva la imagen de ahora: al salir no hay que cargar nada)
+        id: vuelo
+        readonly property real f: ln.vueloF
+        z: 6; visible: f < 1 && ln.fase === "pasa"; opacity: f < 0.82 ? 1 : 1 - (f - 0.82) / 0.18
+        url: !ln.puedeVolar ? "" : f < 1 ? ln.vueloU : mon.url; pide: 480; radio: 18 - 10 * f; borde: 2; colorBorde: "#E6FFF1CF"; entera: 0
+        x: mon.x0 + (ln.vueloX - mon.x0) * f; width: mon.an + (ln.vueloW - mon.an) * f
+        height: mon.alto + (70 - mon.alto) * f; y: mon.y + (496 - mon.y) * f - 46 * Math.sin(Math.PI * f)
+    }
+    Estallido { id: posa; z: 6; x: ln.vueloX + ln.vueloW / 2 - width / 2; y: 531 - height / 2; width: 260; height: width; n: 14; dura: 700; vivo: ln.vivo && !(ln.pagina && ln.pagina.liviano) }
 
     // ================================================================ LA CANCIÓN, y lo que va encima
     Item {

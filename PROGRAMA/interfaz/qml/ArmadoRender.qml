@@ -178,6 +178,10 @@ Item {
         // (sin su canción, una raya que se llena igual)
         Rectangle { y: 90; width: 1150; height: 6; radius: 3; color: "#1FFFFFFF"; visible: !(rn.l && rn.l.onda)
             Rectangle { height: 6; radius: 3; color: rn.oro; width: parent.width * rn.p } }
+        // (29-dic, 3260) la estela de lo recién salido: quieta, se corre con cada dato (la tarjeta va llena)
+        Rectangle { readonly property real la: Math.min(150, 1150 * rn.p); x: 1150 * rn.p - la; y: 0; width: la; height: 116; visible: rn.empezo && (typeof pulido === "undefined" || pulido.m3260 !== false)
+            gradient: Gradient { orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "#00E2B04F" } GradientStop { position: 1; color: "#80FFE2A6" } } }
         Rectangle { x: 1150 * rn.p - 1; y: -4; width: 2; height: 122; color: rn.blanco; visible: rn.empezo }
         Rectangle { x: 1150 * rn.p - 6; y: -9; width: 12; height: 12; radius: 6; color: rn.oro; visible: rn.empezo }
     }

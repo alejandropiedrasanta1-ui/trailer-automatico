@@ -65,6 +65,10 @@ Item {
             readonly property bool corre: e === "activo" || e === "error"
             readonly property var sitio: barra.reparto[index] || ({ "x": 0, "w": 0 })
             readonly property var tramos: { var j = m ? m.tramos : ""; if (!corre || !j || !barra.aEscala) return []; try { return JSON.parse(j) } catch (x) { return [] } }
+            // (29-dic, 3260) el paso que se acaba de hacer estalla en su estación
+            property string _antes: ""
+            Component.onCompleted: _antes = e
+            onEChanged: { if (e === "hecho" && _antes === "activo") chispaP.da(); _antes = e }
             x: sitio.x; width: sitio.w; height: parent.height
             visible: width > 1
             Behavior on x { enabled: barra.suave && barra.asentada; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
@@ -72,12 +76,14 @@ Item {
             property real lleno: e === "hecho" ? 1 : corre && m.pct >= 0 ? m.pct : 0
             Behavior on lleno { enabled: barra.suave; NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
 
+            Estallido { id: chispaP; x: barra.nodo / 2 - width / 2; anchors.verticalCenter: parent.verticalCenter; width: barra.u(190); height: width; n: 16
+                vivo: barra.vivo && !barra.pagina.liviano }
             // ---- la estación: el aro de siempre (Aro.qml) con el icono del paso
             Aro {
                 id: nodoA
                 width: barra.nodo; height: width; anchors.verticalCenter: parent.verticalCenter
                 estado: paso.e === "hecho" ? "listo" : paso.e === "error" ? "mal" : paso.e === "activo" ? "va" : "espera"
-                f: 1; vivo: barra.vivo; grosor: Math.max(1.5, width * 0.07); bien: "#E8EBEC"
+                f: 1; vivo: barra.vivo; estalla: false; grosor: Math.max(1.5, width * 0.07); bien: "#E8EBEC"
                 icono: barra.iconos[paso.m ? paso.m.clave : ""] || "claqueta"
                 Pista { texto: !paso.m ? "" : [paso.m.nombre].concat(paso.e === "hecho" ? [paso.m.tiempo] : paso.e === "pendiente" ? [paso.m.est > 0 ? "~" + barra.dura(paso.m.est) : ""]
                                    : [paso.m.pct >= 0 ? Math.floor(paso.m.pct * 100) + " %" : ""]).filter(function (x) { return x !== "" }).join(", ") }
@@ -144,6 +150,21 @@ Item {
                                 color: paso.e === "error" ? barra.pagina.rojo : tramo.hecho ? "#F0D79B" : barra.pagina.oro }
                         }
                     }
+                }
+                // (29-dic, 3260) una luz recorre lo hecho hasta la cabeza cada tres segundos: el trabajo sigue vivo aunque no llegue un dato
+                Item {
+                    id: cometa
+                    property real q: 1
+                    readonly property real de: cabeza.p ? cabeza.p.x + rielP.chapa : 0
+                    readonly property bool puede: barra.suave && !barra.pagina.liviano && chispaP.puede && cabeza.visible && cabeza.x - de > barra.u(40)
+                    visible: q < 1 && puede; opacity: Math.sin(Math.PI * q); z: 1
+                    x: de + (cabeza.x - de) * q; y: rielP.height / 2
+                    Rectangle { width: Math.min(barra.u(54), cometa.x - cometa.de); height: rielP.height; x: -width; y: -height / 2; radius: height / 2
+                        gradient: Gradient { orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: "#00FFFFFF" } GradientStop { position: 1; color: "#FFFFFFFF" } } }
+                    Rectangle { width: barra.u(9); height: width; x: -width / 2; y: -height / 2; radius: width / 2; color: "white" }
+                    NumberAnimation { id: correC; target: cometa; property: "q"; from: 0; to: 1; duration: 1000; easing.type: Easing.InOutQuad }
+                    Timer { interval: 3000; repeat: true; running: cometa.puede; onTriggered: correC.restart() }
                 }
                 // la cabeza de luz: donde va el trabajo. Late una vez con cada dato que llega (no gira ni respira sola)
                 Item {

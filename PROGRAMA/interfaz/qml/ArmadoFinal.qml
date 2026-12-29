@@ -124,7 +124,8 @@ Item {
         ScriptAction { script: fi.corre = false }
     }
     // el destello: una luz en el cuadro, un aro que se abre y unas chispas. Menos de un segundo
-    NumberAnimation { id: destello; target: fi; property: "brilla"; from: 0; to: 1; duration: 950 }
+    NumberAnimation { id: destello; target: fi; property: "brilla"; from: 0; to: 1; duration: 950; onStarted: fiestaF.da() }
+    Estallido { id: fiestaF; z: 0.6; x: 575 - width / 2; y: 284 - height / 2; width: 1500; height: width; n: 56; dura: 1500; vivo: fi.vivo; arriba: 284; abajo: 366; lados: 575 }      // (29-dic, 3260) detrás del video, por toda la página
 
     // ================================================================ EL DÍA SE VUELVE VIDEO
     Mosaico {
