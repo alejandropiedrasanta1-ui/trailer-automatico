@@ -600,6 +600,31 @@ def videos_del_evento(evento):
     return out
 
 
+def _guarda_el_de_antes(nuevo, sitio, log=print):
+    """(28-dic, PASÓ en la boda 62: el de 15 min, armado otro día, salió «VIDEO LARGO MI BODA» como el de 30 y lo reemplazó; el archivo se perdió) El
+    nombre solo dice cuál es cuando los dos salen en el MISMO armado. Antes de ocupar ese sitio: si lo que hay ahí es OTRO video (dura distinto), se
+    queda con su nombre y lo que dura, «VIDEO LARGO MI BODA (30 MIN)». El mismo video rearmado sí se reemplaza, como siempre."""
+    base = os.path.splitext(sitio)[0]
+    hay = [base + e for e in EXT_VIDEO if os.path.isfile(base + e)]
+    if not hay:
+        return
+    dura = duracion(nuevo)
+    otro = lambda a, b: not a or not b or abs(a - b) > max(1.5, 0.01 * max(a, b))      # noqa: E731  (si no se puede leer, se guarda: nunca se pierde)
+    for v in hay:
+        d = duracion(v)
+        if not otro(d, dura):
+            continue
+        cuanto = "ANTERIOR" if not d else "%d MIN" % round(d / 60.0) if d >= 50 else "%d S" % round(d)
+        k, e = 1, os.path.splitext(v)[1]
+        while True:
+            a = "%s (%s%s)%s" % (base, cuanto, "" if k == 1 else " %d" % k, e)
+            if not os.path.isfile(a) or not otro(duracion(a), d):
+                break
+            k += 1
+        os.replace(v, a)
+        log("«%s» es otro video del evento: se queda como «%s»." % (os.path.basename(v), os.path.basename(a)))
+
+
 def ordenar_videos(evento, videos=None, log=print):
     """Pasa cada video suelto de VIDEO TERMINADO a su carpeta (SUB_VIDEOS); el de este armado reemplaza al de antes con
     el mismo nombre (como al rearmar). Nunca toca otra carpeta (p. ej. «VIDEO TERMINADO (ANTES …)»). videos: la lista
@@ -617,6 +642,7 @@ def ordenar_videos(evento, videos=None, log=print):
         d = os.path.join(base, subcarpeta_video(f), f)
         try:
             os.makedirs(os.path.dirname(d), exist_ok=True)
+            _guarda_el_de_antes(o, d, log)
             os.replace(o, d)
             nuevas[os.path.normcase(o)] = d
             movidos += 1
