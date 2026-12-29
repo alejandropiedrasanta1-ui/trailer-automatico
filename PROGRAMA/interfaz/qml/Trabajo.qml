@@ -825,9 +825,9 @@ Item {
                 property double _t: 0
                 function da() { var d = Date.now(); if (!raiz.p3260 || d - _t < 4000 || aroD._f < 0.05) return; _t = d; correA.restart() }
                 NumberAnimation { id: correA; target: correD; property: "q"; from: 0; to: 1; duration: 1200; easing.type: Easing.InOutQuad }
-                readonly property real va: 360 * aroD._f * q
-                anchors.fill: parent; rotation: va; visible: q < 1 && raiz.final === "" && raiz.vivo; opacity: Math.sin(Math.PI * Math.min(1, q * 1.08))
-                Arco { anchors.fill: parent; grosor: aroD.grosor; color: "#FFF8E8"; barrido: Math.min(46, correD.va); inicio: -90 - barrido }
+                readonly property real arcoD: 360 * aroD._f * q
+                anchors.fill: parent; rotation: arcoD; visible: q < 1 && raiz.final === "" && raiz.vivo; opacity: Math.sin(Math.PI * Math.min(1, q * 1.08))
+                Arco { anchors.fill: parent; grosor: aroD.grosor; color: "#FFF8E8"; barrido: Math.min(46, correD.arcoD); inicio: -90 - barrido }
             }
             Row {
                 anchors.centerIn: parent; spacing: dial.width * 0.015
