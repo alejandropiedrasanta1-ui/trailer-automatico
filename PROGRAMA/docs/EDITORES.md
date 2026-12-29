@@ -43,12 +43,35 @@ dibujados), `herramientas/probar_editores.py` (la prueba). La línea de la que s
 - **En DaVinci Studio 21.2.2, por su API** (el importador de `.otio` es el mismo en el gratis): calibración vertical y horizontal,
   casos raros y la boda real. Entradas de 26 tomas, exactas por número; cuadros comparados con el motor propio; sin medios perdidos;
   30 min entran en 3,7 s. El guion corrió ahí con solo lo que el gratis deja usar.
-- **Premiere: nunca abierto con esto** (no está en este equipo). El `.xml` cumple la DTD de Apple, lo lee OpenTimelineIO y DaVinci lo
-  importa, pero con otra escala: el archivo sigue la regla de Premiere.
+- **Premiere: nunca abierto con esto** (no está en este equipo; comprobado otra vez el 28-dic). El `.xml` cumple la DTD de Apple, lo lee
+  OpenTimelineIO y DaVinci lo importa, pero con otra escala: el archivo sigue la regla de Premiere. `herramientas/revisar_premiere.py`
+  (28-dic) lo compara toma por toma con su línea con un lector aparte; `probar_editores.py` lo corre solo. Qué mirar, más abajo.
 - **DaVinci gratis: nunca probado de verdad.** En Mac hay un informe de 21.1.2 donde el guion no encuentra a DaVinci; ahí queda
   «No me sale» (Importar línea, con la ruta ya copiada).
 - **Visto en DaVinci el 25-dic, cuadro a cuadro contra el motor propio:** las fotos que se alejan (2,7-4,8 de 255 de diferencia), las barras
   que se abren, los lados estirados y una toma con la marca de giro de 180 (derecha).
+
+## Lo que sin DaVinci sale distinto (28-dic; se apaga a propósito con `TRAILER_EDITOR=propio`)
+- Los videos horizontales salen en 1080, no en 4K (`preajuste.linea_en_4k`), y sin los packs comprados (son composiciones de Fusion).
+- Las frases van con los captions del programa, no escritas a mano ni con la palabra grande detrás de la gente (3101 y 3102).
+- Sin el marco que se dibuja, las tres imágenes a la vez, el anillo, el mosaico ni las iniciales a pluma (3107, 3108, 3160 a 3162).
+- Sin «Igualar luz y color», nitidez, rescate ni caché (`editores.SOLO_DAVINCI`).
+
+## Qué mirar en un PC con Premiere (unos 10 minutos)
+Con un evento ya armado sin DaVinci: «Editar en Premiere», un proyecto nuevo, Ctrl+I, pegar la ruta, Abrir y doble clic en la secuencia.
+1. **Que entre**: sin «Vincular medios» ni «proyecto dañado», y con todas las tomas (llevan paréntesis, tildes y comas en el nombre).
+2. **Encuadre**: la primera toma vertical metida en un video horizontal y la primera horizontal en uno vertical, contra el video terminado
+   en el mismo segundo: mismo tamaño, mismo sitio y derechas (las del celular, sin quedar acostadas).
+3. **Velocidad**: una toma lenta y una que cambia de velocidad: el mismo gesto en el mismo segundo que el video terminado.
+4. **Movimiento**: una foto que se aleja despacio y las barras negras del principio que se abren.
+5. **Transiciones**: que se vean la disolvencia y la que va a negro, y que ninguna deje un cuadro negro ni parado.
+6. **Textos**: que se lean con su letra y su animación; y la pista apagada «TEXTOS PARA CAMBIAR», encendida, que deje escribir.
+7. **Sonido**: que la música baje cuando hablan y que las voces suenen por los dos lados.
+Si algo sale mal: una captura de ese momento y el `.xml` de `PARA EDITAR`.
+
+## Cómo se comprueba en AMD, Intel y Mac
+`python PROGRAMA/herramientas/probar_motor_propio.py --mini --exige amd` (o `intel`, o `apple`) en ese equipo: dos o tres minutos y dice TODO
+BIEN o qué salió mal; no toca nada ni necesita material. En un equipo sin el código: su ffmpeg con `--ffmpeg <Programa>`.
 
 ## Qué permite hoy cada uno
 | | DaVinci **Studio** 21 | DaVinci **gratis** 21 | **Premiere** 26 |

@@ -229,6 +229,9 @@ def main():
                 except Exception as e2:
                     mal += 1
                     print("    otio NO lo lee:", repr(e2)[:300])
+        if r.get("premiere"):                         # (28-dic) toma por toma contra la línea, con un lector que no es el que lo escribe
+            import revisar_premiere
+            mal += revisar_premiere.decir(revisar_premiere.revisar([ln], r["premiere"]), "el de Premiere contra la línea")
         tapan = [c["nombre"] for c in ln["clips"] if c.get("tipo") == "color" and c.get("efectos") and not _con_hueco(c, r["capas"])]
         mal += len(tapan)                             # (25-dic: las barras de cine salían como un negro entero encima del video)
         if tapan:

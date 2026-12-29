@@ -1088,7 +1088,9 @@ class _Xmeml:
         t += "<pixelaspectratio>square</pixelaspectratio><anamorphic>FALSE</anamorphic>" + self.archivo(ruta, m, max(dura, 1))
         modo = {"pantalla": "screen", "suma": "add", "multiplica": "multiply"}.get(c["modo"], "normal")
         t += "<compositemode>%s</compositemode>" % modo
-        return t + vel + self.movimiento(c, m, ent) + ligas + "</clipitem>"
+        # (28-dic: las claves cuentan desde el primer cuadro PROPIO de la toma, no desde los que presta a la transición de antes: el
+        # zoom y el giro de una toma que entra con una mezcla empezaban esos cuadros antes de tiempo)
+        return t + vel + self.movimiento(c, m, ent + izq) + ligas + "</clipitem>"
 
     def generador(self, c, ts):
         """Un título como «Text» de Final Cut, que Premiere convierte en uno suyo. Su letra cuenta sobre 486 líneas y su

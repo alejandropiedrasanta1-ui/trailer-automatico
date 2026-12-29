@@ -386,7 +386,8 @@ def con_fallo(como, l, sale, real, ref, sin_letra):
     antes = (mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S)
     mp._COD.update(n=codec, args=args, visto=set(), fallos=0)
     mp.LECTOR["no"].clear()
-    mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S = Estropeado(como, codec, args, real), 3.0, 0.1
+    mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S = Estropeado(como, codec, args, real), 12.0 if como == "traba" else antes[1], 0.1
+    # (28-dic: con 3 s, en un equipo ocupado al 100 % el procesador sano también «se quedaba trabado» y la prueba fallaba sola)
     if not real:
         os.environ["TRAILER_LEE"] = "qsv"            # (de paso: una tarjeta que no lee las tomas)
     fin = threading.Event()
@@ -424,6 +425,8 @@ def con_fallo(como, l, sale, real, ref, sin_letra):
         n.ver(barra == sorted(barra) and barra[-1] == 100.0, "la barra no retrocede")
         n.ver([p for p, _q in ventana] == sorted(p for p, _q in ventana) and not {"cortado", "fallo"} & {q for _p, q in ventana},
               "ni la de la ventana")
+        if not [p for p, _q in ventana] == sorted(p for p, _q in ventana):
+            di("lo que vio la ventana: %s" % " ".join("%s%s" % (p, "" if q == "tomas" else " " + q) for p, q in ventana))
     n.seg = time.time() - t
     return n
 
@@ -441,6 +444,7 @@ def cortado(l, sale, ref, sin_letra):
         return {f: os.path.getmtime(f) for f in glob.glob(os.path.join(sitio, "*", "??????_??????.mp4"))}
     t = time.time()
     os.environ["TRAILER_GUARDAR_TRAMOS"] = "1"
+    os.environ["TRAILER_TRAMOS_A_LA_VEZ"] = "1"          # (28-dic: pocos a la vez y un trozo de cuatro: en un equipo ocupado acababan todos juntos y no quedaba nada que seguir)
     try:
         try:
             mp.hacer(l, sale, cancelado=lambda: bool(hechos()))
@@ -458,8 +462,39 @@ def cortado(l, sale, ref, sin_letra):
     except Exception as ex:
         n.ver(False, "%s: %s" % (type(ex).__name__, str(ex)[:160]))
     os.environ.pop("TRAILER_GUARDAR_TRAMOS", None)
+    os.environ.pop("TRAILER_TRAMOS_A_LA_VEZ", None)
     shutil.rmtree(sitio, ignore_errors=True)
     mp._COD.update(n=None, args=None)
+    n.seg = time.time() - t
+    return n
+
+
+def diez_bits(sal):
+    """Una toma de 10 bits (las tomas firmes, el HDR de un celular) recortada en cuatro sitios seguidos, pares e impares: los cuatro con sus
+    colores. (28-dic: en los impares la imagen salía morada y verde, y solo donde no hay una NVIDIA que la lea.)"""
+    import cv2
+    import motor_propio as mp
+    n, toma, quieta, t = Notas(), os.path.join(sal, "diez bits.mov"), os.path.join(sal, "diez bits.png"), time.time()
+    im = dibujo(1, 3840, 2160)
+    cv2.imencode(".png", im)[1].tofile(quieta)
+    ff("-loop", "1", "-framerate", "24", "-i", quieta, "-frames:v", "30", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le",
+       "-c:v", "libx265", "-preset", "ultrafast", "-crf", "14", "-x265-params", "log-level=error", "-tag:v", "hvc1", "-colorspace", "bt709",
+       "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", toma)
+    cs = [{"id": "z%d" % k, "pista": 1, "desde": k * 24, "dura": 24, "tipo": "video", "ruta": toma, "en_s": 0.0, "fps_fuente": 24.0, "ruido": 2,
+           "zoom": 2.0, "x": float(k)} for k in range(4)]       # (al doble de tamaño: cada píxel que se corre es uno de la toma)
+    l = {"v": 1, "nombre": "PRUEBA - DIEZ BITS", "evento": "PRUEBA", "fps": 24.0, "ancho": W, "alto": H, "cuadros": 96, "clips": cs, "textos": [],
+         "transiciones": [], "audio": [], "marcas": []}
+    mp._COD.update(n=None, args=None, visto=set(), fallos=0)
+    os.environ["TRAILER_CODIFICADOR"] = "libx265"        # (que también la lea el procesador)
+    try:
+        mp.hacer(l, os.path.join(sal, "diez bits sale.mov"))
+        debe = cv2.resize(im[540:1620, 960:2880], (VW, VH), interpolation=cv2.INTER_AREA)
+        va = [distancia(debe, x)[0] for x in cuadros_de(os.path.join(sal, "diez bits sale.mov"))[12::24]]
+        n.ver(len(va) == 4 and max(va) < 4.0, "los cuatro recortes con sus colores (el que más, %.1f de 255)" % max(va or [255.0]))
+    except Exception as ex:
+        n.ver(False, "%s: %s" % (type(ex).__name__, str(ex)[:160]))
+    os.environ.pop("TRAILER_CODIFICADOR", None)
+    mp._COD.update(n=None, args=None, visto=set(), fallos=0)
     n.seg = time.time() - t
     return n
 
@@ -552,11 +587,13 @@ def mini(sal, solo=(), exige=(), rehacer=False):
         cuenta(nombre, n)
         if n.im is not None and len(n.im) == CUADROS:
             filas.append([n.im[k] for k in MIRA])
+    if "procesador" in quiere and not rehacer:
+        cuenta("Una toma de 10 bits recortada", diez_bits(sal))
     if "fallos" in quiere:
         trozo = pedazo(l, 196, 296)
         for como, que in (("cae", "Si la tarjeta se cae a la mitad"), ("traba", "Si se queda trabada"), ("mal", "Si saca mal la imagen")):
             cuenta(que, con_fallo(como, trozo, os.path.join(sal, "fallo %s.mov" % como), tienen[0] if tienen else "", ref, sin_letra))
-        cuenta("Si se corta y se vuelve a pedir", cortado(pedazo(l, 100, 230), os.path.join(sal, "cortado.mov"), ref, sin_letra))
+        cuenta("Si se corta y se vuelve a pedir", cortado(pedazo(l, 100, 340), os.path.join(sal, "cortado.mov"), ref, sin_letra))
     if rehacer and filas and not malos:
         hoja([filas[0][i:i + COL] for i in range(0, len(MIRA), COL)]).tofile(REFERENCIA)
         di("referencia nueva: %s (míralo antes de darla por buena)" % REFERENCIA)
