@@ -7434,6 +7434,31 @@ def reclasificar(base=DEF_BASE, log=print):
     return res
 
 
+def fotos_descritas(base, items, log=print):
+    """(29-dic, mejora 3240) Lo que la IA grande acaba de decir de las fotos, puesto en sus metadatos y en TOMAS.csv sin volver a
+    analizar nada. Solo si las fotos ya los llevan (evento armado antes): en uno nuevo los escribe el armado, con los nombres
+    definitivos. Devuelve cuántos archivos escribió."""
+    if not escribir_en_material() or SIN_METADATOS.get("si"):
+        return 0
+    import metadatos
+    fotos = [i["ruta"] for i in items if i.get("tipo") == "foto" and os.path.exists(str(i.get("ruta") or ""))][:12]
+    if not any(metadatos.MARCA in str((metadatos.leer(r) or {}).get("comentario") or "") for r in fotos):
+        return 0
+    rutas.revisar_parada()
+    cache = _leer_cache()
+    cache, res = _organizar(cache, [(t, r) for t, r in listar(base) if _clave(r) in cache], base, lambda *_a: None)
+    if not res.get("items"):
+        return 0
+    _decir_evento(res.get("fecha"))
+    n = _metadatos_visibles(cache, res["items"], log, res.get("fecha"))
+    if n:
+        res["huella"] = huella(base)
+    _guardar(cache, res)
+    _guardar_fichas(cache, log)
+    _para_leer(res, log)
+    return n
+
+
 CAMPOS_VENTANA = ("nombre", "tipo", "hora", "dur", "momento", "por", "tramos", "descartar", "horizontal")
 
 

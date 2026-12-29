@@ -6182,16 +6182,44 @@ def plan_adelantado(log=print, avance=None, juez=False, a_la_vista=False, todas=
         raise
     except Exception:
         pass
+    if juez and not a_la_vista:
+        if avance:
+            avance(100, "las demas")                 # (lo marcado ya está: la sala de espera deja de contar; lo que sigue, callado)
+        n = _describir_fotos(analisis["items"], log)
+        if n:
+            out["fotos"] = n
     if todas and juez and not a_la_vista and mejoras.activa(3200):
         try:
-            if avance:
-                avance(100, "las demas")             # (lo marcado ya está: la sala de espera deja de contar; lo que sigue, callado)
             out["todas"] = _juez_de_todas(analisis, est_, tipo, planear, log)
         except rutas.Detenido:
             raise
         except Exception as ex:
             log("Las demás plantillas no se pudieron dejar miradas (%s): las mira cada armado." % ex)
     return out or None
+
+
+def _describir_fotos(items, log=print):
+    """(29-dic, mejora 3240; la persona: «que cada foto diga qué está pasando y por qué sirve») La IA grande mira las fotos que nadie ha
+    mirado (fotos_ia.mirar), callado: en la sala de espera o con el evento ya terminado. Si los archivos ya llevaban sus metadatos (el
+    evento se armó antes), se ponen al día ahora; si no, los escribe el armado, una sola vez. Devuelve cuántas miró."""
+    try:
+        import fotos_ia
+        import miradas_ia
+        n = fotos_ia.mirar(items, log)
+        try:
+            n += miradas_ia.mirar(items, log)
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("No se pudo ver quién mira a quién en las fotos (%s)." % ex)
+        if n:
+            am.fotos_descritas(BASE, items, log)
+        return n
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Las fotos no se pudieron describir ahora (%s): sigue la frase de antes." % ex)
+        return 0
 
 
 JUEZ_TODAS = "juez_todas.json"

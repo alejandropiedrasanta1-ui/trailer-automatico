@@ -436,7 +436,8 @@ def _que_hacer(it, cortes, sirve):
 
 def filas_de(items, campos=None, recetas=None):
     """Una fila por foto y video: [archivo, hora, momento, qué se ve, ¿sirve?, usar, recortar, estrellas, quién sale, dura,
-    cámara, nombre original, carpeta]."""
+    cámara, nombre original, carpeta] y, en las fotos, lo que vio la IA grande (fotos_ia.COLUMNAS)."""
+    import fotos_ia
     import metadatos
     es_captura, out = _b()._es_captura, []
     for it in sorted(items, key=lambda i: str(i.get("hora") or "")):
@@ -451,12 +452,12 @@ def filas_de(items, campos=None, recetas=None):
         out.append([os.path.basename(ruta), str(it.get("hora") or "")[11:16], MOMENTO.get(it.get("momento"), ""),
                     c.get("titulo") or "", sirve, usar, recortar, c.get("estrellas") or "", c.get("personas") or "",
                     _reloj(it["dur"]) if it.get("dur") else "", it.get("camara") or it.get("marca") or "",
-                    it.get("nombre_original") or "", os.path.dirname(ruta)])
+                    it.get("nombre_original") or "", os.path.dirname(ruta)] + fotos_ia.columnas(it))
     return out
 
 
 COLUMNAS = ("archivo", "hora", "momento", "qué se ve", "¿sirve?", "usar", "recortar", "estrellas", "quién sale", "dura", "cámara",
-            "nombre original", "carpeta")
+            "nombre original", "carpeta") + ("quiénes (IA)", "objetos (IA)", "plano (IA)", "gesto (IA)", "por qué (IA)", "quién mira a quién")   # (fotos_ia.columnas)
 
 
 QUE_HAY = ["", "QUÉ HAY AQUÍ", "  %-18s cada foto y video: la hora, qué se ve, qué usar y qué recortar (se abre con Excel)" % TOMAS,

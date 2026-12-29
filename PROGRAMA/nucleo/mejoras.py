@@ -2740,6 +2740,21 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3243, "La frase de la toma dice la acción que se repite", True,
+          "(29-dic) si varios instantes de un video dicen que cortan el pastel, brindan o cantan, la frase lo dice, en vez de «están frente a una mesa». "
+          "Con lo ya guardado: no se mira nada otra vez. Apagada, como antes")
+registrar(3242, "Quién mira a quién en las fotos", True,
+          "(29-dic) en las bodas, los metadatos dicen «la novia y el novio se miran» o «3 personas miran a la novia», solo cuando está claro. Apagada, "
+          "o sin su IA, no se dice")
+registrar(3240, "La IA grande mira cada foto una vez", True,
+          "(29-dic, la persona: «sí, prográmalo») en las bodas, en la sala de espera, dice qué pasa en cada foto, quién sale, qué objetos hay y por qué "
+          "sirve: unos 22 min por 650 fotos, una sola vez y sin hacer esperar a nadie. Apagada, la frase sale de reglas, como antes")
+registrar(3231, "La foto dice por qué sirve", True,
+          "(28-dic, la persona: «que cada foto y cada toma diga por qué sirve o no sirve») detrás de las estrellas, lo que de verdad las sube o las baja: "
+          "quién sale, si sonríen, la luz, lo movida, los ojos y la ráfaga. Apagada, solo «Sirve, 4 de 5 estrellas»")
+registrar(3230, "La frase de la foto no inventa", True,
+          "(28-dic) en el baile o el brindis no dice «posan» solo porque miran a la cámara, ni «los novios» si se reconocieron todas las caras y él no está. "
+          "Apagada, como antes")
 registrar(3211, "Los videos en 4K, a 50 Mbps", True,
           "(28-dic, la persona: «súbelo a 50») «H.265 Master» da unos 20 Mbps también en 4K; con 50 se ve más nítido, sobre todo el dron, y pesa dos veces "
           "y media más. Apagada, «H.265 Master» tal cual")

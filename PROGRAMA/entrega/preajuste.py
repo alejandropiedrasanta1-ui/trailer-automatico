@@ -150,7 +150,12 @@ def _poner_maestro(project, cuatro_k, log, resolve=None):
         try:
             cual = _maestro_4k(resolve, project, log)
             if cual and not (project.LoadRenderPreset(cual) and _formato_bien(project)):
-                cual = None
+                # (29-dic, VISTO en la boda 62: el de 30 min salió a 20 Mbps) al reiniciarse DaVinci, el preajuste guardado vuelve dañado («dpx», como
+                # los nuestros el 1-dic): se borra, se saca otra vez del suyo y se carga de nuevo
+                project.DeleteRenderPreset(cual)
+                cual = _maestro_4k(resolve, project, log)
+                if cual and not (project.LoadRenderPreset(cual) and _formato_bien(project)):
+                    cual = None
         except Exception as ex:
             cual = None
             if log:

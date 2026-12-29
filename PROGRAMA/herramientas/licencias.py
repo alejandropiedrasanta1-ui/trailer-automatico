@@ -154,6 +154,8 @@ IAS = {
     "nemotron3_diarization": ("Nemotron 3 Diarization", "OpenMDW-1.1", "NVIDIA.", None),
     "voz_reuse": ("NVIDIA NemotronLabs RE-USE", "OpenMDW-1.1", "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.", None),
     "cohere_transcribe_2": ("Cohere Transcribe 2.0", "Apache-2.0", "Cohere Labs.", None),
+    "gaze_lle": ("Gaze-LLE ViT-L", "MIT", "Fiona Ryan y otros (https://github.com/fkryan/gazelle). Su base, DINOv2 ViT-L/14, es de Meta (Apache-2.0,\n"
+                 "https://github.com/facebookresearch/dinov2). Van los pesos tal cual; el código, reducido, en analisis/motor_miradas.py.", "gaze_lle.txt"),
     "gemma": ("Gemma 4 E4B", "Apache-2.0", "Google DeepMind. https://ai.google.dev/gemma/docs/gemma_4_license", None),
     "gemma_chica": ("Gemma 4 E2B", "Apache-2.0", "Google DeepMind. https://ai.google.dev/gemma/docs/gemma_4_license", None),
 }

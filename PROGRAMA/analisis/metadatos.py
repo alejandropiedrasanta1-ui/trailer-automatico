@@ -267,6 +267,56 @@ def _estrellas(item, sirve, ref=None, clip=None):
     return max(1, min(5, e))
 
 
+def _porque_foto(item, estrellas, ref=None):
+    """(28-dic, mejora 3231; la persona: «que diga por qué sirve o no sirve») Detrás de las estrellas de una foto, lo que de verdad
+    las sube o las baja, con lo YA medido: quién sale, si sonríen, su belleza contra el resto del evento, la ráfaga, la luz, lo
+    movida y los ojos. Nada dudoso: una sonrisa sin emoción en la cara, o poca nitidez con buena calidad (fondo desenfocado a
+    propósito), no se dicen. "" si no hay nada que decir."""
+    if not _mejora(3231):
+        return ""
+    d, sube, baja = _der(item), [], []
+    pareja = set(d.get("pareja") or ())
+    if str(_tipo_evento() or "").lower() == "boda":
+        if pareja:
+            sube.append("salen los novios" if {"novia", "novio"} <= pareja else "sale la novia" if "novia" in pareja else "sale el novio")
+    elif item.get("prota"):
+        sube.append("sale la persona festejada")
+    emo = [x for x in (item.get("ia_tomas") or {}).get("emo") or () if isinstance(x, (int, float))]
+    if d.get("sonrisa") and emo and max(emo) >= 0.5:
+        varias = int(d.get("n_caras") or 0) != 1
+        sube.append(("se ríen" if varias else "se ríe") if d["sonrisa"] == "rie" else "sonríen" if varias else "sonríe")
+    n, c = _nota(item), _cal(item)
+    p = _pct(n, (ref or {}).get("notas"))
+    if p is not None and p >= 0.8:
+        sube.append("es de las más bonitas del evento")
+    if d.get("mejor_de_rafaga"):
+        sube.append("es la mejor de %d casi iguales" % int(d.get("rafaga_n") or 2))
+    if p is not None and 0.6 <= p < 0.8:
+        sube.append("es más bonita que la mayoría")
+    if (item.get("mirada") or {}).get("ojos_cerrados"):
+        baja.append("puede tener los ojos cerrados")
+    if isinstance(item.get("quemado"), (int, float)) and item["quemado"] >= 0.10:
+        baja.append("tiene luces quemadas")
+    if d.get("luz_cara") in ("oscura", "reventada"):
+        baja.append("las caras están oscuras" if d["luz_cara"] == "oscura" else "las caras están quemadas por la luz")
+    nit, tipica = item.get("nitidez"), (ref or {}).get("nitidez")
+    if isinstance(nit, (int, float)) and tipica and nit < 0.55 * tipica and c is not None and c < 0.5:
+        baja.append("es poco nítida")
+    if d.get("mejor_de_rafaga") is False:
+        baja.append("hay otra casi igual mejor")
+    if p is not None and p <= 0.2:
+        baja.append("es de las menos bonitas del evento")
+    elif p is not None and p <= 0.4:
+        baja.append("es menos bonita que la mayoría")
+    e = int(estrellas)
+    if e <= 2:
+        return _lista(baja[:3])
+    if e == 3:
+        a, b = _lista(sube[:2]), (baja or [""])[0]
+        return a + (", pero " if a and b else "") + b
+    return _lista(sube[:3])
+
+
 def _imagen(item, ref=None):
     """(texto, etiquetas) de como se ve: exposicion, luces quemadas, contraste, color, enfoque y estabilidad.
     Los limites salen de lo medido en eventos reales (XV 8-nov: luz mediana 0,41; nitidez 26; temblor 0,85).
@@ -572,8 +622,8 @@ def frase_de(item):
     """(3085) Lo que pasa en la toma, en una frase: la misma para el título, el resumen, el nombre y DaVinci."""
     import re
     ia = item.get("ia") or {}
-    if item.get("tipo") == "foto" and not ia.get("escena"):       # (3095) la IA grande no mira tantas fotos: con lo que ya hay
-        return _frase_foto(item)
+    if item.get("tipo") == "foto" and not ia.get("escena"):       # (3095) sin la IA grande, con lo que ya hay
+        return _frase_de_la_ia(item) or _frase_foto(item)
     limpia = lambda t: " ".join(str(t or "").split()).rstrip(". ")
     toda, primera = limpia((ia.get("detalle") or {}).get("que_pasa")), limpia(ia.get("escena"))
     otra_vez = limpia((ia.get("quien_es") or {}).get("que_pasa")) if _mejora(3097) else ""
@@ -585,9 +635,48 @@ def frase_de(item):
     if not toda or _salvada(item) or re.match(HABLA_DE_LA_CAMARA, toda, re.I):
         resto = re.match(r".*?\b(?:mostrando|muestra|sobre) (?:a )?(.+)$", toda, re.I)
         toda = primera or (resto.group(1) if resto else "")
-    f = _por_su_nombre(item, str(_frase_cierta(item, _frase_de_su_momento(item, toda)) or ""))
+    f = _por_su_nombre(item, _lo_que_se_repite(item, str(_frase_cierta(item, _frase_de_su_momento(item, toda)) or "")))
     f = re.sub(r"\b([yY]) (?=(?:i|hi)(?![aeou]))", lambda m: "e " if m.group(1) == "y" else "E ", f)     # «novios e invitados»
     return f[:1].upper() + f[1:]
+
+
+# (29-dic, mejora 3243; MIRADAS las 137 tomas de la boda 62) {capítulo: (qué dicen los instantes, en qué parte de ellos, la acción con uno y con dos)}
+ACCION_DE_SUB = {"pastel": (r"\bcort\w+ (?:el|un|su) pastel", 0.25, "corta el pastel", "cortan el pastel"),
+                 "brindis": (r"\bbrind", 0.30, "brinda con los invitados", "brindan con los invitados"),
+                 "votos": (r"\btom\w+ de (?:las|la) manos?", 0.20, "", "se toman de las manos ante el altar")}
+LOS_DOS = r"^(?:la novia y el novio|el novio y la novia|los novios)\b"
+
+
+def _lo_que_se_repite(item, frase):
+    """(29-dic, mejora 3243; la persona: «sigue mejorando») La acción que la IA vio en varios instantes de la toma (ia["instantes_dicho"], ya
+    guardado) y que la frase no dice: «están frente a una mesa con el pastel» eran los novios cortándolo. Un instante suelto se equivoca
+    («brindando con copas» en el baile): solo vale si es lo de su capítulo, o si se repite. Y antes de la ceremonia, en su casa, a la
+    camioneta se SUBE. No arregla lo que los instantes también dicen mal."""
+    import re
+    if not frase or item.get("tipo") == "foto" or not _mejora(3243):
+        return frase
+    ia, d = item.get("ia") or {}, _der(item)
+    if item.get("momento") == "MAQUILLAJE" and (ia.get("en_casa") or d.get("lugar_es") == "Casa"):
+        frase = re.sub(r"\b(?:sale|baja)(n?) de (una?|la|el) (?=(?:camioneta|auto|autom[oó]vil|carro|coche|veh[ií]culo|limusina)\b)",
+                       r"sube\1 a \2 ", frase, flags=re.I).replace(" a el ", " al ")
+    dicho = [str(v[1]).lower() for v in (ia.get("instantes_dicho") or {}).values() if isinstance(v, (list, tuple)) and len(v) > 1]
+    if not dicho:
+        return frase
+    parte = lambda r: sum(bool(re.search(r, t)) for t in dicho) / float(len(dicho))
+    que, minimo, uno, dos = ACCION_DE_SUB.get(d.get("sub")) or ("", 0, "", "")
+    if que and not re.search(que, frase.lower()) and parte(que) >= minimo:
+        quien = re.match(LOS_DOS, frase, re.I)
+        solo = None if quien else re.match(r"^(?:el novio|la novia)\b(?! y\b)", frase, re.I)
+        if quien or (solo and uno):
+            return "Los novios " + dos if quien else "%s %s" % (solo.group(0), uno)
+    if re.search(r"\bhablan? (?=.*\bmicr[oó]fono)", frase, re.I) and parte(r"\bcant") >= 0.30:
+        return re.sub(r"\bhabla(n?) (?=.*\bmicr[oó]fono)", r"canta\1 ", frase, count=1, flags=re.I)
+    m = re.match(r"^(.{4,40}?) en (?:el interior de )?la iglesia$", frase, re.I)          # sin verbo: «Novio y familia en el interior…»
+    if m and item.get("momento") == "IGLESIA" and parte(r"\bcamina\w* por el pasillo") >= 0.30 and not re.search(
+            r"\b(?:es|son|est[aá]n?|\w+(?:ando|iendo)|camina\w*|posan?|\w{3,}(?:an|en))\b", m.group(1), re.I):
+        varios = re.search(r" y |^(?:los|las|varios|varias|unos|unas|dos|tres|invitados)\b", m.group(1), re.I)
+        return "%s camina%s por el pasillo de la iglesia" % (m.group(1), "n" if varios else "")
+    return frase
 
 
 UNA_MUJER = r"(?:mujer|joven|chica|muchacha|señorita)"
@@ -615,6 +704,57 @@ def _por_su_nombre(item, frase):
     if f != frase:
         f = re.sub(r"\bmientras otra\b", "mientras una mujer", f)
     return f
+
+
+A_LA_CAMARA = r",?\s*(?:\b(?:y|mientras)\s+)?(?:\bmira(?:n|ndo)?\s+)?(?:de frente\s+)?\b(?:a|hacia) la c[aá]mara\b"
+
+
+def _frase_de_la_ia(item):
+    """(29-dic, mejora 3240; MEDIDO en la boda 62) La frase de la IA grande, que miró la foto (fotos_ia). "" si no la miró y en la bendición de
+    la familia: ahí manda el capítulo (creía que era la misa o la comida). Y «a la cámara» solo si lo dice la mirada, que acierta más."""
+    import re
+    try:
+        import fotos_ia
+        q = str(fotos_ia.de(item).get("q") or "")
+    except Exception:
+        return ""
+    if not q or _der(item).get("sub") == "bendición de la familia":
+        return ""
+    if (item.get("mirada") or {}).get("mira") is False:
+        sin = " ".join(re.sub(A_LA_CAMARA, "", q, flags=re.I).split())
+        q = sin if len(sin.split()) >= 4 else q
+    return _el_reconocido(item, q)
+
+
+ROPA = r"(?: (?:de|con) (?:un |una )?(?:traje|vestido|camisa|camiseta|blusa|ropa|saco|chaqueta)(?: [a-záéíóúñ]+(?:o|a|e|l|is|s|n))?(?= |,|$))?"
+
+
+def _el_reconocido(item, q):
+    """(3240) «Un hombre de traje azul posa…», y la única cara reconocida es la del novio: «El novio posa…». Solo si la frase habla de un
+    hombre (o de una mujer) y de ninguno más: con dos no se sabe cuál es."""
+    import re
+    if str(_tipo_evento() or "").lower() != "boda":
+        return q
+    q = re.sub(r"\buna novia\b", "la novia", re.sub(r"\bun novio\b", "el novio", q, flags=re.I), flags=re.I)      # novia solo hay una
+    q = re.sub(r"\ba el novio\b", "al novio", re.sub(r"\bde el novio\b", "del novio", q))
+    q = q[:1].upper() + q[1:]
+    p = set(_der(item).get("pareja") or ())
+    if re.search(r"\bnovi[oa]s?\b", q, re.I) or not p:
+        return q
+    mujeres = r"\b(?:mujer(?:es)?|joven|jóvenes|señoras?|niñas?|grupo|personas?|otra)\b"
+    if "novia" in p and item.get("momento") == "MAQUILLAJE" and len(re.findall(mujeres, q, re.I)) == 2:
+        # la peinan o la maquillan: ella es a quien se lo hacen
+        f = re.sub(r"\b(a|de) una mujer\b(?! (?:mayor|joven))(?: con (?:tiara|corona))?" + ROPA, r"\1 la novia", q, count=1)
+        if f != q:
+            return f
+    if len(p) != 1:
+        return q
+    un, todos, el = (r"\bun hombre\b(?! (?:mayor|joven|con sombrero))", r"\b(?:hombres?|joven|jóvenes|señor(?:es)?|grupo|personas?)\b", "el novio") if p == {"novio"} else (
+        r"\buna mujer\b(?! (?:mayor|joven))", mujeres, "la novia")
+    if len(re.findall(todos, q, re.I)) != 1 or not re.search(un, q, re.I):
+        return q
+    f = re.sub(r"\ba el\b", "al", re.sub(r"\bde el\b", "del", re.sub(un + ROPA, el, q, count=1, flags=re.I)))
+    return f[:1].upper() + f[1:]
 
 
 def _frase_foto(item):
@@ -961,7 +1101,9 @@ def _estable(comentario):
         for g in DEL_PLAN:
             c = _sin_grupo(c, g)
         c = re.sub(r" \(mejor que el \d+ % del evento\)", "", c)
-        c = re.sub(r"\b[1-5] de 5 estrellas", "# de 5 estrellas", c)      # (las estrellas se comparan aparte: al_dia)
+        # (las estrellas se comparan aparte: al_dia). Su porqué (3231) cuenta contra el resto del evento («es más bonita que la
+        # mayoría»): se escribe una vez, y que cambie al llegar fotos nuevas no obliga a escribir las demás
+        c = re.sub(r"\b[1-5] de 5 estrellas(: [^|]*)?", lambda m: "# de 5 estrellas" + (": # " if m.group(1) else ""), c)
     return re.sub(r"(VERSIÓN: )programa [^·|]+ · ", r"\1", c)
 
 
@@ -1113,7 +1255,7 @@ def _personas_campo(item, caras):
     return limpio[:12]
 
 
-def _resumen(item, receta, sirve, por, titulo, estrellas):
+def _resumen(item, receta, sirve, por, titulo, estrellas, ref=None):
     """(21-dic, mejora 2465) UNA línea pensada para leer, al principio del comentario: qué es y qué se hace con ella.
     «El sacerdote bendice a los novios mientras los invitados observan en la iglesia, plano medio. Buena de 2,5 a
     20,5 s; lo mejor, en 0:11»."""
@@ -1158,6 +1300,9 @@ def _resumen(item, receta, sirve, por, titulo, estrellas):
         v = "Sirve"
     if sirve and foto and estrellas:
         v += ", %s de 5 estrellas" % estrellas
+        porque = _porque_foto(item, estrellas, ref)
+        if porque:
+            v += ": " + porque
     mejor = (_lo_mejor(item, cortes) if _mejora(2596) else det["mejor_s"] if isinstance(det.get("mejor_s"), (int, float))
              else None)
     if sirve and not foto and mejor is not None and not cortes.startswith("toma mala"):
@@ -1394,6 +1539,12 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
                             and vale(det.get("clave")) else "",
                             "" if cierto and _salvada(item) else PLANOS.get(det.get("plano") or "", ""),
                             {"B": "B-roll", "A": "A-roll"}.get(receta.get("papel") or "", "")) if x]
+        if item.get("tipo") == "foto":              # (3240) los objetos que vio la IA grande, para buscarlos
+            try:
+                import fotos_ia
+                et_d += fotos_ia.objetos(item, para_buscar=True)
+            except Exception:
+                pass
     grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("TIPO DE TOMA", papel_t),
               ("CORTES", receta.get("cortes") or ""), ("DE PRINCIPIO A FIN (IA)", " · ".join(visto)),
               ("CÁMARA LENTA (IA)", lento),
@@ -1478,7 +1629,7 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
             estrellas = str(min(5, int(estrellas) + 1))
     if _mejora(2465):                             # (21-dic) una línea para leer, lo primero del comentario
         try:
-            resumen = _resumen(item, receta, sirve, por, titulo, estrellas)
+            resumen = _resumen(item, receta, sirve, por, titulo, estrellas, ref)
             if resumen:
                 comentario = "RESUMEN: %s | %s" % (" ".join(resumen.replace("|", "/").split()), comentario)
         except Exception:

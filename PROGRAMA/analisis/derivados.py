@@ -52,7 +52,7 @@ import rutas
 
 MOMENTOS = ("MAQUILLAJE", "IGLESIA", "FIESTA")
 NOMBRE = {"MAQUILLAJE": "maquillaje", "IGLESIA": "ceremonia", "FIESTA": "fiesta"}
-HERMANOS = ("derivados_calidad", "derivados_personas", "derivados_fotos", "derivados_voz")
+HERMANOS = ("derivados_calidad", "derivados_personas", "derivados_fotos", "derivados_voz", "fotos_ia", "miradas_ia")     # (las dos últimas, tras las ráfagas)
 
 CACHE_GPS = os.path.join(rutas.ANALISIS, "gps.json")
 RADIO_LUGAR_M = 200.0        # dos sitios a más de esto son dos lugares (la lista: «a más de 200 m»)

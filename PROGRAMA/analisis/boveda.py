@@ -72,7 +72,9 @@ CACHES_IDENT = (("vuelo_dron.json", "tomas"), ("juez_cuadros.json", "cuadros"))
 # (26-dic, mejora 3092; PROBADO: material copiado a otro sitio sin nada del programa: la IA no volvía a mirar, pero la calidad por
 # tramos, la luz de las fotos, la voz, el sitio y la estabilización se medían otra vez, minutos de procesador) también viajan
 CACHES_MEDIDAS = (("derivados_calidad.json", "datos"), ("derivados_fotos.json", "fotos"), ("derivados_voz.json", "clips"),
-                  ("gps.json", None), ("estabilizar.json", "planos"))
+                  ("gps.json", None), ("estabilizar.json", "planos"),
+                  # (29-dic, mejoras 3240 y 3242) lo que la IA grande dijo de cada foto, y quién mira a quién
+                  ("fotos_ia.json", "fotos"), ("miradas_fotos.json", "fotos"))
 ESTRUCTURAS = "plantillas"                             # <bóveda>/plantillas/<PLANTILLA>.json: su plan, plano a plano
 ESTRUCTURA_V = 1
 CAPTURAS_DIR = "capturas"                              # (mejora 2478) <bóveda>/capturas: las capturas de la intro

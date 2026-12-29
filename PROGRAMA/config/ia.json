@@ -712,6 +712,39 @@
    ]
   },
   {
+   "id": "gaze_lle",
+   "que": "Gaze-LLE (quién mira a quién en las fotos)",
+   "requiere": "motor",
+   "licencia": "MIT; su base, DINOv2, Apache-2.0",
+   "solo": [
+    "win-cuda"
+   ],
+   "origen": "https://github.com/fkryan/gazelle (v1.0.0) y https://github.com/facebookresearch/dinov2",
+   "espera": "(29-dic) medida en la boda 62: acierta 16 de 19, pero solo dice algo en 19 de 728 fotos; no compensa 1,2 GB para todos. Puesta a mano en ia/modelos/gaze_lle, se usa",
+   "archivos": [
+    {
+     "nombre": "dinov2_vitl14_pretrain.pth",
+     "tam": 1217586395,
+     "sha256": "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428",
+     "fuentes": [
+      {
+       "url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth"
+      }
+     ]
+    },
+    {
+     "nombre": "gazelle_dinov2_vitl14_inout.pt",
+     "tam": 12765245,
+     "sha256": "e48136e4efad6bb91182a51a2fb365c2202d974e5e449145a21348aca7b5d0b1",
+     "fuentes": [
+      {
+       "url": "https://github.com/fkryan/gazelle/releases/download/v1.0.0/gazelle_dinov2_vitl14_inout.pt"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "gemma",
    "que": "Gemma 4 E4B (la IA que ve las tomas)",
    "requiere": "motor",

@@ -318,8 +318,29 @@ QUIEN_CAPITULO = {"ramo": ("la novia",), "liga": ("el novio",)}
 EN_QUE = {"entrada": "en la entrada", "salida": "a la salida de la iglesia", "brindis": "en el brindis", "pastel": "junto al pastel",
           "hora loca": "en la hora loca", "bendición de la familia": "en la bendición de la familia", "votos": "en los votos",
           "anillos": "en los anillos", "ramo": "en el lanzamiento del ramo", "liga": "en el lanzamiento de la liga"}
+# (28-dic, mejora 3230) dónde están cuando nadie dice qué hacen: sin inventar que «posan»
+EN_EL_ACTO = {"baile libre": "en el baile", "brindis": "en el brindis", "hora loca": "en la hora loca", "primer baile": "en el primer baile",
+              "vals": "en el vals"}
+DE_LOS_DOS = ("primer baile", "vals", "beso", "brindis", "pastel")        # aquí el novio está aunque no se le vea la cara
 EN_MOMENTO = {"MAQUILLAJE": "en los preparativos", "IGLESIA": "en la iglesia", "FIESTA": "en la fiesta"}
 REGALO = r"\b(?:gifts?|presents?|package|parcel|(?:gift|white|wrapped) box|exchanging \w+ (?:gifts|presents))\b"
+
+
+def _activa(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _sin_el(item, der, sub):
+    """(28-dic, mejora 3230; MIRADAS las 40 de la boda 62) En la fiesta, si se reconocieron TODAS las caras de la foto y ninguna es la
+    del novio, «bride and groom» de Florence es la novia con un invitado (la abraza, le lleva un regalo). Fuera de la fiesta no:
+    en la iglesia él está de espaldas."""
+    caras, n = item.get("caras") or (), int(der.get("n_caras") or 0)
+    return (item.get("momento") == "FIESTA" and sub not in DE_LOS_DOS and "novio" not in (der.get("pareja") or ())
+            and 0 < n <= len(caras) and _activa(3230))
 
 
 def _may(f):
@@ -338,7 +359,11 @@ def frase(item, tipo="boda"):
     claves = {str(c[1]) for c in (item.get("ia_tomas") or {}).get("clave") or () if len(c) > 1}
     s = _sujeto(p)
     quien = _quien(item, s, tipo, momento, sub, p, t)
+    if quien[0] == "los novios" and tipo == "boda" and _sin_el(item, der, sub):
+        quien = ("la novia", False, "f", quien[3] or ("sus invitados" if int(der["n_caras"]) >= 3 else ""), True)
     texto, plural, _g, con, suyo = quien
+    if sub == "pastel" and der.get("plano") == "sin cara" and "cake" in t and _activa(3230):
+        return _may(_detalle(p, t)) or "El pastel en la mesa"
     if not texto or (s["que"] == "cosa" and not suyo and not (item.get("caras") or ())):
         return _may(_detalle(p, t))
     if tipo == "boda" and suyo and sub in DEL_CAPITULO and texto in QUIEN_CAPITULO.get(sub, (texto,)):
@@ -372,8 +397,13 @@ def frase(item, tipo="boda"):
         hace = "brindan" if plural else "brinda"
     if suyo and re.search(r"\bpriest\b", p) and momento == "IGLESIA" and not hace:
         return _may("%s con el sacerdote" % texto)
+    if clave == "toca" and sub == "baile libre" and s["que"] in ("pareja", "par") and _activa(3230):
+        clave, hace = "baila", "baila"                # los que tocan son los de atrás
+    en_acto = ""
     if not hace and (der.get("posado") or der.get("miran") == "camara"):
-        hace = "posan" if plural else "posa"
+        # (3230) mirar a la cámara en pleno baile o brindis no es posar: se dice dónde están, y «posa» solo si lo dice Florence
+        en_acto = EN_EL_ACTO.get(sub, "") if _activa(3230) else ""
+        hace = "" if en_acto else "posan" if plural else "posa"
     if que in ("ramos", "un ramo") and texto == "los novios":
         que = "el ramo"
     partes = [texto] + ([hace] if hace else [])
@@ -381,8 +411,8 @@ def frase(item, tipo="boda"):
         partes.append("con " + con)
     elif que and clave not in ("habla", "toca"):
         partes.append("con " + que)
-    if donde:
-        partes.append(donde)
+    if en_acto or donde:
+        partes.append(en_acto or donde)
     if len(partes) == 1:                              # solo quién: en qué parte del día
         partes.append(EN_QUE.get(sub) or EN_MOMENTO.get(momento, ""))
     return _may(" ".join(partes))
