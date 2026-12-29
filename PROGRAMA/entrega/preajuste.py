@@ -94,7 +94,46 @@ def linea_en_4k(tl, log=None):
     return False
 
 
-def _poner_maestro(project, cuatro_k, log):
+MBPS_4K = 50                     # (28-dic, la persona: «Sí, súbelo a 50»; «H.265 Master» da ~20 también en 4K)
+MAESTRO_4K = "H.265 Master 4K %d Mbps" % MBPS_4K
+
+
+def con_calidad(xml, kbps):
+    """El mismo preajuste exportado, con esa calidad en kb/s, o None si no la dice (h264_datarate manda también en H.265)."""
+    import re
+    s, n = re.subn(r"(<DbKey>h264_datarate</DbKey>\s*<DbVal>)[^<]*(</DbVal>)", lambda m: "%s%d%s" % (m.group(1), kbps, m.group(2)), xml)
+    return s if n else None
+
+
+def _maestro_4k(resolve, project, log=None):
+    """(28-dic, mejora 3211) El «H.265 Master» de la persona a 50 Mbps, para los videos en 4K: se saca de su DaVinci, se le cambia SOLO la calidad y se
+    guarda como otro preajuste (el suyo no se toca). El de la persona no dice calidad: va el nuestro de 4K con la misma. Devuelve su nombre o None."""
+    if resolve is None or not _mejora(3211):
+        return None
+    if MAESTRO_4K in (project.GetRenderPresetList() or []):
+        return MAESTRO_4K
+    d = os.path.join(rutas.DATOS, "temporal", "render")
+    os.makedirs(d, exist_ok=True)
+    suyo, nuevo, xml = os.path.join(d, "maestro.xml"), os.path.join(d, MAESTRO_4K + ".xml"), None
+    try:
+        if resolve.ExportRenderPreset(MAESTRO, suyo) and os.path.isfile(suyo):
+            with open(suyo, encoding="utf-8", errors="surrogateescape", newline="") as f:
+                xml = con_calidad(f.read(), MBPS_4K * 1000)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo leer «%s» de DaVinci (%s)." % (MAESTRO, ex))
+    if xml is None:
+        with open(os.path.join(rutas.RECURSOS, "render", NOMBRE_4K + ".xml"), encoding="utf-8", errors="surrogateescape", newline="") as f:
+            xml = con_calidad(f.read(), MBPS_4K * 1000)
+    if not xml:
+        return None
+    with open(nuevo, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+        f.write(xml)
+    resolve.ImportRenderPreset(nuevo)
+    return MAESTRO_4K if MAESTRO_4K in (project.GetRenderPresetList() or []) else None
+
+
+def _poner_maestro(project, cuatro_k, log, resolve=None):
     """(mejora 2107, 16-dic, la persona —con la captura del menú de Entrega—: «H.265 Master… SIEMPRE USA ESTE») El
     preajuste «H.265 Master» que trae DaVinci, en todo render (versiones, plantillas, vertical, «Renderizar lo editado»):
     se carga y se pone el tamaño (1920x1080, o 3840x2160 con «Entregar en 4K»; el vertical lo pone después quien llama,
@@ -104,14 +143,26 @@ def _poner_maestro(project, cuatro_k, log):
         if log:
             log("Aviso: DaVinci no tiene el preajuste «%s»: va «%s»." % (MAESTRO, NOMBRE_4K if cuatro_k else NOMBRE))
         return False
-    if not project.LoadRenderPreset(MAESTRO) or not _formato_bien(project):
+    cual = None
+    if cuatro_k:
+        try:
+            cual = _maestro_4k(resolve, project, log)
+            if cual and not (project.LoadRenderPreset(cual) and _formato_bien(project)):
+                cual = None
+        except Exception as ex:
+            cual = None
+            if log:
+                log("Aviso: el 4K a %d Mbps no se pudo poner (%s)." % (MBPS_4K, ex))
+        if not cual and log and _mejora(3211):
+            log("Aviso: el 4K sale con la calidad de «%s» (unos 20 Mbps)." % MAESTRO)
+    if not cual and (not project.LoadRenderPreset(MAESTRO) or not _formato_bien(project)):
         if log:
             log("Aviso: el preajuste «%s» no cargó un video: va «%s»." % (MAESTRO, NOMBRE_4K if cuatro_k else NOMBRE))
         return False
     project.SetRenderSettings({"FormatWidth": 3840 if cuatro_k else 1920, "FormatHeight": 2160 if cuatro_k else 1080})
     try:
         fc = project.GetCurrentRenderFormatAndCodec() or {}
-        print("Render con «%s» de DaVinci (%s %s%s)." % (MAESTRO, fc.get("format"), fc.get("codec"),
+        print("Render con «%s» de DaVinci (%s %s%s)." % (cual or MAESTRO, fc.get("format"), fc.get("codec"),
                                                          ", 4K" if cuatro_k else ""))
     except Exception:
         pass
@@ -122,7 +173,7 @@ def poner(resolve, project, cuatro_k=False, log=None):
     """Elige el preajuste de entrega en la pagina Entrega del proyecto. True si quedo puesto."""
     if _mejora(2107):
         try:
-            if _poner_maestro(project, cuatro_k, log):
+            if _poner_maestro(project, cuatro_k, log, resolve):
                 return True
         except Exception as ex:
             if log:

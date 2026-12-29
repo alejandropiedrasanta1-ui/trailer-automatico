@@ -966,7 +966,7 @@ class SinDormir:
 # de cuando DaVinci sacaba ~9,6 Mb/s) y x2,5 en 4K: el chequeo de espacio se quedaba corto.
 GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53, "pelicula": 3.7, "45min": 8.3}   # la película: 20 min
 GB_3MIN_PLANTILLA = 0.555
-FACTOR_4K = 2.0                 # (27-dic, MEDIDO: los mismos siete trozos, 19,6 MB en 1080p y 39,3 en 4K de verdad con «H.265 Master»)
+FACTOR_4K = 5.0 if rutas.mejora(3211) else 2.0      # (28-dic, 3211: a 50 Mbps, dos veces y media lo de antes) (27-dic, MEDIDO: los mismos siete trozos, 19,6 MB en 1080p y 39,3 en 4K de verdad con «H.265 Master»)
 
 
 def _en_4k():

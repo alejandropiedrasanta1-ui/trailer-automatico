@@ -2740,6 +2740,9 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3211, "Los videos en 4K, a 50 Mbps", True,
+          "(28-dic, la persona: «súbelo a 50») «H.265 Master» da unos 20 Mbps también en 4K; con 50 se ve más nítido, sobre todo el dron, y pesa dos veces "
+          "y media más. Apagada, «H.265 Master» tal cual")
 registrar(3210, "El dron entra volando de corrido", True,
           "(28-dic, la persona: «los primeros segundos del dron están con cortes y no está fluido») la entrada es una sola pieza que arranca rápido y frena "
           "suave, con los cuadros mezclados como en una cámara. Apagada, tres trozos a distinta velocidad")
