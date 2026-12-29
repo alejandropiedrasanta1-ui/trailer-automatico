@@ -2740,6 +2740,10 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3260, "Más movimiento en la página del trabajo", True,
+          "(29-dic, la persona: «solo pule la actual con más motions») la misma página, con más vida: un estallido en cada paso hecho, en cada video armado y "
+          "en cada hallazgo, una luz que corre por la barra y por el aro, las cifras que saltan, la toma que baja a su sitio en la línea y el final con chispas. "
+          "En los dos estilos. Apagada, como antes")
 registrar(3211, "Los videos en 4K, a 50 Mbps", True,
           "(28-dic, la persona: «súbelo a 50») «H.265 Master» da unos 20 Mbps también en 4K; con 50 se ve más nítido, sobre todo el dron, y pesa dos veces "
           "y media más. Apagada, «H.265 Master» tal cual")

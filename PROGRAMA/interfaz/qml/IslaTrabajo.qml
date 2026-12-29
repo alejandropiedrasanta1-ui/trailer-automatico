@@ -301,6 +301,8 @@ IslaPagina {
             onAhoraChanged: { if (_era !== "" && ahora !== "" && !p.quieta && p._puesta && p.vivo) { antes = _era; hecho = !p.cancela && p.clave !== _clave; gira.stop(); f = 0; gira.start() } else { gira.stop(); f = 1 } _era = ahora; _clave = p.clave }
             Component.onCompleted: { _era = ahora; _clave = p.clave }
             NumberAnimation { id: gira; target: nom; property: "f"; from: 0; to: 1; duration: nom.hecho ? 2300 : 520 }
+            readonly property bool puso: marca >= 1                                       // (29-dic, 3260) la palomita estalla al trazarse
+            onPusoChanged: if (puso) chispaN.da()
             readonly property real marca: hecho ? Math.max(0, Math.min(1, (f - 0.38) / 0.18)) : 0           // (cuando la pieza ya se recogió)
             readonly property real q: hecho ? Math.max(0, Math.min(1, (f - 0.68) / 0.32)) : f
             readonly property real yaSube: Math.pow(Math.min(1, q / 0.45), 2)                         // (primero sube el que se va; luego entra el otro: nunca los dos encimados)
@@ -311,6 +313,8 @@ IslaPagina {
             component Titulo: Text { y: -height / 2; width: parent.width; height: 80 * k; verticalAlignment: Text.AlignVCenter; color: "white"; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 12; font { family: i ? i.familia : "Segoe UI"; pixelSize: Math.max(1, 42 * k); weight: Font.DemiBold; letterSpacing: -1.2 * k } }
             Titulo { text: nom.ahora; opacity: nom.va; transform: Translate { y: 30 * k * (1 - nom.va) } }
             Titulo { id: era; text: nom.antes; visible: nom.yaSube < 1; opacity: 1 - nom.yaSube; transform: Translate { y: -30 * k * nom.yaSube }
+                Estallido { id: chispaN; width: 190 * k; height: width; x: Math.min(era.contentWidth, era.width) + 32 * k - width / 2; anchors.verticalCenter: parent.verticalCenter
+                    uno: "white"; dos: "#A9A9B0"; n: 14; vivo: p.vivo && !p.quieta }
                 IslaIcono { visible: nom.hecho; nombre: "ok"; tam: 36 * k; grosor: 2.2; dibuja: nom.marca; x: Math.min(era.contentWidth, era.width) + 14 * k; anchors.verticalCenter: parent.verticalCenter } }
         }
         ShaderEffect {
@@ -326,11 +330,15 @@ IslaPagina {
             Behavior on vida { NumberAnimation { duration: 500 } }
             property real avance: p.avance
             Behavior on avance { enabled: p.vivo; NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+            property double _pt: 0
+            onAvanceChanged: { var d = Date.now(); if (d - _pt > 6000 && avance > 0.02) { _pt = d; puntaH.da() } }
             readonly property color hecho: "white"
             readonly property color falta: "#3C3C41"
             fragmentShader: "isla_hilo.frag.qsb"
             NumberAnimation on t { running: p.fino && p.vivo; from: 0; to: 6283.185; duration: 6283185; loops: Animation.Infinite }
         }
+        Estallido { id: puntaH; width: 130 * k; height: width; x: hilo.x + hilo.width * hilo.avance - width / 2; y: hilo.y + hilo.height / 2 - height / 2      // (29-dic, 3260) la punta, al avanzar
+            uno: "white"; dos: "#A9A9B0"; n: 10; dura: 800; vivo: p.vivo && !p.quieta }
         Text { x: p.vx(1262, 1112) - width; y: p.vy(450, 650) - height / 2; width: Math.min(implicitWidth, 142 * k); height: 60 * k; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 11
             text: p.falta; color: "#9A9AA1"; font { family: i ? i.familia : "Segoe UI"; pixelSize: Math.max(1, 32 * k); weight: Font.Medium } }
         IslaRedondo { visible: !p.cancela; x: p.vx(1312, 1158) - width / 2; y: p.vy(450, 650) - height / 2; k: p.k; icono: "x"; nombre: qsTr("Cancelar"); fondo: "#232327"; onClic: i.pide("cancelar", 0) }
