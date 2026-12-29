@@ -247,15 +247,18 @@ def comparar(linea, seq, archivos, r):
     corre = 1 if nombres and nombres[0] == "FONDOS" else 0
     filas = [_fila(t, archivos, fps, r, "V%d %s" % (i + 1, n)) for i, (t, n) in enumerate(zip(pistas, nombres))]
     vistos = set()
-    textos = {t.get("clip") for t in linea.get("textos") or () if str(t.get("texto") or "").strip()}
-    for c in linea["clips"]:
-        n, a, b = int(c["pista"]) - 1 + corre, int(c["desde"]), int(c["desde"]) + int(c["dura"])
+    textos = {t.get("clip") or t.get("id") for t in linea.get("textos") or () if str(t.get("texto") or "").strip()}
+    # las pistas sin nada no viajan, y las barras de cine ocupan dos: a qué pista del archivo va cada una de la línea
+    viaja = [c for c in linea["clips"] if not (c["tipo"] == "titulo" and c["id"] not in textos and not c.get("efectos"))]
+    r.suma("títulos vacíos que no van", len(linea["clips"]) - len(viaja)) if len(viaja) < len(linea["clips"]) else None
+    dobles = {int(c["pista"]) for c in viaja if any(e.get("tipo") == "barras" for e in c.get("efectos") or ())}
+    usadas = sorted({int(c["pista"]) for c in viaja})
+    va = {p: corre + i + sum(1 for q in dobles if q < p) for i, p in enumerate(usadas)}
+    for c in viaja:
+        n, a, b = va[int(c["pista"])], int(c["desde"]), int(c["desde"]) + int(c["dura"])
         que = "V%d, cuadro %d (%s)" % (n + 1, a, os.path.basename(c.get("ruta") or c.get("nombre") or c["tipo"])[:46])
         suyos = [x for x in (filas[n] if n < len(filas) else ()) if x[0] == a and x[1] == b]
         if not suyos:
-            if c["tipo"] == "titulo" and c["id"] not in textos and not c.get("efectos"):
-                r.suma("títulos vacíos que no van")
-                continue
             if any(e.get("tipo") == "barras" for e in c.get("efectos") or ()):       # (en dos mitades, cada una en su pista)
                 hay = [x for f in filas for x in f if x[0] == a and x[1] == b and "CAPAS" in archivos[x[3].find("file").get("id")][0].upper()]
                 if r.ver(len(hay) >= 2, "%s: faltan sus dos mitades" % que):

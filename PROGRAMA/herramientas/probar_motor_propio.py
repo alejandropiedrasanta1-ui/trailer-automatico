@@ -386,7 +386,8 @@ def con_fallo(como, l, sale, real, ref, sin_letra):
     antes = (mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S)
     mp._COD.update(n=codec, args=args, visto=set(), fallos=0)
     mp.LECTOR["no"].clear()
-    mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S = Estropeado(como, codec, args, real), 3.0, 0.1
+    mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S = Estropeado(como, codec, args, real), 12.0 if como == "traba" else antes[1], 0.1
+    # (28-dic: con 3 s, en un equipo ocupado al 100 % el procesador sano también «se quedaba trabado» y la prueba fallaba sola)
     if not real:
         os.environ["TRAILER_LEE"] = "qsv"            # (de paso: una tarjeta que no lee las tomas)
     fin = threading.Event()
@@ -424,6 +425,8 @@ def con_fallo(como, l, sale, real, ref, sin_letra):
         n.ver(barra == sorted(barra) and barra[-1] == 100.0, "la barra no retrocede")
         n.ver([p for p, _q in ventana] == sorted(p for p, _q in ventana) and not {"cortado", "fallo"} & {q for _p, q in ventana},
               "ni la de la ventana")
+        if not [p for p, _q in ventana] == sorted(p for p, _q in ventana):
+            di("lo que vio la ventana: %s" % " ".join("%s%s" % (p, "" if q == "tomas" else " " + q) for p, q in ventana))
     n.seg = time.time() - t
     return n
 
@@ -441,6 +444,7 @@ def cortado(l, sale, ref, sin_letra):
         return {f: os.path.getmtime(f) for f in glob.glob(os.path.join(sitio, "*", "??????_??????.mp4"))}
     t = time.time()
     os.environ["TRAILER_GUARDAR_TRAMOS"] = "1"
+    os.environ["TRAILER_TRAMOS_A_LA_VEZ"] = "1"          # (28-dic: pocos a la vez y un trozo de cuatro: en un equipo ocupado acababan todos juntos y no quedaba nada que seguir)
     try:
         try:
             mp.hacer(l, sale, cancelado=lambda: bool(hechos()))
@@ -458,6 +462,7 @@ def cortado(l, sale, ref, sin_letra):
     except Exception as ex:
         n.ver(False, "%s: %s" % (type(ex).__name__, str(ex)[:160]))
     os.environ.pop("TRAILER_GUARDAR_TRAMOS", None)
+    os.environ.pop("TRAILER_TRAMOS_A_LA_VEZ", None)
     shutil.rmtree(sitio, ignore_errors=True)
     mp._COD.update(n=None, args=None)
     n.seg = time.time() - t
@@ -556,7 +561,7 @@ def mini(sal, solo=(), exige=(), rehacer=False):
         trozo = pedazo(l, 196, 296)
         for como, que in (("cae", "Si la tarjeta se cae a la mitad"), ("traba", "Si se queda trabada"), ("mal", "Si saca mal la imagen")):
             cuenta(que, con_fallo(como, trozo, os.path.join(sal, "fallo %s.mov" % como), tienen[0] if tienen else "", ref, sin_letra))
-        cuenta("Si se corta y se vuelve a pedir", cortado(pedazo(l, 100, 230), os.path.join(sal, "cortado.mov"), ref, sin_letra))
+        cuenta("Si se corta y se vuelve a pedir", cortado(pedazo(l, 100, 340), os.path.join(sal, "cortado.mov"), ref, sin_letra))
     if rehacer and filas and not malos:
         hoja([filas[0][i:i + COL] for i in range(0, len(MIRA), COL)]).tofile(REFERENCIA)
         di("referencia nueva: %s (míralo antes de darla por buena)" % REFERENCIA)
