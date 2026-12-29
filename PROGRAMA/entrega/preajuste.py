@@ -102,6 +102,8 @@ def con_calidad(xml, kbps):
     """El mismo preajuste exportado, con esa calidad en kb/s, o None si no la dice (h264_datarate manda también en H.265)."""
     import re
     s, n = re.subn(r"(<DbKey>h264_datarate</DbKey>\s*<DbVal>)[^<]*(</DbVal>)", lambda m: "%s%d%s" % (m.group(1), kbps, m.group(2)), xml)
+    # y en 8 bits (Main), como sale «H.265 Master»: una tele o un reproductor viejo no abre 10 bits
+    s = re.sub(r"(<DbKey>h264_profile</DbKey>\s*<DbVal>)2(</DbVal>)", r"\g<1>1\g<2>", s)
     return s if n else None
 
 
