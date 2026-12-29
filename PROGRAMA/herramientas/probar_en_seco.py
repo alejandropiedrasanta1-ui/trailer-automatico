@@ -411,7 +411,8 @@ def dron(analisis, tipo):
             f = l * float(pz.get("vel") or 1.0)                     # (2893) lo que gasta de la toma, a su velocidad
             if l < video_dron.PLANO_MIN_S - 0.31:
                 errores.append("plano %d: %.1f s, muy corto (%s)" % (k + 1, l, corto))
-            if not any(a - 0.05 <= x and x + f <= b + SE_SALE_S for a, b in plan.utiles(v)):
+            de = float((pz.get("vuelo") or {}).get("llega") or x)    # (3210) el vuelo pasa por donde sea; desde que llega, ya no
+            if not any(a - 0.35 <= de and x + f <= b + SE_SALE_S for a, b in plan.utiles(v)):
                 errores.append("plano %d: %.1f-%.1f s se sale de lo que se ve bien de la toma (%s)" % (k + 1, x, x + f, corto))
             por_toma.setdefault(v["ruta"], []).append((x, f, k + 1, corto))
             if k and marcas and min(abs(p["ini"] - m) for m in marcas) > 0.05:

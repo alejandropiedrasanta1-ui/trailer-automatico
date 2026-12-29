@@ -1269,7 +1269,8 @@ def de_plantilla(elegidas, info, lentos, rampas, fps, lento_vel, log=print):
     for k, (it, ini, _d) in enumerate(elegidas):
         largo = int(round(float(info["planos"][k]["fin"]) * fps)) - pos
         pos += max(0, largo)
-        if it.get("tipo") == "foto" or not it.get("ruta") or largo < 2 or ini is None:
+        pz = (info.get("dron_tomas") or [])[k:k + 1]
+        if it.get("tipo") == "foto" or not it.get("ruta") or largo < 2 or ini is None or pz and pz[0].get("vuelo"):      # (3210: tiene su archivo)
             planos.append(None)
             continue
         h, ini, cola = largo / float(fps), float(ini), 0.0

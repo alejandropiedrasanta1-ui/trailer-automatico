@@ -212,8 +212,23 @@ def reparto(TF):
     return res
 
 
+def vuelo():
+    """(28-dic, mejora 3210) La entrada del dron, de una pieza: frena sin escalones, llega justo a su cuadro y desde ahí la toma va tal cual."""
+    import vuelo_fluido as V
+    p, v = V.ritmo(66, 120, 180.0)
+    di(abs(p[0] + 180) < 1e-6 and p[66] == 0 and np.all(np.diff(p) > 0.99) and np.abs(np.diff(v)).max() < 0.12 and v[66] == 1.0,
+       "el dron entra volando sin escalones", "de x%.1f a x1, el mayor cambio %.2f" % (v[0], np.abs(np.diff(v)).max()))
+    r, sal = os.path.join(TMP, "dron.mp4"), os.path.join(TMP, "dron VUELO.mov")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=9", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt",
+                    "yuv420p", r], check=True)
+    n = V.hacer(r, 6.0, 1.5, 4.0, 2.5, sal)
+    igual = float(np.abs(visto(r, 6.5 - 0.004).astype(float) - visto(sal, 2.0 - 0.004)).mean()) if n else 99.0
+    di(n == 75 and F.sonda(sal)["n"] == 75 and igual < 3.0, "   y desde que llega, los cuadros de la toma", "%s cuadros, se aparta %.1f" % (n, igual))
+
+
 def main():
     t0, rng = time.time(), np.random.default_rng(5)
+    vuelo()
     quita, queda, entran = cabeza_fuera(TF)
     di(quita == 1 and queda is None and entran == 2, "la que le quita la cabeza a alguien va como se grabó, y las demás entran", "%d entran" % entran)
     justo, todo = reparto(TF)

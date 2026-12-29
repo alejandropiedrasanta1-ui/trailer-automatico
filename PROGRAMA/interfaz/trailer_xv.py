@@ -3602,6 +3602,7 @@ def app():
                              "boton": "" if self.b_oido.isHidden() else self.b_oido.text()},
                     "cache": {"texto": self.l_cache.text(), "frac": round(float(self.barra_cache.frac), 3),
                               "borrando": bool(getattr(self, "_borrando_cache", False))},
+                    "sale4k": motor._en_4k(),            # (28-dic, la persona: «en Ajustes dice 1080 aún») lo que de verdad sale (3151)
                     "version": self.l_version.text(), "act": "" if self.l_act.isHidden() else self.l_act.text(),
                     "buscando": not self.b_buscar.isEnabled(),
                     "estilo_ventana": "isla" if self._isla_puesta() else "clasico",         # (25-dic) la piel de la ventana

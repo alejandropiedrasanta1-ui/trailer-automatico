@@ -8207,6 +8207,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         import tomas_firmes
         carpeta_f = mp.GetCurrentFolder()
         firmes = tomas_firmes.de_plantilla(elegidas, info, lentos, rampas_f, fps, LENTO_VEL, log)
+        if info.get("solo") == "dron":
+            import video_dron
+            firmes = video_dron.con_su_vuelo(info, elegidas, firmes, fps, log)
         tomas_firmes.importar(mp, evento, firmes, por_ruta, log)
         if carpeta_f is not None:
             mp.SetCurrentFolder(carpeta_f)

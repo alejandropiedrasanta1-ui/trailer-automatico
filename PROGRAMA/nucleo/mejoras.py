@@ -2740,6 +2740,9 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3210, "El dron entra volando de corrido", True,
+          "(28-dic, la persona: «los primeros segundos del dron están con cortes y no está fluido») la entrada es una sola pieza que arranca rápido y frena "
+          "suave, con los cuadros mezclados como en una cámara. Apagada, tres trozos a distinta velocidad")
 registrar(3200, "Todas las plantillas listas con un solo análisis", True,
           "(28-dic, la persona: «si luego quiero armar otra, no debe volver a analizar») mientras espera «Empezar», y al terminar un evento con la PC "
           "libre, la IA mira de una vez las tomas de todas las plantillas. Apagada, cada plantilla mira las suyas al armarla")

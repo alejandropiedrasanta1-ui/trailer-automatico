@@ -79,7 +79,8 @@ Item {
     implicitHeight: altoTodo + px(50)
 
     // ---------------------------------------------------------------- lo que dice cada medidor
-    readonly property bool es4k: (porClave["4k"] || {}).si === true
+    readonly property bool todo4k: (porClave["4k"] || {}).si === true
+    readonly property bool es4k: todo4k || d.sale4k === true          // (28-dic) los horizontales salen en 4K aunque el interruptor de antes esté apagado
     readonly property string versionNum: { var m = /(\d+(\.\d+)+)/.exec(d.version || ""); return m ? m[1] : "…" }
     // lo que dice Python de las actualizaciones (l_act), en su estado: aro que gira, que avanza, cerrado o rojo
     readonly property var prog: {
@@ -188,15 +189,15 @@ Item {
     Medidor {
         id: mSal
         // (el aro: lo que pesa cada minuto; entero, en 4K)
-        i: 2; clicable: false; estado: "va"; lleno: raiz.es4k ? 1 : 0.31; tono: "#E9EEEF"
-        pista: raiz.es4k ? "H.265, 80 Mbps" : "H.265, 25 Mbps"
+        i: 2; clicable: false; estado: "va"; lleno: raiz.todo4k ? 1 : raiz.es4k ? 0.27 : 0.31; tono: "#E9EEEF"
+        pista: raiz.todo4k ? "H.265, 80 Mbps" : raiz.es4k ? qsTr("Verticales en HD") : "H.265, 25 Mbps"
         valor: raiz.es4k ? "4K" : "1080p"
         // el cuadro que sale, dentro del de 4K
         dibujo: Item { anchors.centerIn: parent; width: mSal.m(62); height: mSal.m(35)
             Rectangle { anchors.fill: parent; radius: mSal.m(5); color: "transparent"; border.width: Math.max(1, mSal.m(2.4)); border.color: Qt.rgba(1, 1, 1, 0.38); antialiasing: true }
             Rectangle { property real k: raiz.es4k ? 1 : 0.5; Behavior on k { enabled: !raiz._calma; NumberAnimation { duration: 520; easing.type: Easing.InOutCubic } }
                 x: 0; y: parent.height * (1 - k); width: parent.width * k; height: parent.height * k; radius: mSal.m(5); color: "#F4F5F5"; antialiasing: true } }
-        Nota { tam: mSal.m(28); base: raiz.es4k ? "580 MB/min" : "180 MB/min"; color: "#9DB0B6" }
+        Nota { tam: mSal.m(28); base: raiz.todo4k ? "580 MB/min" : raiz.es4k ? "150 MB/min" : "180 MB/min"; color: "#9DB0B6" }
     }
     Medidor {
         id: mCache

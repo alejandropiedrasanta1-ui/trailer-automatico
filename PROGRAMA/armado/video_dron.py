@@ -484,6 +484,12 @@ def _entra_volando(planos, reparto, golpes, compases):
             llega_t = min(buenos, key=lambda g: abs(g - ENTRADA_S))
             break
     llega_t = llega_t or min(ENTRADA_S, tope)
+    if _mejora(3210):                                    # (28-dic) de una pieza: el archivo lo hace vuelo_fluido al armar; si no sale, la toma tal
+        import vuelo_fluido                              # cual desde el mismo instante, que llega igual
+        x = round(e["entrada"]["llega"] - llega_t, 3)
+        e = dict({k: q for k, q in e.items() if k != "entrada"}, ini=x, lo=x, tras_rampa=True, vuelo={
+            "llega": e["entrada"]["llega"], "t": round(llega_t, 3), "fuente": round(vuelo_fluido.recorre(llega_t, e["entrada"]["fuente"]), 3)})
+        return planos, [e] + reparto[1:], round(llega_t, 3)
     media = max(ENTRADA_VEL[0], min(ENTRADA_VEL[1], e["entrada"]["fuente"] / llega_t))
     trozos_p, trozos_e = [], []
     t, x = 0.0, e["entrada"]["llega"] - media * llega_t
@@ -526,6 +532,21 @@ def _cabe(p):
     """Lo más que puede durar en el video ese momento (a su velocidad, dentro de su tramo bueno)."""
     return min(float(p.get("tope") or PLANO_MAX_S), (p["hi"] - p["lo"]) / float(p.get("vel") or 1.0)) + \
         (ENTRADA_LIM[1] if p.get("entrada") else 0.0)
+
+
+def con_su_vuelo(info, elegidas, firmes, fps, log=print):
+    """(mejora 3210) A lo que ya va firme se le suma el vuelo de entrada, de una pieza (vuelo_fluido). Devuelve la lista."""
+    piezas, firmes = info.get("dron_tomas") or [], list(firmes)
+    for k, pz in enumerate(piezas[:len(elegidas)]):
+        if pz.get("vuelo"):
+            try:
+                import vuelo_fluido
+                firmes[k] = vuelo_fluido.apunte(elegidas[k][0]["ruta"], pz["vuelo"], float(info["planos"][k]["dur"]), log)
+            except Exception as ex:
+                if type(ex).__name__ == "Detenido":
+                    raise
+                log("  video de dron: el vuelo de entrada no se pudo hacer de una pieza (%s); va la toma a su velocidad." % ex)
+    return firmes
 
 
 def velocidad_de(info, k):

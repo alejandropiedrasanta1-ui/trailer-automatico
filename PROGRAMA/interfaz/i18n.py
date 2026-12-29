@@ -151,6 +151,7 @@ EN = {
     "Más detalle en lo vertical": "More detail in vertical clips", "Rescatar movidas": "Rescue shaky shots",
     "Speed Warp: render +47 % donde inventa": "Speed Warp: render +47 % where it interpolates",
     "Super Scale x2": "Super Scale x2", "UltraNR en todas las tomas": "UltraNR on every shot",
+    "Verticales en HD": "Vertical videos in HD",
     "UltraSharpen (IA) en el nodo 2": "UltraSharpen (AI) on node 2", "Hoy: 1080p H.265 a 25 Mbps":
         "Now: 1080p H.265 at 25 Mbps", "Sin pedir": "Not requested",
     "Igualar luz y color": "Match light and color", "Quitar ruido": "Remove noise",
