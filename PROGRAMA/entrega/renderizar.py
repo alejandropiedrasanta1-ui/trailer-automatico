@@ -415,6 +415,54 @@ def _clip_en(tl, cuadro):
     return None
 
 
+def _es_foto_derecha(tl, cuadro):
+    """(29-dic, mejora 3295) ¿Lo que se VE en ese cuadro de la línea es una foto? Las fotos van a DaVinci ya derechas (armado/fotos_derechas.py)."""
+    import fotos_derechas
+    for pista in range(int(tl.GetTrackCount("video") or 0), 0, -1):
+        for it in tl.GetItemListInTrack("video", pista) or []:
+            if not (it.GetStart() <= cuadro < it.GetEnd()):
+                continue
+            mpi = it.GetMediaPoolItem()
+            if mpi is None or int(it.GetProperty("CompositeMode") or 0) != 0:
+                continue
+            ruta = mpi.GetClipProperty("File Path") or ""
+            if ruta.lower().endswith(_ES_VIDEO):
+                return False
+            if ruta.lower().endswith((".jpg", ".jpeg")):
+                return fotos_derechas.derecha(ruta) == ruta and not float(it.GetProperty("RotationAngle") or 0.0)
+    return False
+
+
+def _avisar_de_lado(log, jobs, rutas_v, de_lado, revisar_imagen):
+    """(29-dic, mejora 3295; VISTO en el de 30 min de la boda 62: «TOMA AL REVÉS» en una foto derecha, la de una mujer inclinada hacia atrás para
+    beber) Lo que parece de lado en el video ya hecho se avisa solo si no es una foto: mirando a quien se echa hacia atrás, las caras engañan."""
+    por_linea = {j["TimelineName"]: j for j in jobs}
+    for nombre, tramos in list(de_lado.items()):
+        j, ruta, quedan = por_linea.get(nombre), rutas_v.get(nombre), list(tramos)
+        if not tramos or not ruta:
+            continue
+        try:
+            with motor.CANDADO:
+                p = motor.conectar_resolve(log).GetProjectManager().GetCurrentProject()
+                tl = next((t for t in (p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)) if t.GetName() == nombre), None)
+                fps = float(tl.GetSetting("timelineFrameRate") or 30.0)
+                inicio = int((j or {}).get("MarkIn") or 0) or tl.GetStartFrame()
+                fotos = [x for x in tramos if _es_foto_derecha(tl, inicio + int(round((x[0] + x[1]) / 2.0 * fps)))]
+            for x in fotos:
+                quedan.remove(x)
+                log("Parecía de lado en %d:%02d de %s, pero es una foto y está derecha: no lo está (sin marcador)." % (
+                    int(x[0] // 60), int(x[0] % 60), nombre))
+                revisar_imagen[nombre] = [s for s in revisar_imagen.get(nombre, []) if abs(s - x[0]) > 0.6]
+            if not revisar_imagen.get(nombre):
+                revisar_imagen.pop(nombre, None)
+        except (motor.rutas.Detenido, DavinciSeCerro):
+            raise
+        except Exception:
+            pass                                          # (sin DaVinci a mano: se avisa, como antes)
+        import orientacion
+        orientacion.avisar(ruta, quedan, log)
+
+
 def _puede_venir_al_reves(it):
     """(1.9.28) ¿Este clip puede verse al reves sin culpa del armado? Si el archivo trae rotacion de 180 (celular de
     cabeza) o el analisis de lo que se ve dijo 180. Si no se puede saber, True (como antes)."""
@@ -714,7 +762,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         # el masterizado de todos. La revision con la IA de vista va despues del render (usa la tarjeta).
         import masterizar
         from concurrent.futures import ThreadPoolExecutor
-        revisar, revisar_audio, revisar_imagen, al_reves = {}, {}, {}, {}
+        revisar, revisar_audio, revisar_imagen, al_reves, de_lado = {}, {}, {}, {}, {}
         post, en_post = ThreadPoolExecutor(1), {}
         cuadros_de = {j.get("TimelineName"): _cuadros_trabajo(j) for j in jobs}    # (mejora 394)
         # (mejora 2106) DaVinci que se cierra solo a mitad del render: _Pulso y _tras_caida. estados = lo último que dijo
@@ -756,7 +804,8 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             def girada():                                # (1.9.10) tomas boca abajo o de lado en el video YA terminado
                 try:
                     import orientacion
-                    return orientacion.revisar_video(ruta, log) or []
+                    de_lado[nombre] = []
+                    return orientacion.revisar_video(ruta, log, lado=de_lado[nombre] if motor.rutas.mejora(3295) else None) or []
                 except Exception as ex:
                     log("Aviso: no se pudo revisar si hay tomas al revés en %s (%s)" % (os.path.basename(ruta), ex))
                     return []
@@ -1163,6 +1212,8 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             raise
         except Exception as ex:
             log("Aviso: no pude girar sola la toma al revés (%s): queda marcada en la línea." % ex)
+    if any(de_lado.values()) and not motor.rutas.PARAR.is_set():
+        _avisar_de_lado(log, jobs, {n_: ru_ for n_, ok_, ru_ in res if ok_}, de_lado, revisar_imagen)
     post.shutdown(wait=True)
     hechos = [(nombre, ruta) for nombre, ok, ruta in res if ok]
     if not hechos:

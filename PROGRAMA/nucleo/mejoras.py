@@ -2740,6 +2740,12 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3295, "Una foto derecha no es una toma al revés", True,
+          "(29-dic, VISTO: el aviso «TOMA AL REVÉS» en una foto derecha de alguien inclinado hacia atrás) lo que parece de lado en el video terminado se "
+          "avisa solo si no es una foto: las fotos ya van derechas. Apagada, como antes")
+registrar(3294, "Los novios quietos en el altar no entran ni dicen votos", True,
+          "(29-dic, VISTO en una boda) la «entrada» que cae cuando la ceremonia ya empezó, y los «votos» mucho después de los anillos, se quitan. "
+          "Apagada, como antes")
 registrar(3293, "En un «Otro», una cámara sin poner en hora no manda", True,
           "(29-dic, VISTO en una boda armada como «Otro»: una cámara que marcaba 2018 dejaba sus 728 fotos antes que todos los videos) si la fecha de una "
           "cámara queda a más de 60 días de las que están en hora, se usa la hora corregida. Un viaje de varios días sigue igual. Apagada, como antes")

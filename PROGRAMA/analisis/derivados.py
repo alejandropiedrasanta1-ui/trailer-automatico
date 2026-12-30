@@ -975,6 +975,40 @@ def _subs_con_testigos(items, tipo, frases=None):
     return con
 
 
+TRAS_ANILLOS_S = 480.0       # los votos van antes de los anillos: pasados estos segundos, los novios quietos en el altar ya no los dicen
+
+
+def _paso_y_escena(items):
+    """(29-dic, mejora 3294; VISTO en la boda 72: los novios quietos en el altar eran «entrada» a los tres minutos de sentarse, y «votos» a los
+    veinte de ponerse los anillos) El paso de la ceremonia que su escena del día desmiente se quita; no se pone otro. Una «entrada» que cae en
+    la escena «ceremonia», con la entrada ya grabada antes; y unos «votos» mucho después del último anillo, si los novios no hablan. -> cuántos."""
+    if not _mejora(3294):
+        return 0
+    vs = sorted(((_t0(i), i) for i in items if i.get("tipo") != "foto" and i.get("reloj") != "dudoso" and _t0(i) is not None
+                 and i.get("momento") == "IGLESIA" and isinstance(i.get("der"), dict)), key=lambda x: x[0])
+    escena = lambda i: str((i["der"].get("escena") or {}).get("nombre") or "")
+    entro = [t for t, i in vs if escena(i) == "entrada a la iglesia"]
+    anillos = [t for t, i in vs if i["der"].get("sub") == "anillos"]
+    n = 0
+    for t, i in vs:
+        d, det = i["der"], (i.get("ia") or {}).get("detalle") or {}
+        fuera = d.get("sub") == "entrada" and escena(i) == "ceremonia" and any(e < t for e in entro) or \
+            d.get("sub") == "votos" and bool(anillos) and (t - max(anillos)).total_seconds() > TRAS_ANILLOS_S and \
+            not (det.get("accion") == "hablan" and det.get("quien") in ("novios", "novia", "novio"))
+        if fuera:
+            for c in ("sub", "sub_mom", "sub_por", "subs"):
+                d.pop(c, None)
+            n += 1
+    return n
+
+
+def _t0(it):
+    try:
+        return datetime.datetime.fromisoformat(str(it.get("hora"))[:19])
+    except ValueError:
+        return None
+
+
 def _misma_escena(tomas, con):
     """(25-dic, mejora 3064) El brindis, el ramo, la liga, el pastel y la hora loca se graban en varias tomas seguidas del mismo
     sitio, y las cortas no dicen nada solas (los novios de pie con la copa a la altura de la cintura). La toma sin capítulo que se ve
@@ -1660,6 +1694,7 @@ def aplicar(items, log=None):
             import escenas_dia
             return escenas_dia.aplicar(items, _tipo_evento())
         RESUMEN["escenas"] = paso("las escenas del día", escenas) or 0
+        paso("el paso y su escena", lambda: _paso_y_escena(items))
     for it in items:
         if not it.get("der"):
             it.pop("der", None)                            # nada que decir: el item, como antes

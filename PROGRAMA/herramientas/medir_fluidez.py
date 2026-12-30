@@ -226,7 +226,9 @@ class Guion:
             t0, ts = est.pop("t0", None), est.pop("ts", None)
             if ts is None:
                 return
-            if t0 is None or ts - t0 > 1.0:
+            # (29-dic) y si el latido de la ventana corrió entre medias, ese temporizador era de una pieza escondida, no de este cuadro: salían
+            # «890 ms» al llegar a Ajustes con todos los cuadros a 16 ms y la ventana sin pararse ni una vez
+            if t0 is None or ts - t0 > 1.0 or g.latido > t0:
                 t0 = ts
             if ahora - t0 > 0.030:
                 g.largos.append((ahora - g.t0, g.fase, nombre, (ahora - t0) * 1000, (ts - t0) * 1000))

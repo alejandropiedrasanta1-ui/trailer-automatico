@@ -347,7 +347,7 @@ def _leer_en_vivo(orden, tam, al_cuadro, limite_s=1800):
     return rc, n
 
 
-def revisar_video(ruta, log=None):
+def revisar_video(ruta, log=None, lado=None):
     """(26-nov, ERROR GRAVE visto por la persona: «hay tomas verticales que se ponen al revés, boca abajo... que nunca
     pase») En su plantilla «DESCARGA 2» una toma (VIDEO VERTICAL 023, derecha en el archivo y con la orientacion medida
     en 0) salio GIRADA 180 en el video, y la revision final no miro ni un cuadro («0 cuadros de 9 videos»: se fia de
@@ -474,12 +474,20 @@ def revisar_video(ruta, log=None):
         if vale:
             tramos.append((round(i * paso, 1), round((j2 + 1) * paso, 1), g))
         i = j2 + 1
+    if lado is not None:
+        lado += [x for x in tramos if x[2] != 180]
+        avisar(ruta, [x for x in tramos if x[2] == 180], log)
+    else:
+        avisar(ruta, tramos, log)
+    return tramos
+
+
+def avisar(ruta, tramos, log):
     if tramos and log:
         log("AVISO: TOMA AL REVÉS en %s: %s. Quedan marcadas en la línea para girarlas." % (
             os.path.basename(ruta), "; ".join("%s del %d:%02d al %d:%02d" % (
                 "boca abajo" if g == 180 else "de lado", int(a // 60), int(a % 60), int(b // 60), int(b % 60))
                 for a, b, g in tramos[:6])))
-    return tramos
 
 
 GIRO_UNANIME = 4                 # cuadros con caras, TODOS girados igual: vale sin que la IA lo confirme

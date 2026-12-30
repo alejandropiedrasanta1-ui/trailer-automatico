@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-probar_orden.py - (29-dic, mejoras 3290 a 3292) El orden del día en una cámara con la fecha mal puesta y sin GPS, y que el análisis no deje
+probar_orden.py - (29-dic, mejoras 3290 a 3295) El orden del día en una cámara con la fecha mal puesta y sin GPS, y que el análisis no deje
 tomas a medias si la IA grande se cae. Con tomas de mentira: sin IA, sin tarjeta y sin material. Sale con 1 si algo falla.
 
     python PROGRAMA/herramientas/probar_orden.py
@@ -90,6 +90,75 @@ ver("con 1.200 tomas, a %.0f min y en %.1f s" % (min(error, 9999), time.time() -
 ver("con pocas tomas no se atreve", reloj_visto.por_fases(camara(5, 60), dron, inicio) is None)
 una = [dict(i, ia={"momento": "FIESTA"}) for i in camara(5, 8)]
 ver("si todo es fiesta no se atreve", reloj_visto.por_fases(una, dron, inicio) is None)
+
+print("== 3294: los novios quietos en el altar")
+import derivados                                                      # noqa: E402
+
+
+def paso(hora, sub, escena, accion="ritual", quien="novios"):
+    i = toma(hora, "IGLESIA")
+    i["der"] = {"sub": sub, "sub_mom": "IGLESIA", "escena": {"nombre": escena}}
+    i["ia"]["detalle"].update(accion=accion, quien=quien)
+    return i
+
+
+misa = [paso("15:46", "entrada", "entrada a la iglesia"), paso("15:54", "entrada", "entrada a la iglesia"), paso("15:56", "entrada", "ceremonia"),
+        paso("16:09", "votos", "ceremonia"), paso("16:16", "anillos", "ceremonia"), paso("16:20", "votos", "ceremonia"),
+        paso("16:36", "votos", "ceremonia"), paso("16:37", "votos", "ceremonia", "hablan"), paso("16:41", "salida", "salida de la iglesia")]
+n = derivados._paso_y_escena(misa)
+ver("se quitan la entrada a media ceremonia y los votos 20 min tras los anillos, y nada más", n == 2 and [i["der"].get("sub") for i in misa] ==
+    ["entrada", "entrada", None, "votos", "anillos", "votos", None, "votos", "salida"])
+corta = [paso("12:00", "entrada", "ceremonia"), paso("12:09", "votos", "ceremonia")]
+ver("si nadie grabó antes la entrada, o no hay anillos, no se toca", derivados._paso_y_escena(corta) == 0)
+
+print("== 3295: una foto derecha no es una toma al revés")
+sys.path[:0] = [os.path.join(os.path.dirname(AQUI), c) for c in ("entrega", "armado")]
+import renderizar                                                     # noqa: E402
+import motor                                                          # noqa: E402
+
+
+class _Clip:
+    def __init__(self, a, b, ruta):
+        self.a, self.b, self.ruta = a, b, ruta
+    GetStart = lambda self: self.a
+    GetEnd = lambda self: self.b
+    GetProperty = lambda self, k: 0
+    GetMediaPoolItem = lambda self: self
+    GetClipProperty = lambda self, k: self.ruta
+
+
+class _Linea:
+    pistas = {1: [_Clip(0, 240, "C:/nada/v1.mp4"), _Clip(240, 480, "C:/nada/foto.jpg"), _Clip(480, 720, "C:/nada/v2.mov")], 2: [_Clip(200, 700, "C:/nada/TEXTO PLANTILLA.png")]}
+    GetName = lambda self: "L"
+    GetSetting = lambda self, k: "24"
+    GetStartFrame = lambda self: 0
+    GetTrackCount = lambda self, k: 2
+    GetItemListInTrack = lambda self, k, p: self.pistas[p]
+
+
+class _Resolve:
+    GetProjectManager = GetCurrentProject = lambda self: self
+    GetTimelineCount = lambda self: 1
+    GetTimelineByIndex = lambda self, i: _Linea()
+
+
+de_antes, dichos = motor.conectar_resolve, []
+motor.conectar_resolve = lambda log=None, *a, **k: _Resolve()
+marcas = {"L": [11.0, 21.0]}
+renderizar._avisar_de_lado(dichos.append, [{"TimelineName": "L"}], {"L": "C:/nada/L.mov"}, {"L": [(11.0, 15.0, 90), (21.0, 25.0, 270)]}, marcas)
+ver("la foto no se avisa ni se marca; la toma sí", len(dichos) == 2 and "es una foto" in dichos[0] and "AL REVÉS" in dichos[1] and "0:21" in dichos[1]
+    and "0:11" not in dichos[1] and marcas == {"L": [21.0]})
+
+
+def _sin(*_a, **_k):
+    raise RuntimeError("sin DaVinci")
+
+
+motor.conectar_resolve = _sin
+dichos.clear()
+renderizar._avisar_de_lado(dichos.append, [], {"L": "C:/nada/L.mov"}, {"L": [(11.0, 15.0, 90)]}, {"L": [11.0]})
+ver("sin DaVinci a mano se avisa, como antes", len(dichos) == 1 and "AL REVÉS" in dichos[0])
+motor.conectar_resolve = de_antes
 
 print("== 3290: lo que la IA grande dejó sin mirar")
 am._clave = os.path.basename
