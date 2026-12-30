@@ -46,7 +46,7 @@ def cabe(fn,call,met=False):
     dados=set(todos[:np_])|{k.arg for k in call.keywords}; return all(o in dados for o in oblig) and all(k.arg in {q.arg for q in call.keywords} for k,d in zip(a.kwonlyargs,a.kw_defaults) if d is None)
 malos=collections.Counter()
 for m,(r,t) in sorted(M.items()):
-    alias={}; loc=collections.Counter()
+    alias={}; loc=collections.Counter(); cuantas=collections.Counter(y.name for y in ast.walk(t) if isinstance(y,ast.FunctionDef))
     for x in ast.walk(t):
         if isinstance(x,ast.Import):
             for a in x.names:
@@ -64,7 +64,7 @@ for m,(r,t) in sorted(M.items()):
             f=None
             if isinstance(x.func,ast.Attribute) and isinstance(x.func.value,ast.Name) and x.func.value.id in alias and not loc[x.func.value.id]: f=F[alias[x.func.value.id]].get(x.func.attr); q=x.func.attr
             elif isinstance(x.func,ast.Name) and not loc[x.func.id]:
-                ds=[y for y in ast.walk(t) if isinstance(y,ast.FunctionDef) and y.name==x.func.id] if x.func.id in F[m] else []; f=ds[0] if len(ds)==1 else None; q=x.func.id
+                f=F[m].get(x.func.id) if cuantas[x.func.id]==1 else None; q=x.func.id
             if f is not None and not f.decorator_list and not cabe(f,x): print("NO CABE %s:%d  %s(…)"%(os.path.relpath(r,P),x.lineno,q)); malos["args"]+=1
     for cl in [x for x in ast.walk(t) if isinstance(x,ast.ClassDef)]:
         met={s.name:s for s in cl.body if isinstance(s,ast.FunctionDef)}; bases=[ast.unparse(b) for b in cl.bases]
