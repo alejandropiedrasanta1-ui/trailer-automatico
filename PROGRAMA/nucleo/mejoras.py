@@ -2740,6 +2740,12 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3302, "El destello, afinado con la canción", True,
+          "(30-dic, MEDIDO en un video de 30 min: el mismo destello seis veces y siempre en el mismo tono, encima de canciones en otro) cada uno se hace con las "
+          "notas de la canción que suena y es distinto del anterior. Apagada, como antes")
+registrar(3301, "La música se cruza con el sonido en vivo, sin hueco", True,
+          "(29-dic, MEDIDO en un video de 30 min: medio segundo casi en silencio antes y después de cada momento en vivo) la música baja mientras el sonido "
+          "del evento entra y sube mientras se va. Apagada, como antes")
 registrar(3300, "El final es de la fiesta, no de la bendición en la casa", True,
           "(29-dic, VISTO en un video de 30 min) la bendición de camino a la fiesta ya no cierra el video si hay tomas de la fiesta. Apagada, como antes")
 registrar(3299, "Una toma firme nunca dobla la imagen", True,

@@ -17248,6 +17248,62 @@ def cruces_de_musica(tl, mp, fps):
     return n
 
 
+MARGEN_VOZ_S, MARGEN_VIVO_S = (0.7, 0.6), (0.0, 0.0)      # s que la música baja antes, y tarda en volver, con una voz encima y con el sonido en vivo
+
+
+def _margen_musica(en_vivo):
+    """(29-dic, mejora 3301; MEDIDO en el de 30 min de la boda 62: de -16 a -38 dB medio segundo antes y después de cada momento en vivo) Bajo el
+    sonido en vivo la música casi se calla (MUSICA_EN_VIVO): si se va antes de que él entre, o vuelve cuando ya se fue, queda un hueco. Se cruzan."""
+    return MARGEN_VIVO_S if en_vivo and _mejora(3301) else MARGEN_VOZ_S
+
+
+CALLADO_PUNTA_S, CALLADO_BAJO_DB = 3.5, 16.0      # hasta cuánto se busca, y cuánto por debajo de lo que se dice ya no suena nada
+
+
+def _callado_en_puntas(ruta, src, dur):
+    """(29-dic, mejora 3301) (s callados al empezar, s callados al acabar) de ese trozo de audio: lo que pasa hasta la primera palabra y desde la
+    última. Mientras, la canción sigue. (0, 0) si no se pudo leer."""
+    try:
+        import subprocess
+        import numpy as np
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-ss", "%.3f" % src, "-t", "%.3f" % dur, "-i", ruta, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "8000",
+                            "-f", "f32le", "-"], capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
+        x = np.frombuffer(r.stdout[:len(r.stdout) // 4 * 4], np.float32)
+        n = len(x) // 800                                    # décimas de segundo
+        if n < 20:
+            return 0.0, 0.0
+        db_ = 10 * np.log10((x[:n * 800].reshape(n, 800).astype(np.float64) ** 2).mean(1) + 1e-12)
+        suena = db_ > np.percentile(db_, 85) - CALLADO_BAJO_DB
+        suena = np.flatnonzero(suena[:-1] & suena[1:])       # (un golpe suelto no es una palabra)
+        if not len(suena):
+            return 0.0, 0.0
+        return min(CALLADO_PUNTA_S, suena[0] / 10.0), min(CALLADO_PUNTA_S, max(0.0, (n - suena[-1] - 2) / 10.0))
+    except Exception:
+        return 0.0, 0.0
+
+
+def _donde_suena(tl, tramos, fps):
+    """Los momentos en vivo, desde que suena algo hasta que deja de sonar: por el clip que hay de verdad en la pista de la voz."""
+    try:
+        clips = list(tl.GetItemListInTrack("audio", pista_voz(tl)) or [])
+    except Exception:
+        return tramos
+    out = []
+    for t in tramos:
+        a, b = t[0], t[1]
+        try:
+            c = next((c for c in clips if c.GetStart() - 2 <= a < c.GetEnd() and c.GetEnd() >= b - 2), None)
+            if c is not None and b - a > 6 * fps:
+                mpi = c.GetMediaPoolItem()
+                k = float(mpi.GetClipProperty("FPS") or fps) or fps
+                i, f = _callado_en_puntas(mpi.GetClipProperty("File Path"), c.GetSourceStartFrame() / k + (a - c.GetStart()) / float(fps), (b - a) / float(fps))
+                a, b = a + int(max(0.0, i - 0.2) * fps), b - int(max(0.0, f - 0.4) * fps)
+        except Exception:
+            a, b = t[0], t[1]
+        out.append((a, b) + tuple(t[2:]))
+    return out
+
+
 def bajar_musica(tl, mp, tramos, fps, db=MUSICA_BAJO_VOZ):
     """Baja la musica debajo de cada voz, SIN escalon. Resolve no deja poner keyframes de volumen por script, asi
     que el tramo bajo va en otra pista (PISTA_MUSICA_BAJA) con la misma cancion en el mismo punto: la de arriba se
@@ -17255,7 +17311,9 @@ def bajar_musica(tl, mp, tramos, fps, db=MUSICA_BAJO_VOZ):
     fase, la suma es una rampa de volumen. Si no se puede crear la pista, corta en la misma pista como antes."""
     if not tramos:
         return 0
-    margen_a, margen_b = int(0.7 * fps), int(0.6 * fps)
+    if db <= MUSICA_EN_VIVO and _mejora(3301):
+        tramos = _donde_suena(tl, tramos, fps)
+    margen_a, margen_b = (int(s * fps) for s in _margen_musica(db <= MUSICA_EN_VIVO))
     zonas = []
     for a, b, _ in sorted((t[0], t[1], 0) for t in tramos):
         a, b = a - margen_a, b + margen_b
@@ -21221,6 +21279,12 @@ def main():
                 print("%s: el destello del titulo termina cuando entra la musica (sin silencio)." % nombre)
         except Exception as ex:
             aviso("%s: no se pudo acomodar el destello del titulo (%s)" % (nombre, ex))
+        try:                                     # (30-dic, mejora 3302) con cada canción ya en su sitio: el destello, en su tono y distinto cada vez
+            efe_b = carpeta_raiz(mp, root, "EFECTOS")
+            mp.SetCurrentFolder(next((x for x in efe_b.GetSubFolderList() or [] if x.GetName() == "SFX PROPIOS"), None) or efe_b)
+            _modulo("brillo_afinado").afinar(tl, mp, fps)
+        except Exception as ex:
+            aviso("%s: no se pudieron afinar los destellos (%s)" % (nombre, ex))
         try:                                     # mezcla medida: canciones, SFX y voz a su nivel (LUFS)
             info["mezcla"] = _modulo("mezcla").nivelar(tl, fps, BASE, print)
         except Exception as ex:
