@@ -1695,6 +1695,11 @@ def aplicar(items, log=None):
             return escenas_dia.aplicar(items, _tipo_evento())
         RESUMEN["escenas"] = paso("las escenas del día", escenas) or 0
         paso("el paso y su escena", lambda: _paso_y_escena(items))
+    if _mejora(3298):                                      # (29-dic) quién es cada persona que se repite: lo que la IA vio de ella, y con quién sale
+        def personajes_():
+            import personajes
+            return personajes.aplicar(items, log)
+        cuenta["personajes"] = paso("los personajes", personajes_) or 0
     for it in items:
         if not it.get("der"):
             it.pop("der", None)                            # nada que decir: el item, como antes

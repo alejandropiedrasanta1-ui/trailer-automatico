@@ -216,6 +216,27 @@ def trabajo_en_ventana():
     return os.environ.get("TRAILER_TRABAJO_VENTANA") == "1"
 
 
+_ADELANTADAS = {}
+
+
+def adelanta(*archivos):
+    """(29-dic, mejora 3297; VISTO en el registro: la ventana 1,8 s trabada al elegir «Isla» por primera vez) Trae y compila esas piezas en el hilo
+    de Qt que carga el QML: cuando la ventana las pida, solo le queda crearlas. MEDIDO recién instalado: «Isla», de 900-1100 ms a 100, y mientras
+    se traen la ventana no para más de 7."""
+    if not _mejora(3297):
+        return
+    from PySide6.QtQml import QQmlComponent
+    motor = motor_qml()
+    for a in archivos:
+        if a not in _ADELANTADAS:                # (del motor, que las borra con él: guardadas para que lo compilado no se suelte)
+            _ADELANTADAS[a] = QQmlComponent(motor, QUrl.fromLocalFile(os.path.join(CARPETA, a)), QQmlComponent.Asynchronous, motor)
+
+
+def trayendo():
+    """¿Queda alguna pieza a medio traer? Crearla ahora haría esperar a la ventana lo que falte."""
+    return any(c.isLoading() for c in _ADELANTADAS.values())
+
+
 def _pieza_qml(archivo, padre, proveedores=None, suelta=False):
     """suelta: ¿esta pieza recibe lo que se arrastra? (24-dic, VISTO con los arrastres repartidos como los del sistema: un
     QQuickWidget acepta de fábrica TODO lo que le pasa por encima y se lo queda sin decir nada: soltar otro evento sobre la

@@ -807,7 +807,8 @@ def lineas(it):
                                        "los dos" if len(p) == 2 else
                                        ("solo %s" % ({"novia": "la novia", "novio": "el novio"}.get(p[0], p[0])))))
         if d.get("familia"):
-            out.append("Familia cercana: %s" % ", ".join(d["familia"]))
+            es = d.get("personajes") or {}               # (3298) «Familia cercana: mamá del novio (probable), hombre de traje gris»
+            out.append("Familia cercana: %s" % ", ".join(es.get(x) or x for x in d["familia"]))
         if d.get("gente"):
             n = d.get("n_caras") or 0
             out.append({"1": "Una persona", "2": "Dos personas", "nadie": "Sin gente",

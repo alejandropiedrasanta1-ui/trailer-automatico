@@ -766,6 +766,13 @@ def cuadro(toma, k, T, curva, lect, alto, S, z, parches=(), interpola=cv2.INTER_
     return out if tope is None else cv2.min(out, tope)
 
 
+def dobla(curva, T, S):
+    """Cuanto dobla la imagen la correccion en su peor cuadro: la perspectiva y el acercar, en px de una imagen de 960 (29-dic, mejora 3299). MEDIDO en
+    ocho tomas: 23 a 102 las que se ven bien (una de regalos, 102, mirada) y 371 la que salia con el fondo hecho un remolino."""
+    d = np.abs(curva(np.asarray(T, float)) - np.asarray(S, float))
+    return float(d[:, 3:6].max()) if len(d) else 0.0
+
+
 def se_sale(curva, T, lect, alto, S, z):
     """Cuanto se sale del cuadro la peor esquina, en % del ancho (0: nada de borde a la vista)."""
     peor = 0.0

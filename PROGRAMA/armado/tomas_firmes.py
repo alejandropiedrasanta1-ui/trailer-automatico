@@ -412,12 +412,16 @@ def _antes(med):
 
 COSTURA_MAX = 24.0               # lo que puede diferir (niveles de gris) lo rellenado de lo que tiene al lado
 HUECO_MAX = 0.004                # parte del cuadro que ningun vecino tapa (el ultimo pixel del borde)
+DOBLA_MAX = 150.0                # (29-dic, mejora 3299) lo mas que la correccion puede doblar la imagen: ver firme.dobla
 SALE_LARGA = 0.25                # % del ancho que se puede salir una toma larga en un latigazo (unos cuadros, barridos): se estira el borde
 
 
 def _vale(med, z, S, extra=0.0):
     """(vale, numeros, por que no) de ese camino, visto con la otra regla."""
     antes = _antes(med)
+    doblada = firme.dobla(med["curva"], med["T"][med["k0"]:med["k1"]], S[med["k0"]:med["k1"]])
+    if doblada > DOBLA_MAX and _mejora(3299):
+        return False, {"antes": firme.resumen(antes), "dobla": round(doblada, 1)}, "se doblaria la imagen"
     plan, costura, hueco = None, 0.0, 0.0
     if extra:
         T = med["T"]
@@ -433,7 +437,7 @@ def _vale(med, z, S, extra=0.0):
     ga, gd = firme.gelatina(antes), firme.gelatina(antes, desp)
     sale = firme.se_sale(med["curva"], med["T"][med["k0"]:med["k1"]], med["lectura"], med["alto"], S[med["k0"]:med["k1"]], z)
     num = {"antes": a, "despues": d, "gel": [round(ga[1], 2), round(gd[1], 2)], "gel_seguro": round(ga[2], 2), "gel_queda": round(gd[2], 2), "zoom": z, "sale": sale,
-           "rellena": len(plan or ()), "costura": round(costura, 1), "hueco": hueco, "plan": plan}
+           "dobla": round(doblada, 1), "rellena": len(plan or ()), "costura": round(costura, 1), "hueco": hueco, "plan": plan}
     na = _nota(a["tiembla"], a["balancea"], a.get("p_tiembla", 0.0), a.get("p_balancea", 0.0))
     nd = _nota(d["tiembla"], d["balancea"], d.get("p_tiembla", 0.0), d.get("p_balancea", 0.0))
     if "p_tiembla" in a and "p_tiembla" not in d:
@@ -634,6 +638,13 @@ def decidir_larga(med, ruta, tarjeta=(), hilos=4):
                 intentos.append("%s %d: se veria el borde" % (modo, n + 1))
                 ultimo = dict(ultimo, por="se veria el borde", intentos=intentos)
                 continue
+            # (29-dic, mejora 3299; VISTO en el baile del novio con su mama, a los 7 s de una toma de 38) TODA la toma, no solo las cinco ventanas: en un rato
+            # a oscuras se quedaba sin puntos que seguir, inventaba la camara y el fondo salia hecho un remolino
+            doblada = firme.dobla(med["curva"], T[k0:k1], S[k0:k1])
+            if doblada > DOBLA_MAX and _mejora(3299):
+                intentos.append("%s %d: se doblaria la imagen (%.0f)" % (modo, n + 1, doblada))
+                ultimo = dict(ultimo, por="se doblaria la imagen", intentos=intentos)
+                continue
             bien, peor, por, num = 0, "", "", []
             for i, j, q in vent:
                 q = dict(q, curva=med["curva"], lectura=med["lectura"])
@@ -648,7 +659,7 @@ def decidir_larga(med, ruta, tarjeta=(), hilos=4):
                             d.get("p_tiembla", 0.0) > 1.3 * a.get("p_tiembla", 0.0) + 0.4:
                         peor = porque
             nums = {"antes": medio([m["antes"] for m in num]), "despues": medio([m["despues"] for m in num if "despues" in m] or [num[0]["antes"]]),
-                    "ventanas": "%d de %d" % (bien, len(vent)), "gel": [round(float(np.median([m["gel"][e] for m in num if "gel" in m] or [0.0])), 2) for e in (0, 1)]}
+                    "ventanas": "%d de %d" % (bien, len(vent)), "dobla": round(doblada, 1), "gel": [round(float(np.median([m["gel"][e] for m in num if "gel" in m] or [0.0])), 2) for e in (0, 1)]}
             g0, g1 = [float(np.median([abs(m["gel"][e]) for m in num if "gel" in m] or [0.0])) for e in (0, 1)]
             baja = nums["antes"]["tiembla"] - nums["despues"]["tiembla"]           # (como en _vale: medio pixel no se ve si el temblor baja uno)
             if not peor and g1 > max(g0, 0.35) + 0.1 + min(0.6, 0.5 * max(0.0, baja)):
@@ -729,6 +740,8 @@ def guardado(ruta, ini, dur, idt=None, cola=0.0):
             # lo que se dejo como estaba sirve para casi el mismo trozo
             if abs(t["ini"] - ini) < 0.4 and abs(t["dur"] - dur) < 0.6:
                 return t
+        elif t["dur"] > LARGO_MAX_S and "dobla" not in (t.get("numeros") or {}) and _mejora(3299):
+            continue                             # (una larga de antes de mirarla entera: se vuelve a decidir)
         elif t["ini"] - 0.3 <= ini and ini + dur <= t["ini"] + t["dur"] + 0.3 and t["a"] <= ini and \
                 ini + dur + cola <= t["b"] + 1e-3 and os.path.isfile(t["archivo"]):
             return t

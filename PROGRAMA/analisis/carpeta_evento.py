@@ -579,6 +579,12 @@ def legible(raices, items, campos=None, recetas=None, fecha=None, tipo=None):
             corte = corte if corte >= 0 else texto.find("\n\nQUÉ HAY AQUÍ")
             texto = texto[:corte] + "\n" + "\n".join(carpeta_material.contexto(items)) + texto[corte:]
         n += _escribir(os.path.join(c, RESUMEN), texto)
+        try:                                         # (29-dic, 3298) las caras de los personajes, con quién es cada una
+            import personajes
+            if personajes.activo():
+                personajes.hoja(items, os.path.join(c, "PERSONAS.jpg"))
+        except Exception:
+            pass
         return n + indice()
     except Exception:
         return 0

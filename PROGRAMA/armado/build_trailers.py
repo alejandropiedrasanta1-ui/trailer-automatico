@@ -4260,6 +4260,19 @@ class Planificador:
             p = self._heroe(dur_f, *args, **kw)
         return p
 
+    def _aun_en_casa(self, v):
+        """(29-dic, mejora 3300; VISTO en el de 30 min de la boda 62: se despedía con la bendición en la casa, a las 18:12) La bendición de camino a la
+        fiesta cuenta como FIESTA por la hora, pero no es la fiesta: no cierra el video si hay tomas de la fiesta de verdad."""
+        if not _mejora(3300):
+            return False
+
+        def casa(x):
+            d = x.get("der") or {}
+            return str((d.get("escena") or {}).get("nombre") or "") in ("bendición en la casa", "salida de la casa", "preparativos") or d.get("lugar_es") == "Casa"
+        if getattr(self, "_hay_fiesta", None) is None:
+            self._hay_fiesta = sum(1 for x in self.vids if x.get("momento") == "FIESTA" and x.get("tipo") == "video" and not casa(x)) >= 3
+        return self._hay_fiesta and casa(v)
+
     def _heroe(self, dur_f, vel=FINAL_VEL, momentos=("IGLESIA", "FIESTA"), prota=True, evitar=None, con_caras=False,
                firme=False):
         """El plano del FINAL: el mejor tramo del evento para cerrar (emotivo, firme, sin quemar), que ira en camara
@@ -4282,6 +4295,8 @@ class Planificador:
             if mejor is not None and ya_sale and not (con_ella and self.es_largo()):
                 break
             if v["tipo"] != "video" or not (v.get("vista") or {}).get("nit") or (hay_prota and not v.get("prota")):
+                continue
+            if tuple(momentos) == ("FIESTA",) and self._aun_en_casa(v):
                 continue
             l = dur_f / float(self.fps) if _lenta_grabada(v) else l0     # (mejora 2002) ya lenta: a su velocidad
             if _mejora(2310) and not _lenta_grabada(v) and (v.get("fps") or 30) >= 48:

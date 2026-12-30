@@ -153,6 +153,12 @@ def contexto(items):
             lugares.setdefault(q, []).append(cuando(a, b))
     if lugares:
         lineas += ["", "DÓNDE"] + ["  %-14s %s" % (q, ", ".join(h[:4])) for q, h in lugares.items()]
+    try:                                               # (29-dic, 3298) quién es cada uno y los momentos con su hora, sus personas y su mejor toma
+        import personajes
+        suyo = personajes.lineas(items)
+    except Exception:
+        suyo = []
+    lineas += suyo
     pasa, vistos = [], {}
     for a, b, q, n in _tramos([i for i in items if i.get("tipo") != "foto"], lambda i: (i.get("der") or {}).get("sub") or ""):
         if q not in ("baile libre", "comida", "lectura"):
@@ -161,7 +167,7 @@ def contexto(items):
     pasa = sorted((v[0], v[1], q, v[2]) for q, v in vistos.items())
     if _mejora(3099) and _ce().escena_de(items):       # las escenas ya van en EL DÍA: aquí, solo lo que pasa dentro de una
         pasa = [x for x in pasa if x[2] in DENTRO_DE_ESCENA]
-    if pasa:
+    if pasa and "MOMENTOS CLAVE" not in suyo:
         lineas += ["", "LO QUE PASA"] + ["  %-14s %s (%s)" % (cuando(a, b), q[:1].upper() + q[1:], _ce()._n(n, "toma", "tomas"))
                                          for a, b, q, n in pasa]
     gente = {}
@@ -169,7 +175,7 @@ def contexto(items):
         for p in metadatos._personas_campo(it, it.get("caras")):
             gente[p] = gente.get(p, 0) + 1
     claros = sorted((x for x in gente.items() if not x[0].startswith("Persona ") or "(" in x[0]), key=lambda x: -x[1])[:8]
-    if claros:
+    if claros and "PERSONAJES PRINCIPALES" not in suyo:
         lineas += ["", "QUIÉN SALE"] + ["  %-32s en %s" % (p, _ce()._n(n, "archivo", "archivos")) for p, n in claros]
     camaras = {}
     for it in items:

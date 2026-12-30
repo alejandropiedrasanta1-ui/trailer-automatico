@@ -2652,6 +2652,8 @@ def app():
             # y en los 2 primeros segundos se juntaban 2 s de congelones mientras el Inicio aparecia) las demas paginas
             # se arman cuando el Inicio ya esta quieto; si se toca una pestaña antes, esa se arma al tocarla
             QTimer.singleShot(PRIMERA_QML_MS, self._siguiente_qml)
+            QTimer.singleShot(PRIMERA_QML_MS // 3, lambda: barra_qml.adelanta(      # (29-dic, mejora 3297) en su orden, sin parar la ventana
+                "Trabajo.qml", "Popup.qml", "Soltar.qml", *(("Isla.qml", "IslaFoco.qml") if self._isla_puesta() else ("Trailers.qml", "Plantillas.qml", "Ajustes.qml"))))
             self._raton_moviendose()                     # (mejora 1006) desde aquí se sabe si el ratón se mueve
             self._raton_espera_t0 = None
             # (1.9.33) proxies o cache de render apagados: lo que quedo de ellos se borra, con el programa ya quieto
@@ -2673,6 +2675,11 @@ def app():
                     return
                 if not arma and time.time() - getattr(self, "_fin_trabajo_t", 0.0) < 8.0:
                     QTimer.singleShot(2000, self._siguiente_qml)        # recién terminado: que acabe su final
+                    return
+                import barra_qml
+                if barra_qml.trayendo() and getattr(self, "_traen_n", 0) < 60:      # (29-dic, 3297) aún se están trayendo: 12 s como mucho
+                    self._traen_n = getattr(self, "_traen_n", 0) + 1
+                    QTimer.singleShot(200, self._siguiente_qml)
                     return
                 if self._raton_moviendose():                     # (mejora 1006) con el ratón quieto
                     QTimer.singleShot(RATON_MIRA_MS, self._siguiente_qml)
@@ -6546,6 +6553,9 @@ def app():
                 QTimer.singleShot(260, self.barra_qml.invitar)   # (mejora 1036) al volver al Inicio, el lápiz invita
             if i in (3, 4, 5) and i not in (getattr(self, "paginas_qml", None) or {}):
                 self._pagina_a_qml(i)                # (29-nov) clic antes de que le tocara su turno al abrir: ya
+            if i == 3 and getattr(self, "barra_qml", None) is not None:      # (29-dic, 3297) aquí se elige «Isla»: que esté traída cuando la pida
+                import barra_qml
+                QTimer.singleShot(700, lambda: barra_qml.adelanta("Isla.qml", "IslaFoco.qml"))
             QTimer.singleShot(0, self._ajustar_angosta)
             # (1.7.8, auditoria de animaciones) una pagina QML entra sola (entrar(): fundido y subida en la tarjeta):
             # con la foto encima se veian DOS fundidos a la vez y el de la foto repintaba toda la zona con el procesador

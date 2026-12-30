@@ -2740,6 +2740,19 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3300, "El final es de la fiesta, no de la bendición en la casa", True,
+          "(29-dic, VISTO en un video de 30 min) la bendición de camino a la fiesta ya no cierra el video si hay tomas de la fiesta. Apagada, como antes")
+registrar(3299, "Una toma firme nunca dobla la imagen", True,
+          "(29-dic, VISTO en un video de 30 min: el fondo hecho un remolino en el baile del novio con su mamá) la corrección se mira en TODA la toma, no en "
+          "cinco ratos; si dobla la imagen, esa toma va como se grabó. Apagada, como antes")
+registrar(3298, "Los personajes del evento y sus momentos clave", True,
+          "(29-dic, la persona: «que identifique las personas y los personajes principales y momentos claves, que tenga más contexto») la IA grande mira una "
+          "vez a cada persona que se repite —edad, ropa, oficio— y, con quién sale en las fotos de familia, dice quién es: «mamá del novio (probable)», "
+          "«mujer mayor de vestido morado», «sacerdote». Va en los metadatos, en RESUMEN.txt (con los momentos clave, su hora, quién sale y su mejor toma) "
+          "y en PERSONAS.jpg. Apagada, como antes: «Persona 3»")
+registrar(3297, "Las páginas se traen antes, sin parar la ventana", True,
+          "(29-dic, VISTO en el registro: 1,8 s trabada al elegir «Isla» por primera vez) lo que cuesta de cada página, leerla y compilarla, se hace en "
+          "segundo plano al abrir y, la de «Isla», al entrar en Ajustes. Apagada, como antes")
 registrar(3296, "La ventana no espera a que nazca un hilo", True,
           "(29-dic, VISTO en el registro: la ventana 2,6 s trabada al terminar un armado) los hilos de los trabajos de fondo los hace nacer otro hilo: si "
           "Windows tarda, no espera la ventana. Apagada, como antes")

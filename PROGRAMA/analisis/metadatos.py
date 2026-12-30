@@ -637,6 +637,9 @@ def frase_de(item):
         toda = primera or (resto.group(1) if resto else "")
     f = _por_su_nombre(item, _lo_que_se_repite(item, str(_frase_cierta(item, _frase_de_su_momento(item, toda)) or "")))
     f = re.sub(r"\b([yY]) (?=(?:i|hi)(?![aeou]))", lambda m: "e " if m.group(1) == "y" else "E ", f)     # «novios e invitados»
+    if _mejora(3298) and str(_tipo_evento() or "").lower() == "boda":       # (29-dic, VISTO: «maquilla a la festejada» en una boda)
+        f = re.sub(r"\bfiesta de quincea[ñn]era\b", "boda", re.sub(r"\b(?:festejada|quincea[ñn]era)\b", "novia", f, flags=re.I) if not re.search(
+            r"fiesta de quincea[ñn]era", f, re.I) else f, flags=re.I)
     return f[:1].upper() + f[1:]
 
 
@@ -1247,6 +1250,12 @@ def _personas_campo(item, caras):
         for p in d.get(clave) or [] if isinstance(d.get(clave), list) else []:
             papel.setdefault(str(p).strip(), texto)
     nombres = [str(c.get("nombre") if isinstance(c, dict) else c).strip() for c in caras or []]
+    es = d.get("personajes") if isinstance(d.get("personajes"), dict) else {}
+    if es:                                              # (29-dic, 3298) quién es cada una, y no «Persona 3»; los novios, una vez
+        out += [x[:1].upper() + x[1:] for x in es.values() if x not in ("novia", "novio", "festejada", "festejado") or x.capitalize() not in out]
+        papel = {p: t for p, t in papel.items() if p not in es}
+        # la cara suelta de un invitado que casi no sale no dice nada: se queda quien se sabe de parte de quién viene
+        nombres = [n for n in nombres if n not in es and ((d.get("de_parte") or {}).get(n) or papel.get(n))]
     for p, texto in (d.get("de_parte") or {}).items():      # (3191) «de parte del novio» dice más que «familia cercana»
         if papel.get(p) in (None, "familia cercana"):
             papel[p] = texto

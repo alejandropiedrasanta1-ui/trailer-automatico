@@ -78,6 +78,14 @@ def _acabo(pid):
         k.CloseHandle(h)
 
 
+def _de_prueba(p):
+    """(29-dic, PASÓ: un armado de prueba con el programa instalado se cortó a sí mismo) El instalado, con los datos en otra carpeta: no es la persona."""
+    try:
+        return bool(p.environ().get("TRAILER_DATOS"))
+    except Exception:
+        return False
+
+
 def persona_trabaja():
     """'' si el programa de la persona está quieto; si no, qué hace (analiza, arma, renderiza u otro programa pesado)."""
     try:
@@ -87,7 +95,7 @@ def persona_trabaja():
     for p in psutil.process_iter(["name", "cmdline", "cpu_times"]):
         n = str(p.info.get("name") or "").lower()
         c = " ".join(p.info.get("cmdline") or [])
-        if n == "trailerautomatico.exe" and "--trabajo" in c and not _acabo(p.pid):
+        if n == "trailerautomatico.exe" and "--trabajo" in c and not _de_prueba(p) and not _acabo(p.pid):
             return "el programa de la persona está trabajando (pid %d)" % p.pid
         tope = next((t for x, t in PESADOS.items() if n.startswith(x)), None)
         if tope is not None:

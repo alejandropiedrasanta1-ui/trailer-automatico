@@ -7382,6 +7382,15 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         raise
     except Exception as ex:
         log("Aviso: no se pudo volver a preguntar quién sale en las tomas dudosas (%s)." % ex)
+    try:                                        # (29-dic, mejora 3298) y quién es cada persona que se repite, también solo en la sala de espera
+        import florence
+        import personajes
+        if not florence.SIN_TRADUCIR.get("si") and personajes.preguntar(res.get("items") or [], log):
+            personajes.aplicar(res.get("items") or [], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudo mirar quién es cada persona del evento (%s)." % ex)
     if _time.time() - _t0 >= 5:                 # (7-dic) lo que pasaba aqui era callado (194 s sin decir nada)
         log("Lo analizado guardado y ordenado en %.0f s." % (_time.time() - _t0))
     try:                                        # (21-dic) lo que las mejoras 2413-2452 miden del archivo (ffmpeg)
