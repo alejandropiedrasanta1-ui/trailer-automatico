@@ -60,6 +60,13 @@ Item {
     // (24-dic, mejora 2931, VISTO cuadro a cuadro: las 15 fichas salían de una en una, 0,8 s) entran en diagonal, todas en 0,4 s
     readonly property bool _p2931: typeof pulido !== "undefined" && !!pulido.m2931
     function turno(i) { return _p2931 ? 60 + 26 * (Math.floor(i / 5) + i % 5) : 120 + i * 25 }
+    // (29-dic, mejora 3280) al encender un ajuste, una luz le da la vuelta a su tarjeta (una sola pieza para todas: va a la que toca)
+    readonly property bool _p3280: typeof pulido !== "undefined" && !!pulido.m3280
+    property var _sellos: ({})
+    function sellado(i, s) { var a = _sellos[i]; _sellos[i] = s; return a !== undefined && a !== s && s !== "" && _p3280 && activa && barre >= 1 }
+    function luce(f) { if (_p3280 && f.encendida) { filoA.de = f; filoA.da() } }
+    // (OJO: nunca llenando `raiz`. El alto de la página sale de lo que lleva dentro, barra_qml._alto_real: con ella puesta de lado a lado, repintaba con cada dato)
+    Filo { id: filoA; property Item de: null; parent: de || raiz; width: de ? de.width : 0; height: de ? de.height : 0; radio: de ? de.radius : 0; vivo: raiz.activa; aire: raiz.px(18); linea: Math.max(1.4, raiz.px(3)); dura: 700 }
     readonly property bool p2832: typeof pulido !== "undefined" && !!pulido.m2832
 
     // ---------------------------------------------------------------- el reparto: medidores arriba, o en columna si sobra ancho
@@ -335,7 +342,13 @@ Item {
                 color: md.tono; border.width: Math.max(2, md.m(5)); border.color: "#0E1516"; visible: md.sello !== "" && scale > 0.01
                 scale: Math.max(0, Math.min(1, raiz.barre * 2.6 - 1.6))
                 Image { anchors.centerIn: parent; width: Math.round(parent.width * 0.56); height: width; mipmap: true
-                    source: md.sello === "" ? "" : "image://icono/" + md.sello + "/0B1211/" + Math.max(6, width); sourceSize: Qt.size(width * 4, height * 4) } }
+                    source: md.sello === "" ? "" : "image://icono/" + md.sello + "/0B1211/" + Math.max(6, width); sourceSize: Qt.size(width * 4, height * 4) }
+                // (29-dic, mejora 3280) el sello que cambia (al día, licencia puesta) estalla
+                Estallido { id: chispaM; anchors.centerIn: parent; width: md.m(190); height: width; vivo: raiz.activa; uno: md.tono } }
+            // (VISTO al medir: los medidores se rehacen con cada dato que llega, cada 0,4 s, y estallaba sin haber cambiado nada: se recuerda cuál tenía)
+            function mira() { if (raiz.sellado(md.i, md.sello)) chispaM.da(120) }
+            Component.onCompleted: mira()
+            Connections { target: md; function onSelloChanged() { aroM.mira() } }
         }
         Column {
             x: aroM.x + aroM.width + md.m(24); anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - md.m(18); spacing: md.m(8)
@@ -372,7 +385,7 @@ Item {
         HoverHandler { id: sobreF }
         // toda la ficha cambia el interruptor
         MouseArea { id: zonaF; anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-            onClicked: { if (!f.fija) sw.v = !sw.v; raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
+            onClicked: { if (!f.fija) { sw.v = !sw.v; raiz.luce(f) } raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
         AjusteDemo {
             x: raiz.px(14); y: raiz.px(14); width: f.width - 2 * x; height: f.height - y - raiz.px(81)
             clave: f.dato.clave || ""; si: f.encendida; encima: sobreF.hovered; conTeclado: sw.activeFocus; vivo: raiz.activa
@@ -392,7 +405,7 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: raiz.px(20); y: f.height - raiz.px(45) - height / 2
             escala: raiz.escala * 0.8; si: !!f.dato.si
             Accessible.name: f.dato.texto || ""
-            onCambiado: (si) => raiz.accion("interruptor", { "clave": f.dato.clave, "si": si })
+            onCambiado: (si) => { raiz.luce(f); raiz.accion("interruptor", { "clave": f.dato.clave, "si": si }) }
         }
         // los proxies: con ellos encendidos, la carpeta donde están
         Rectangle {

@@ -36,10 +36,11 @@ FUENTES = ("testsrc2", "mandelbrot", "smptebars", "rgbtestsrc", "testsrc", "yuvt
 
 def _contar_archivos(carpeta):
     """(7-dic) Los archivos de la carpeta del evento, sin la carpeta oculta del programa (.trailer: el analisis de
-    cada carpeta y el respaldo de los metadatos, metadatos.RESPALDO, desde el 17/18-nov): lo de la persona."""
+    cada carpeta y el respaldo de los metadatos, metadatos.RESPALDO, desde el 17/18-nov) ni la de METADATOS, que hace él desde el 25-dic
+    (29-dic: contaba sus 92 archivos y la prueba decía que algo se había perdido): lo de la persona."""
     n = 0
     for _, ds, fs in os.walk(carpeta):
-        ds[:] = [d for d in ds if d != ".trailer"]
+        ds[:] = [d for d in ds if d not in (".trailer", "METADATOS")]
         n += len(fs)
     return n
 

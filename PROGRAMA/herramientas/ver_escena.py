@@ -38,7 +38,9 @@ import time
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROG = os.path.dirname(AQUI)
 PRUEBAS = os.path.join(PROG, "datos", "pruebas", "escenas")
-INSTALADO = os.path.join(os.environ.get("LOCALAPPDATA", ""), "TrailerAutomatico")
+sys.path.insert(0, os.path.join(PROG, "nucleo"))
+import rutas                                             # noqa: E402
+INSTALADO = rutas.datos_instalado()
 _LINEA_REG = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\s+\S+\s{4}(.*)$")
 
 

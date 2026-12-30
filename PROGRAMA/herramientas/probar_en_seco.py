@@ -106,10 +106,8 @@ def _datos_instalado():
     """(21-dic; pendiente del 20-dic: «el candado de pruebas en seco de construir.ps1 no prueba nada») La carpeta de
     datos del programa INSTALADO si tiene un evento analizado: desde el código (al compilar) DATOS es PROGRAMA/datos,
     casi siempre sin evento, y la prueba decía «no hay con qué probar» y seguía compilando. None si no hay."""
-    if sys.platform == "darwin":
-        base = os.path.expanduser("~/Library/Application Support/TrailerAutomatico")
-    else:
-        base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TrailerAutomatico")
+    import rutas
+    base = rutas.datos_instalado()              # (29-dic: con «casa», C:/TrailerAutomatico/Datos; miraba solo donde estaba antes)
     try:
         with open(os.path.join(base, "analisis", "material.json"), encoding="utf-8") as f:
             items = json.load(f).get("items") or []

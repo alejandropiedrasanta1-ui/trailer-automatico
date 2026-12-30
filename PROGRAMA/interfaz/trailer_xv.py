@@ -4016,6 +4016,11 @@ def app():
             if r == 0:
                 import otro
                 antes = self.c_tipo.currentData()
+                if self.trabajo is not None and int(tipo_i) != self.c_tipo.currentIndex():
+                    # (29-dic, VISTO en el registro: el tipo pasó de «Otro» a «Boda» a los 6 s de empezar; el material se clasificó como boda
+                    # y el video se armó como «Otro») con un trabajo en marcha el tipo no cambia a mitad
+                    tipo_i = self.c_tipo.currentIndex()
+                    self._avisar("Ya está armando con ese tipo. Cámbialo al terminar.", "warn")
                 self.c_tipo.setCurrentIndex(max(0, int(tipo_i)))
                 self.e_nombre.setText((nombre or "").strip())
                 cambios = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip()}
@@ -7806,6 +7811,10 @@ def app():
             nombres = " ".join(re.sub(r"[_\-.]+", " ", os.path.basename(str(c).rstrip("\\/"))) for c in self._carpetas)
             tipos = [t for t, rx in self.TIPO_EN_NOMBRE if rx.search(nombres)] or (
                 ["otro"] if self.OTRO_EN_NOMBRE.search(nombres) else [])
+            if not tipos and rutas.mejora(3271):         # (29-dic) «BODA 62/03 VIDEO ORIGINAL/DRON»: lo dice la carpeta de arriba
+                import otro
+                de_arriba = otro.fiesta_de(otro.carpetas_de_arriba(self._carpetas))
+                tipos = [de_arriba] if de_arriba else []
             i = self.c_tipo.findData(tipos[0]) if len(tipos) == 1 else -1
             if i >= 0 and i != self.c_tipo.currentIndex():
                 registro.info("El nombre de la carpeta dice «%s»: el evento queda de ese tipo." % self.c_tipo.itemText(i))
@@ -8843,6 +8852,30 @@ def app():
                 pass
             return ""
 
+        def _otro_a_proposito(self):
+            """(29-dic, mejora 3271; VISTO: la boda 62 quedó en «Otro» antes de empezar y se armó sin votos, anillos ni primer baile, y sus 865
+            archivos cambiaron de nombre) El tipo es «Otro» y el evento o su carpeta dicen boda o XV: se pregunta, una vez por material. False: cancelar."""
+            import otro
+            if not rutas.mejora(3271) or not otro.es(self.c_tipo.currentData()):
+                return True
+            est = motor.leer_estado()
+            carpetas = list(est.get("carpetas") or self._carpetas or [])
+            tipo = otro.fiesta_de([est.get("evento")] + [os.path.basename(str(c).rstrip("\\/")) for c in carpetas] + otro.carpetas_de_arriba(carpetas))
+            i = self.c_tipo.findData(tipo) if tipo else -1
+            este = "|".join(sorted(os.path.normcase(str(c)) for c in carpetas))
+            if i < 0 or est.get("otro_a_proposito") == este:
+                return True
+            boda = tipo == "boda"
+            r = self._popup("", ("Boda" if boda else "XV años", "Otro", "Cancelar"), "pregunta", titulo="¿Es una boda?" if boda else "¿Son XV años?")
+            registro.info("▶ el tipo es «Otro» y el nombre dice %s: la persona eligió %s" % (tipo, {0: tipo, 1: "otro"}.get(r, "cancelar")))
+            if r == 0:
+                self.c_tipo.setCurrentIndex(i)
+                self.est["tipo_evento"] = tipo
+                motor.poner_datos_evento({"tipo_evento": tipo})
+            elif r == 1:
+                motor.poner_datos_evento({"otro_a_proposito": este})
+            return r in (0, 1)
+
         def _preguntar_ya_armado(self, evento):
             """▶ vuelve a armar desde cero y reemplaza las lineas: si la persona las retoco a mano, lo perderia.
             Devuelve "editado", "armar" o None (cancelar)."""
@@ -9238,6 +9271,9 @@ def app():
                 return
             self._falta_datos = False                     # (9-dic) los nombres ya no se piden: ▶ arma directo
             self._cola_soltar = []
+            if not auto and not self._otro_a_proposito():
+                no_arranca("la persona canceló al preguntarle si es una boda")
+                return
             if not auto:                                  # ya armado con este material: ¿lo editado o desde cero?
                 armado = self._ya_armado()
                 if armado:                                # (28-dic) otra plantilla no borra nada de las de antes: se arma sin preguntar

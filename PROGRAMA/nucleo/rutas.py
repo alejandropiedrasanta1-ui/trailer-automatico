@@ -155,9 +155,28 @@ def casa_instalada():
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                             r"Software\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + NOMBRE_APP) as k:
             d = os.path.dirname(str(winreg.QueryValueEx(k, "InstallLocation")[0]).rstrip("\\/"))
-        return d if d and os.path.isfile(os.path.join(d, MARCA_CASA)) else None
+        if d and os.path.isfile(os.path.join(d, MARCA_CASA)):
+            return d
     except OSError:
-        return None
+        pass
+    if not CONGELADO:           # (29-dic, VISTO: desde la app de Claude el registro es una copia vieja, de antes de tener casa) la que sugiere el instalador
+        import string
+        for x in string.ascii_uppercase[2:]:
+            d = os.path.join(x + ":\\", NOMBRE_APP)
+            if os.path.isfile(os.path.join(d, MARCA_CASA)):
+                return d
+    return None
+
+
+def datos_instalado():
+    """La carpeta de datos del programa INSTALADO, para las herramientas que miran lo suyo desde el código (29-dic, VISTO: cinco la buscaban solo
+    donde estaba antes de tener casa; probar_en_seco no hallaba ningún evento y se compilaba sin probar ninguna plantilla)."""
+    casa = casa_instalada()
+    if casa:
+        return os.path.join(casa, "Datos")
+    if ES_MAC:
+        return os.path.expanduser("~/Library/Application Support/" + NOMBRE_APP)
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), NOMBRE_APP)
 
 
 def mejora(n):

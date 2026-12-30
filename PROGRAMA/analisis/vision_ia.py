@@ -279,6 +279,40 @@ def _viva():
         return False
 
 
+def _espera_tarjeta():
+    """(29-dic, mejora 3290; VISTO en la boda 72) Recién caída la IA, la tarjeta tarda unos segundos en soltar lo suyo. Se preguntaba al
+    momento, «no cabía», y en 16 s las 28 tomas que faltaban se daban por no contestadas. Se espera a que suelte (tope SOLTAR_ESPERA_S)."""
+    if not mejoras.activa(3290) or os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() == "-1":
+        return
+    hasta = time.time() + SOLTAR_ESPERA_S
+    while time.time() < hasta:
+        try:
+            import rendimiento
+            ok, motivo = rendimiento.ia_grande()
+        except Exception:
+            return
+        if ok or "libres" not in str(motivo):
+            return
+        rutas.revisar_parada()                    # (con «Cancelar» no se espera)
+        time.sleep(2.0)
+
+
+def que_vuelva(log=None):
+    """(mejora 3290) Enciende la IA grande aunque hace poco no se pudiera (sin las pausas de «no volvió»). True si está y cabe."""
+    if not (solo_grande() or mediana()) or os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() == "-1":
+        return False
+    if not (_estado["modelo"] and _viva()):
+        with _modelo_lock:
+            if _estado["modelo"]:                 # elegida, pero ya no contesta
+                _apagar_servidor()
+            _volver["fallo"] = 0.0
+            with _corte_lock:
+                _corte["seguidos"], _corte["hasta"] = 0, 0.0
+            _estado["modelo"], _estado["probado"], _gemma["probado"] = None, 0.0, 0.0
+        _espera_tarjeta()
+    return bool(modelo(log)) and en_gpu()
+
+
 def _volver_ia():
     """(6-dic) Enciende otra vez la IA que se reinició o se cayó (un solo hilo; los demás esperan en modelo()) y dice si
     ya está. Si no vuelve, en VOLVER_S nadie más espera: manda el corte de siempre."""
@@ -294,6 +328,7 @@ def _volver_ia():
             _apagar_servidor()
         _estado["modelo"] = None
         _estado["probado"] = _gemma["probado"] = 0.0
+        _espera_tarjeta()
         ok = bool(modelo()) and _viva()
         if not ok:
             _volver["fallo"] = time.time()

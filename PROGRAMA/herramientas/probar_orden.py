@@ -1,0 +1,120 @@
+# -*- coding: utf-8 -*-
+"""
+probar_orden.py - (29-dic, mejoras 3290 a 3292) El orden del día en una cámara con la fecha mal puesta y sin GPS, y que el análisis no deje
+tomas a medias si la IA grande se cae. Con tomas de mentira: sin IA, sin tarjeta y sin material. Sale con 1 si algo falla.
+
+    python PROGRAMA/herramientas/probar_orden.py
+"""
+import datetime
+import os
+import sys
+import tempfile
+import time
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(AQUI), "nucleo"))
+os.environ["TRAILER_DATOS"] = tempfile.mkdtemp(prefix="orden_")
+os.environ.update(TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_LIBERAR="0", CUDA_VISIBLE_DEVICES="-1")
+import rutas                                                          # noqa: E402,F401
+import analizar_material as am                                        # noqa: E402
+import metadatos                                                      # noqa: E402
+import reloj_visto                                                    # noqa: E402
+import vision_ia                                                      # noqa: E402
+
+MAL = []
+metadatos._tipo_evento = lambda: "boda"
+
+
+def ver(que, bien):
+    print("  %s %s" % ("bien" if bien else "MAL ", que))
+    if not bien:
+        MAL.append(que)
+
+
+def toma(hora, momento, etiquetas=(), clave="ninguno", frase="", reloj="corregido", **mas):
+    return dict({"tipo": "video", "nombre": "V%s.MP4" % hora.replace(":", ""), "ruta": "C:/nada/%s.MP4" % hora.replace(":", ""), "dur": 10.0,
+                 "hora": "2026-11-28T%s:00" % hora, "hora_camara": "2026-11-28T%s:00" % hora, "reloj": reloj, "der": {}, "momento": momento,
+                 "ia": {"v": 9, "momento": momento, "etiquetas": list(etiquetas), "escena": frase, "detalle": {"clave": clave, "que_pasa": frase}}}, **mas)
+
+
+print("== 3292: antes del viaje a la iglesia, preparativos")
+dia = [toma("14:%02d" % m, "MAQUILLAJE") for m in (47, 49, 55)] + \
+      [toma("15:03", "OTRO", ("novia", "exterior")), toma("15:08", "IGLESIA", ("novia",), "salida", "La novia sale del coche mientras un hombre la ayuda a bajar")] + \
+      [toma("15:29", "OTRO", ("exterior",))] + [toma("15:%02d" % m, "IGLESIA", ("bancas",)) for m in (32, 40, 50)] + [toma("16:20", "IGLESIA", ("altar",), "anillos")]
+n = am._antes_del_viaje(dia)
+ver("la camioneta frente a su casa es de los preparativos", n == 2 and [i["ia"]["momento"] for i in dia[3:5]] == ["MAQUILLAJE"] * 2)
+ver("lo que ya es de la iglesia no se toca", [i["ia"]["momento"] for i in dia[5:]] == ["OTRO"] + ["IGLESIA"] * 4)
+ver("otra vez no cambia nada", am._antes_del_viaje(dia) == 0)
+junto = [toma("14:%02d" % m, "MAQUILLAJE") for m in (47, 49, 55)] + [toma("14:58", "OTRO")] + [toma("15:0%d" % m, "IGLESIA", ("altar",)) for m in (1, 4, 7)]
+ver("sin un viaje claro (todo en la misma casa) no se toca", am._antes_del_viaje(junto) == 0)
+baile = [toma("14:%02d" % m, "MAQUILLAJE") for m in (47, 49, 55)] + [toma("15:10", "FIESTA")] + [toma("15:%02d" % m, "IGLESIA", ("altar",)) for m in (32, 40, 50)]
+baile[3]["ia"]["detalle"]["fase"] = "fiesta"
+ver("el baile de una cámara mal puesta no se vuelve «preparativos»", am._antes_del_viaje(baile) == 0)
+sin_hora = [dict(i, reloj="dudoso") for i in dia]
+ver("sin hora de fiar no se toca", am._antes_del_viaje(sin_hora) == 0)
+
+print("== 3292: la frase del coche antes de la boda")
+dia[4]["momento"] = "MAQUILLAJE"
+f = metadatos._lo_que_se_repite(dia[4], "La novia sale del auto mientras el novio la ayuda a bajar")
+ver("sube al auto, y el que maneja es un hombre: «%s»" % f, f == "La novia sube al auto mientras un hombre la ayuda a subir")
+dia[4]["der"]["pareja"] = ["novio"]
+f = metadatos._lo_que_se_repite(dia[4], "La novia y el novio viajan en un coche")
+ver("si su cara dice que es él, se queda: «%s»" % f, "el novio" in f)
+dia[-1]["ia"]["detalle"]["que_pasa"] = "Los novios salen del coche"
+ver("en la ceremonia no cambia", metadatos._lo_que_se_repite(dia[-1], "La novia sale del coche") == "La novia sale del coche")
+
+print("== 3291: una cámara con la fecha de otro año, en su orden")
+P = datetime.datetime.fromisoformat
+inicio = lambda i: P(i["hora_camara"])
+FASE = lambda h: "MAQUILLAJE" if h < 15.2 else "IGLESIA" if h < 17.2 else "FIESTA"
+
+
+def camara(corre_h, cada_min, desde=10.7, hasta=20.9):
+    out, h = [], desde
+    while h < hasta:
+        t = P("2026-11-28T00:00:00") + datetime.timedelta(hours=h)
+        out.append({"tipo": "video", "hora": t.isoformat(), "hora_camara": (t + datetime.timedelta(hours=corre_h)).isoformat(), "ia": {"momento": FASE(h)}})
+        h += cada_min / 60.0
+    return out
+
+
+dron = [{"tipo": "dron", "hora": "2026-11-28T%s:00" % h, "ia": {"momento": FASE(int(h[:2]) + int(h[3:]) / 60.0)}} for h in
+        ("13:25", "13:31", "13:32", "13:36", "15:50", "17:55", "17:56", "17:59", "20:22", "20:26", "20:30")]
+r = reloj_visto.por_fases(camara(6 - 24 * 354, 8), dron, inicio)
+error = abs((r or {}).get("off", 1e12) - (24 * 354 - 6) * 3600) / 60.0
+ver("corrida 353 días y 18 h: la pone a %.0f min de su hora" % min(error, 9999), error <= 60)
+t0 = time.time()
+r = reloj_visto.por_fases(camara(6 - 24 * 354, 0.5), dron * 90, inicio)
+error = abs((r or {}).get("off", 1e12) - (24 * 354 - 6) * 3600) / 60.0
+ver("con 1.200 tomas, a %.0f min y en %.1f s" % (min(error, 9999), time.time() - t0), error <= 60 and time.time() - t0 < 5)
+ver("con pocas tomas no se atreve", reloj_visto.por_fases(camara(5, 60), dron, inicio) is None)
+una = [dict(i, ia={"momento": "FIESTA"}) for i in camara(5, 8)]
+ver("si todo es fiesta no se atreve", reloj_visto.por_fases(una, dron, inicio) is None)
+
+print("== 3290: lo que la IA grande dejó sin mirar")
+am._clave = os.path.basename
+V, I, D = vision_ia.VERSION, vision_ia.INSTANTES_V, vision_ia.INSTANTES_DESDE_S
+cache = {"a": {"tipo": "video", "dur": D + 9.0, "ia": {"v": V, "instantes_v": I}}, "b": {"tipo": "video", "dur": D + 9.0, "ia": {"v": V}},
+         "c": {"tipo": "video", "dur": D + 9.0}, "d": {"tipo": "video", "dur": 1.0, "ia": {"v": V, "instantes_v": I}}, "e": {"tipo": "video", "dur": 9.0, "error": "x"}, "f": {"tipo": "foto"}}
+lista = [("foto" if k == "f" else "video", k) for k in cache]
+ver("la vista a medias y la no vista, y nada más", [r for _t, r in am._sin_mirar(cache, lista, vision_ia)] == ["b", "c"])
+hechas, dichos = [], []
+
+
+def _ver(c, _l, _log):
+    hechas.append(1)
+    for d in c.values():
+        if d["tipo"] == "video" and not d.get("error") and len(hechas) > 1:
+            d["ia"] = {"v": V, "instantes_v": I}
+
+
+vision_ia.que_vuelva, vision_ia.modo_vista, vision_ia.solo_grande, am._ver_con_ia = (lambda log=None: True), (lambda: "grande"), (lambda: True), _ver
+am._lo_que_quedo(cache, lista, dichos.append)
+ver("se intenta otra vez, y si vuelve a fallar, una más", len(hechas) == 2 and not am._sin_mirar(cache, lista, vision_ia))
+ver("y se dice cuántas eran", len(dichos) == 2 and "2 tomas" in dichos[0])
+hechas.clear()
+am._lo_que_quedo(cache, lista, dichos.append)
+ver("con todo mirado no se enciende nada", not hechas and len(dichos) == 2)
+
+print("TODO BIEN" if not MAL else "MAL: %d" % len(MAL))
+sys.exit(1 if MAL else 0)

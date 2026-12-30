@@ -71,6 +71,19 @@ class Guion:
             ("sala_a_inicio", 1300, lambda: w.tabs["Inicio"].click(), 1500),
         ]
         solo = [s for s in os.environ.get("CAP_GESTOS", "").split(",") if s]
+        # (29-dic, mejora 3280) poner algo en uso; solo si se piden por su nombre, y con CAP_PLANTILLAS=1 para que haya qué poner
+        if "empezar_luz" in solo:
+            gestos += [("empezar_luz", 0, self.soltar, 450), ("empezar_luz", 2600, None, 300)]
+        for g, que in (("isla_h", "horizontal"), ("isla_v", "vertical")):
+            if g in solo:
+                gestos += [(g, 0, lambda: w._poner_estilo("isla"), 1800), (g, 0, lambda q=que: self.en_isla(q), 3500), (g, 0, lambda q=que: self.en_isla(q, False), 1500),
+                           (g, 1500, lambda q=que: self.en_isla(q, True), 500)]
+        for g, tab, pag, antes, hacer in (
+                ("pasa_h", "Tráilers", None, "", "mover(1)"), ("usa_h", "Tráilers", None, "if (dato(focoVivo).usada) usar(focoVivo)", "usar(focoVivo)"),
+                ("usa_v", "Plantillas", 5, "QUITAR", "MARCAR"), ("ajuste", "Ajustes", None, "", "AJUSTE")):
+            if g in solo:
+                gestos += [(g, 0, lambda t=tab: w.tabs[t].click(), 2600), (g, 0, lambda a=antes: self.en_pagina(a), 1500),
+                           (g, 1500, lambda h=hacer: self.en_pagina(h), 500)]
         self.gestos = [g for g in gestos if not solo or g[0] in solo or (g[0] == "abre" and "abre" in solo)]
         if solo and "abre" not in solo:              # que las páginas en QML y las primeras fotos ya estén hechas
             self.gestos.insert(0, ("_espera", 0, None, 7000))
@@ -110,6 +123,49 @@ class Guion:
         finally:
             QThread.start = antes
 
+    def en_pagina(self, que):
+        """Hace `que` (QML) en la página que se ve; QUITAR, MARCAR y AJUSTE, pulsando la pieza de verdad."""
+        from PySide6.QtQml import QQmlExpression, qmlContext
+        from guion_vertical import buscar
+        pag = next((p for p in self.w.paginas_qml.values() if p.widget.isVisible()), None)
+        if pag is None or not que:
+            return
+        r = pag.raiz
+        if que in ("QUITAR", "MARCAR"):
+            b = buscar(r, "botonUsar")
+            if b is not None and (que == "MARCAR" or b.property("texto") == "En uso"):
+                b.clic.emit()
+            return
+        if que == "AJUSTE":
+            from PySide6.QtTest import QTest
+            from PySide6.QtCore import QPoint
+            pila = [r]
+            while pila:                          # la primera tarjeta apagada
+                it = pila.pop(0)
+                pila.extend(it.childItems())
+                if it.property("encendida") is False and it.property("fija") is False and it.isVisible():
+                    p = it.mapToScene(QPointF(it.width() * 0.4, it.height() * 0.4))
+                    QTest.mouseClick(pag.widget, Qt.LeftButton, Qt.NoModifier, QPoint(round(p.x()), round(p.y())))
+                    return
+            print("no hay ninguna apagada", flush=True)
+            return
+        e = QQmlExpression(qmlContext(r), r, que)
+        e.evaluate()
+        if e.hasError():
+            print("QML:", e.error().toString(), flush=True)
+
+    def en_isla(self, cual, usar=None):
+        """Isla: va a la página; con usar=False quita la que se mira y con True la pone, como sus botones."""
+        from PySide6.QtQml import QQmlExpression, qmlContext
+        isla = self.w.isla
+        if usar is None:
+            return isla._haz("ir", {"horizontal": "Tráilers", "vertical": "Plantillas"}[cual])
+        pag = {"horizontal": "ho", "vertical": "ve"}[cual]
+        e = QQmlExpression(qmlContext(isla.raiz), isla.raiz, ("%s.usa()" if usar else "if (%s.enUso) %s.usa()").replace("%s", pag))
+        e.evaluate()
+        if e.hasError():
+            print("QML:", e.error().toString(), flush=True)
+
     def terminar(self):
         w, c = self.w, os.path.join(self.salida, "VIDEO TERMINADO")
         os.makedirs(c, exist_ok=True)
@@ -141,6 +197,8 @@ class Guion:
         self.k += 1
         self._sigue_en = espera
         if not dura:
+            if hacer is not None:
+                hacer()
             QTimer.singleShot(espera, self.siguiente)
             return
         self.nombre, self.fotos = nombre, []

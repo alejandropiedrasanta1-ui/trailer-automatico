@@ -35,6 +35,9 @@ Item {
     readonly property bool _p34: typeof pulido !== "undefined" && !!pulido.m1034
     readonly property bool _p1036: typeof pulido !== "undefined" && !!pulido.m1036
     readonly property bool _p2832: typeof pulido !== "undefined" && !!pulido.m2832
+    readonly property bool _p3280: typeof pulido !== "undefined" && !!pulido.m3280
+    property bool _abierta: false                // (los primeros segundos el Inicio ya tiene su entrada: las cifras no saltan encima)
+    Timer { interval: 3500; running: true; onTriggered: raiz._abierta = true }
     property bool contando: false   // (mejora 1035) Python: la sala aún cuenta lo que trae cada carpeta
     readonly property bool _espera: contando && typeof pulido !== "undefined" && !!pulido.m1035
     property int invitarN: 0        // (mejora 1036) barra_qml.invitar() lo sube al entrar al Inicio
@@ -176,7 +179,7 @@ Item {
             Connections {
                 target: raiz
                 function onConEmpezarChanged() {
-                    if (raiz.conEmpezar && raiz._p34 && !raiz._quieto && raiz.activa) latidoE.restart()
+                    if (raiz.conEmpezar && raiz._p34 && !raiz._quieto && raiz.activa) { latidoE.restart(); if (raiz._p3280) filoE.da(420) }
                     else { latidoE.stop(); empezar.latidoS = 1 }
                 }
             }
@@ -184,6 +187,10 @@ Item {
                 PauseAnimation { duration: 520 }
                 NumberAnimation { target: empezar; property: "latidoS"; to: 1.05; duration: 220; easing.type: Easing.InOutQuad }
                 NumberAnimation { target: empezar; property: "latidoS"; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+            // (29-dic, mejora 3280) listo para empezar: una luz le da la vuelta al abrirse y, mientras espera, otra cada 7 s
+            Filo { id: filoE; anchors.fill: empezar; radio: height / 2; vivo: raiz.activa && raiz.conEmpezar; aire: Math.max(4, raiz._margenDer + 2); linea: Math.max(2, raiz.tam * 0.12); dura: 900
+                scale: empezar.scale * empezar.latidoS; visible: raiz._p3280 }
+            Timer { interval: 7000; repeat: true; running: raiz._p3280 && raiz.conEmpezar && raiz.activa && !raiz._quieto && !raiz._espera; onTriggered: filoE.da() }
             Rectangle {
                 id: empezar
                 implicitWidth: filaE.implicitWidth + raiz.tam * 2.6
@@ -278,6 +285,11 @@ Item {
                     Rectangle {
                         height: Math.round(raiz.tam * 1.18); width: Math.max(height, cf.implicitWidth + raiz.tam * 0.56); radius: height / 2
                         color: Qt.rgba(1, 1, 1, 0.11)
+                        // (29-dic, mejora 3280) al cambiar lo que va a salir, las cifras nacen una tras otra
+                        Component.onCompleted: if (raiz._p3280 && raiz._abierta && raiz.activa && !raiz._quieto) { scale = 0; nace.start() }
+                        SequentialAnimation on scale { id: nace; running: false
+                            PauseAnimation { duration: 40 + 60 * index }
+                            NumberAnimation { from: 0; to: 1; duration: 320; easing.type: Easing.OutBack; easing.overshoot: 2.4 } }
                         Text { id: cf; anchors.centerIn: parent; text: modelData; color: "#D5DDDF"; font.features: ({ "tnum": 1 })
                             font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.68); font.weight: Font.DemiBold }
                     }

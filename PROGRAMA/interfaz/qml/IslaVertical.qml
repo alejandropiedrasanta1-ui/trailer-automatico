@@ -114,6 +114,14 @@ IslaPagina {
             Accessible.ignored: true             // (para el teclado y el lector, cada una es su teléfono de abajo: hacen lo mismo, y salía dos veces)
         }
     }
+    // ---- (29-dic, mejora 3280) al ponerla en uso, una luz le da la vuelta desde abajo
+    property string _mirada: ""
+    readonly property string _cual: String(pl.nombre || "")
+    on_CualChanged: Qt.callLater(function () { if (v) v._mirada = v._cual })
+    onEnUsoChanged: if (enUso && vive && !recorta && _mirada === _cual && _cual !== "") { filoV.da(); barreV.da(280) }
+    Item { x: i.ex(180); y: i.ey(100); width: 340 * k; height: 604 * k; z: 23
+        Item { anchors.fill: parent; anchors.margins: 18 * k; Barrido { id: barreV; anchors.fill: parent; vivo: v.vive; luz: "white"; fuerza: 0.26 } }
+        Filo { id: filoV; anchors.fill: parent; radio: 64 * k; vivo: v.vive; uno: "white"; dos: "white"; linea: Math.max(2, 3.4 * k) } }
     // ---- cómo corta, sobre la elegida
     IslaLlega { pg: v; n: 1; z: 22; opacity: f * v._f(1080, 1290); x: i.ex(212); y: i.ey(664); width: 276 * k; height: 22 * k
         IslaPlantillaRegla { id: regla; anchors.fill: parent; k: v.k; baja: 9; alta: 15; bola: 10; vivo: v.vive; plantilla: v.hay ? v.pl : v.muestra } }

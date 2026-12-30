@@ -50,11 +50,14 @@ def sonda(ruta):
     """Lo que dice el archivo de su video (un ffprobe por archivo): ancho y alto GUARDADOS, giro, ritmos, color, codigo."""
     if ruta in _SONDA:
         return _SONDA[ruta]
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                        "stream=codec_type,codec_name,profile,width,height,avg_frame_rate,r_frame_rate,pix_fmt,color_range,"
-                        "color_space,color_transfer,color_primaries,start_time,nb_frames,bit_rate:stream_side_data=rotation:"
-                        "stream_tags=timecode:format=duration:format_tags=timecode", "-of", "json", ruta], capture_output=True,
-                       timeout=60, creationflags=rutas.SIN_VENTANA)
+    pide = ["ffprobe", "-v", "error", "-show_entries",
+            "stream=codec_type,codec_name,profile,width,height,avg_frame_rate,r_frame_rate,pix_fmt,color_range,"
+            "color_space,color_transfer,color_primaries,start_time,nb_frames,bit_rate:stream_side_data=rotation:"
+            "stream_tags=timecode:format=duration:format_tags=timecode", "-of", "json", ruta]
+    try:
+        r = subprocess.run(pide, capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+    except subprocess.TimeoutExpired:            # (29-dic, VISTO en un 30 min: con el disco a tope, dos tomas quedaron sin dejar firmes por esto)
+        r = subprocess.run(pide, capture_output=True, timeout=180, creationflags=rutas.SIN_VENTANA)
     j = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
     v = next((x for x in j.get("streams") or [] if x.get("codec_type") == "video"), {})
     tcs = [(x.get("tags") or {}).get("timecode") for x in (j.get("streams") or []) + [j.get("format") or {}]]

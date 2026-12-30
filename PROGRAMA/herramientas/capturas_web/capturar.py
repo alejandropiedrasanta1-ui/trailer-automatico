@@ -30,6 +30,7 @@ APARTE = {"vertical": "guion_vertical", "popups": "guion_popups",   # (21-dic) p
           "horizontal": "guion_horizontal",                         # (21-dic) la página Horizontal (Tráilers, Videos largos)
           "movimiento": "guion_movimiento",     # (24-dic) cada gesto cuadro a cuadro: mov_<gesto>.jpg (CAP_GESTOS=…)
           "licencia": "guion_licencia",         # (24-dic) la prueba gratis y la clave: el anillo, su vuelo y la clave
+          "es_boda": "guion_es_boda",         # (29-dic) «¿Es una boda?»: un «Otro» cuya carpeta dice BODA
           "liberar": "guion_liberar",           # (24-dic) «¿Libero 112 GB de C:?»: que pregunte y haga lo que se le contesta
           "atras": "guion_atras",               # (25-dic) «¿Traigo lo que quedó en D:?», de una carpeta donde se dejó a medias la instalación
           "isla_abre": "guion_isla_abre",       # (25-dic) abrir con Isla ya elegida (TRAILER_ESTILO=isla): sin destello de la de siempre

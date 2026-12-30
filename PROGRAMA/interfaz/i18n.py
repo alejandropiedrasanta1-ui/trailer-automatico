@@ -75,6 +75,8 @@ EN = {
     "El programa hace el video; DaVinci lo abre para editar.": "The program makes the video; DaVinci opens it for editing.",
     "El programa hace el video; Premiere lo abre para editar.": "The program makes the video; Premiere opens it for editing.",
     "El programa hace el video. Con DaVinci (gratis) o Premiere, además lo editas.": "The program makes the video. With DaVinci (free) or Premiere you can also edit it.",
+    "Ya está armando con ese tipo. Cámbialo al terminar.": "It is already building with that type. Change it when it finishes.",
+    "¿Es una boda?": "Is it a wedding?", "¿Son XV años?": "Is it a quinceañera?",
     "Boda": "Wedding", "XV años": "Quinceañera", "Sí": "Yes", "No": "No", "Cerrar": "Close", "Listo": "Done", "Copiar": "Copy", "Borrar": "Delete", "Liberar": "Free up", "Quitarlo": "Remove it", "Traerlo": "Bring it back",
     "Abrir videos terminados": "Open finished videos", "cosa para revisar": "thing to review", "cosas para revisar": "things to review",
     # (25-dic) el estilo «Isla»

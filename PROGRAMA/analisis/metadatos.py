@@ -659,6 +659,13 @@ def _lo_que_se_repite(item, frase):
     if item.get("momento") == "MAQUILLAJE" and (ia.get("en_casa") or d.get("lugar_es") == "Casa"):
         frase = re.sub(r"\b(?:sale|baja)(n?) de (una?|la|el) (?=(?:camioneta|auto|autom[oó]vil|carro|coche|veh[ií]culo|limusina)\b)",
                        r"sube\1 a \2 ", frase, flags=re.I).replace(" a el ", " al ")
+        if _mejora(3292):                                # (29-dic, VISTO en la boda 72: «sale del coche», «la ayuda a bajar» y el que maneja, «el novio»)
+            coche = r"(?:camioneta|auto|autom[oó]vil|carro|coche|veh[ií]culo|limusina)\b"
+            frase = re.sub(r"\b(?:sale|baja)(n?) del (?=" + coche + ")", r"sube\1 al ", frase, flags=re.I)
+            if re.search(r"\bsuben? al? ", frase, re.I):
+                frase = re.sub(r"\bayuda(n?) a bajar\b", r"ayuda\1 a subir", frase, flags=re.I)
+            if re.search(r"\b" + coche, frase, re.I) and re.search(r"\bnovia\b", frase, re.I) and "novio" not in (d.get("pareja") or ()):
+                frase = re.sub(r"\bel novio\b", "un hombre", re.sub(r"\bal novio\b", "a un hombre", frase, flags=re.I), flags=re.I)
     dicho = [str(v[1]).lower() for v in (ia.get("instantes_dicho") or {}).values() if isinstance(v, (list, tuple)) and len(v) > 1]
     if not dicho:
         return frase

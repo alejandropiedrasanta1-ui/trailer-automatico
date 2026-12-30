@@ -91,6 +91,7 @@ Item {
         return t.toLowerCase().replace(/(^|\s)\S/g, function (m) { return m.toUpperCase() }).replace(/(^|\s)Xv(?=\s|$)/g, "$1XV")
                 .replace(/^Automatico(?=\s|$)/, _p2833 ? "Automático" : "Automatico") }
     readonly property bool _p2833: typeof pulido !== "undefined" && !!pulido.m2833
+    readonly property bool _p3280: typeof pulido !== "undefined" && !!pulido.m3280
     // (mejora 2833, VISTO: «25 s» al lado de su portada, que dice «24 S»: 24,5 redondeado de dos maneras)
     function reloj(s) { s = Math.round((s || 0) - (_p2833 ? 0.01 : 0)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + s % 60 }
     function iconoOpcion(k) { return k === "plantillas_texto" ? "texto" : (k === "plantillas_destellos" ? "brillo" : "capas") }
@@ -352,8 +353,16 @@ Item {
                         visible: opacity > 0.004
                         onTocar: { carrusel.enfocar(); if (centro) raiz.accion("marcar", modelData.nombre); else carrusel.ir(index) }
                         onPasar: (paso) => carrusel.ir(carrusel.currentIndex + paso)
+                        onUsadaChanged: if (_lista && usada && centro && raiz._p3280 && raiz.activa && raiz.ent >= 1 && !raiz._quieto) mazo.celebra(modelData)
                     }
                 }
+                // (29-dic, mejora 3280) AL PONERLA EN EL VIDEO: la luz le da la vuelta desde abajo, la palomita estalla al pasar por ella, un
+                // brillo la cruza y su copia vuela a su renglón de «en tu evento»
+                function celebra(o) { filoV.da(); barreV.da(300); chispaV.da(390); vuelo.sale(o) }
+                Item { z: 210; anchors.fill: parent
+                    Item { anchors.fill: parent; anchors.margins: px(10); Barrido { id: barreV; anchors.fill: parent; vivo: raiz.activa; dura: 900 } }
+                    Filo { id: filoV; anchors.fill: parent; radio: px(33); vivo: raiz.activa; uno: "#5DD696"; dos: "#F2FFF8"; linea: Math.max(1.6, px(3)) }
+                    Estallido { id: chispaV; x: parent.width - px(38) - width / 2; y: px(38) - height / 2; width: px(280); height: width; vivo: raiz.activa; uno: "#5DD696"; dos: "#F2FFF8" } }
             }
             // pasar: ‹ · · ▬ · › (un punto por carta; en verde, las que están en uso; clic = ir)
             Item {
@@ -432,6 +441,17 @@ Item {
                     width: filas.width; height: filas.alta
                     readonly property bool mirada: index === carrusel.currentIndex
                     readonly property bool usada: raiz.marcadas.indexOf(modelData.nombre) >= 0
+                    // (29-dic, mejora 3280) recién puesta, su renglón se enciende y su foto salta: cuando llega la que vuela, o una tras otra con «Todas»
+                    property bool _nacio: false
+                    property alias miniatura: chica
+                    Component.onCompleted: _nacio = true
+                    onUsadaChanged: if (_nacio && usada && raiz._p3280 && raiz.activa && raiz.ent >= 1 && !raiz._quieto) { luceP.duration = mirada && carrusel.visible ? vuelo.dura + vuelo.espera - 60 : 45 * Math.min(10, index); luce.restart() }
+                    SequentialAnimation { id: luce
+                        PauseAnimation { id: luceP; duration: 0 }
+                        ParallelAnimation {
+                            SequentialAnimation { NumberAnimation { target: brilloF; property: "opacity"; to: 0.20; duration: 90 } NumberAnimation { target: brilloF; property: "opacity"; to: 0; duration: 620; easing.type: Easing.OutQuad } }
+                            SequentialAnimation { NumberAnimation { target: chica; property: "scale"; to: 1.16; duration: 110; easing.type: Easing.OutQuad } NumberAnimation { target: chica; property: "scale"; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.4 } } } }
+                    Rectangle { id: brilloF; anchors.fill: parent; radius: px(23); antialiasing: true; color: "#5DD696"; opacity: 0; visible: opacity > 0.004 }
                     Rectangle { anchors.fill: parent; radius: px(23); antialiasing: true
                         color: Qt.rgba(1, 1, 1, fila.mirada ? 0.085 : (zonaFila.containsMouse ? 0.06 : 0.03))
                         Behavior on color { ColorAnimation { duration: 180 } } }
@@ -488,6 +508,35 @@ Item {
                 Pildora { objectName: "agregar"; ancho: pie.width; alto: px(62); letra: px(24); mas: true; texto: qsTr("Agregar")
                     onClic: raiz.accion("agregar", 0) }
             }
+        }
+
+        // (29-dic, mejora 3280) la copia que vuela de la baraja a su renglón: un arco corto, y se hace del tamaño de la miniatura
+        Item { id: vuelo
+            property real t: 1
+            property int espera: 330
+            property int dura: 520
+            property var de: [0, 0]
+            property var a: [0, 0, 1]
+            property string que: ""
+            function sale(o) { var r = filas.itemAtIndex(carrusel.currentIndex); if (!r || !o.portada) return
+                var c = r.miniatura.mapToItem(lienzo, r.miniatura.width / 2, r.miniatura.height / 2)
+                if (c.y < filas.y || c.y > filas.y + filas.height) return      // (su renglón no está a la vista)
+                que = o.portada; de = [carrusel.x + mazo.width / 2, carrusel.y + mazo.height / 2]; a = [c.x, c.y, r.miniatura.width / width]; vuela.restart() }
+            Connections { target: raiz; function onActivaChanged() { if (!raiz.activa) { vuela.stop(); vuelo.t = 1 } } }
+            SequentialAnimation { id: vuela
+                PropertyAction { target: vuelo; property: "t"; value: 0 }
+                PauseAnimation { duration: vuelo.espera }
+                ParallelAnimation {
+                    NumberAnimation { target: vuelo; property: "opacity"; from: 0; to: 1; duration: 110 }
+                    NumberAnimation { target: vuelo; property: "t"; from: 0; to: 1; duration: vuelo.dura; easing.type: Easing.InOutQuad } } }
+            z: 60; width: px(240); height: Math.round(width * 16 / 9); visible: t > 0 && t < 1
+            x: de[0] + (a[0] - de[0]) * t - width / 2; y: de[1] + (a[1] - de[1]) * t - px(110) * Math.sin(Math.PI * t) - height / 2
+            readonly property real k0: 0.66 * mazo.width / Math.max(1, width)      // (sale de dentro de la carta: no tapa la palomita que cae en su esquina)
+            scale: k0 + (a[2] - k0) * t; rotation: 9 * Math.sin(Math.PI * t)
+            Rectangle { anchors.fill: parent; anchors.margins: -px(3); radius: px(21); color: "#F2FFF8"; antialiasing: true; opacity: 0.85 }
+            Item { anchors.fill: parent; layer.enabled: vuelo.visible; layer.effect: MultiEffect { maskEnabled: true; maskSource: formaV }
+                Image { anchors.fill: parent; source: vuelo.que; fillMode: Image.PreserveAspectCrop; asynchronous: true } }
+            Item { id: formaV; anchors.fill: parent; layer.enabled: vuelo.visible; visible: false; Rectangle { anchors.fill: parent; radius: px(18); antialiasing: true } }
         }
     }
 
@@ -678,8 +727,13 @@ Item {
 
         // al elegirla (no al abrir la pagina): salto, aro y palomita
         property bool _lista: false
-        Component.onCompleted: _lista = true
-        onUsadaChanged: if (_lista && !raiz._quieto && !mini) { if (usada) elegida.restart(); else soltada.restart() }
+        Component.onCompleted: { _lista = true; puesta = usada }
+        property bool puesta: false      // (mejora 3280) la palomita cae cuando la luz del borde pasa por ella; al quitarla, se va ya
+        Timer { id: cae; interval: 300; onTriggered: c.puesta = c.usada }
+        onUsadaChanged: {
+            if (_lista && !raiz._quieto && !mini) { if (usada) elegida.restart(); else soltada.restart() }
+            if (_lista && usada && centro && raiz._p3280 && raiz.ent >= 1 && !raiz._quieto) cae.restart(); else { cae.stop(); puesta = usada }
+        }
         SequentialAnimation { id: elegida
             NumberAnimation { target: cuerpo; property: "scale"; to: 1.04; duration: 140; easing.type: Easing.OutQuad }
             NumberAnimation { target: cuerpo; property: "scale"; to: 1.0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
@@ -706,7 +760,7 @@ Item {
                 ParallelAnimation { id: abre
                     NumberAnimation { target: aro; property: "scale"; from: 1.0; to: 1.08; duration: 620; easing.type: Easing.OutCubic }
                     NumberAnimation { target: aro; property: "opacity"; from: 0.85; to: 0; duration: 620; easing.type: Easing.OutQuad } }
-                Connections { target: elegida; function onStarted() { abre.restart() } }
+                Connections { target: elegida; function onStarted() { if (!raiz._p3280) abre.restart() } }      // (con la 3280, la luz del borde)
             }
 
             // la foto, con las esquinas redondas de verdad
@@ -749,7 +803,7 @@ Item {
                 x: parent.width - width - px(16); y: px(16)
                 width: px(44); height: width; radius: width / 2; antialiasing: true
                 color: "#5DD696"
-                scale: c.usada ? 1 : 0.4; opacity: (c.usada ? 1 : 0) * Math.max(0, Math.min(1, (0.66 - c.oscuro) / 0.14)) * (1 - c.oscuro * 0.5)
+                scale: c.puesta ? 1 : 0.4; opacity: (c.puesta ? 1 : 0) * Math.max(0, Math.min(1, (0.66 - c.oscuro) / 0.14)) * (1 - c.oscuro * 0.5)
                 Behavior on opacity { enabled: c.oscuro < 0.004; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: 380; easing.type: raiz._quieto ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 2.6 } }
                 Image { anchors.centerIn: parent; width: px(26); height: width

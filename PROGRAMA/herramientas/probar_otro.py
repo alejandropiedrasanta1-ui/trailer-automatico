@@ -201,6 +201,78 @@ def elegir():
     di(all(e is not None and not e["t"].v["borrosa"] for e in sin), "sin la IA que mide el parecido, elige por lo bien que se ve")
 
 
+def juez():
+    """(29-dic, mejoras 3270 y 3271) Lo que el juez da por malo cede a otra toma, sin repetir trozo ni dejar huecos; y el nombre que dice boda."""
+    import armar_ref
+    import elegir_otro as eo
+    import otro
+    rnd = random.Random(3)
+    items, _h, _e, _c = _tomas_inventadas(rnd, ["futbol", "playa", "cocina", "desfile"], 5)
+
+    class Plan:
+        def vista(self, v):
+            return eo.vista(v, 22.0)[:2]
+    huecos = [{"ini": 2.0 * k, "fin": 2.0 * k + 2.0, "dur": 2.0, "entra": "corte"} for k in range(12)]
+
+    def armar():
+        rep = eo.Reparto(armar_ref, Plan(), [eo._Toma(v, Plan(), False, armar_ref.VERTICAL_ESCALA) for v in items], huecos, {"nombre": "PRUEBA"})
+        rep.repartir()
+        return rep
+    rep = armar()
+    tapadas = {rep.elegido[k]["t"].ruta for k in (2, 5, 9)}
+    antes = list(rep.elegido)
+    r = rep.con_el_juez(lambda e, _d, _r: "algo delante" if e["t"].ruta in tapadas else "", {0})
+    malos = [k for k, e in enumerate(antes) if k and e["t"].ruta in tapadas]
+    di(r["vistos"] == 11 and r["malos"] == len(malos), "mira los 11 planos (la intro no) y encuentra los %d tapados" % len(malos))
+    di(r["cambiados"] == len(malos) and not any(e["t"].ruta in tapadas for e in rep.elegido[1:]), "los %d ceden a otra toma" % len(malos))
+    di(all(rep.elegido[k] is antes[k] for k in range(12) if k not in malos), "los demás, donde estaban")
+    van = rep.elegido
+    di(not any(a["t"] is b["t"] and a["x"] < b["x"] + 1.95 and b["x"] < a["x"] + 1.95 for i, a in enumerate(van) for b in van[i + 1:]), "ningún trozo dos veces")
+    rep = armar()
+    antes = list(rep.elegido)
+    r = rep.con_el_juez(lambda *_a: "oscura")
+    di(rep.elegido == antes and len(r["quedan"]) == 12, "si todo es malo, se queda lo que había: ni un hueco vacío")
+    b62 = [r"D:\BODA 62 - 14 NOV 2026\03 VIDEO ORIGINAL\DRON", r"D:\BODA 62 - 14 NOV 2026\02 FOTOS EDITADAS"]
+    di(otro.fiesta_de(otro.carpetas_de_arriba(b62)) == "boda" and otro.fiesta_de(["BODA 2026-11-14"]) == "boda" and otro.fiesta_de(["XV_Ana"]) == "xv",
+       "la carpeta de arriba o el nombre dicen boda y XV")
+    di(not any(otro.fiesta_de(x) for x in (["Torneo de futbol"], ["VIDEO 2026-11-14"], ["Bodas y XV"], [None], ["boda", "xv"], ["Bodega"])),
+       "un torneo, una bodega o las dos cosas a la vez: no se pregunta")
+
+
+def relojes():
+    import otro
+    def t(dia, hora, reloj, foto=False, camara_dia=None, **mas):
+        return dict({"tipo": "foto" if foto else "video", "nombre": "%s %s" % (dia, hora), "hora": "%sT%s:00" % (dia, hora), "reloj": reloj,
+                     "hora_camara": "%sT%s:00" % (camara_dia or dia, hora), "origen_hora": "exif"}, **mas)
+    malo = [t("2026-11-14", "%02d:10" % h, "ok") for h in range(10, 22)] + \
+           [t("2026-11-14", "%02d:20" % h, "corregido", True, "2018-12-02") for h in range(10, 22)]
+    otro.ordenar(malo)
+    di(all(any(i["momento"] == m and i["tipo"] == "video" for i in malo) and any(i["momento"] == m and i["tipo"] == "foto" for i in malo) for m in otro.MOMENTOS),
+       "una cámara que marca 2018 queda entre las demás: hay videos y fotos en el inicio, el medio y el final")
+    viaje = [t("2026-11-14", "10:00", "ok")] + [t("2026-11-14", "11:%02d" % d, "corregido", False, "2026-11-%02d" % d) for d in range(10, 20)]
+    otro.ordenar(viaje)
+    di([i["hora"][:10] for i in viaje[1:]] == ["2026-11-%02d" % d for d in range(10, 20)], "un viaje de diez días conserva sus días")
+    solas = [t("2026-11-14", "%02d:00" % h, "corregido", False, "2018-12-02") for h in range(5)]
+    otro.ordenar(solas)
+    di(all(i["hora"].startswith("2018") for i in solas), "si ninguna está en hora, como antes")
+    poner_tipo("otro")
+    si = otro.activo()
+    import builtins
+    abre = builtins.open
+
+    def ocupado(ruta, *a, **k):
+        if str(ruta) == str(rutas.ESTADO):
+            raise PermissionError(13, "ocupado")
+        return abre(ruta, *a, **k)
+    os.utime(rutas.ESTADO)
+    builtins.open = ocupado
+    try:
+        sigue = otro.activo()
+    finally:
+        builtins.open = abre
+    di(si and sigue, "con el estado ocupado por otro proceso, sigue siendo un «Otro»")
+
+
 def plantillas():
     import motor
     import plantilla_ref as pr
@@ -276,7 +348,7 @@ def herencia():
         am._de_nuevo_con_la_grande, am._clave, via.modo_vista, via.modelo, via.en_gpu = guarda
 
 
-PARTES = {"herencia": herencia, "textos": textos, "preguntas": preguntas, "plantillas": plantillas, "elegir": elegir, "cortes": cortes}
+PARTES = {"herencia": herencia, "textos": textos, "preguntas": preguntas, "plantillas": plantillas, "relojes": relojes, "elegir": elegir, "juez": juez, "cortes": cortes}
 
 
 def main():

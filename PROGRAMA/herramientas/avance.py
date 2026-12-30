@@ -28,12 +28,9 @@ MARCAS = (("IA: primera vista", "La IA local mira"), ("IA: cuadro por cuadro", "
 
 def ruta_registro():
     """(18-nov) El registro MAS RECIENTE: el del codigo (PROGRAMA/datos o TRAILER_DATOS) o el del programa instalado
-    (%LOCALAPPDATA%/TrailerAutomatico, Mac: ~/Library/Application Support/TrailerAutomatico). Antes solo leia el del
+    (rutas.datos_instalado: su casa, o donde estaba antes de tenerla). Antes solo leia el del
     codigo y daba como actual una corrida de hace 13 horas mientras el instalado armaba."""
-    casa = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TrailerAutomatico")
-    if sys.platform == "darwin":
-        casa = os.path.expanduser("~/Library/Application Support/TrailerAutomatico")
-    rutas_ = [os.path.join(d, "registro", "registro.log") for d in (rutas.DATOS, casa)]
+    rutas_ = [os.path.join(d, "registro", "registro.log") for d in (rutas.DATOS, rutas.datos_instalado())]
     hay = [r for r in rutas_ if os.path.exists(r)]
     return max(hay, key=os.path.getmtime) if hay else rutas_[0]
 

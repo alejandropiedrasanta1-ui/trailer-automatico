@@ -2740,6 +2740,29 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3293, "En un «Otro», una cámara sin poner en hora no manda", True,
+          "(29-dic, VISTO en una boda armada como «Otro»: una cámara que marcaba 2018 dejaba sus 728 fotos antes que todos los videos) si la fecha de una "
+          "cámara queda a más de 60 días de las que están en hora, se usa la hora corregida. Un viaje de varios días sigue igual. Apagada, como antes")
+registrar(3292, "Antes del viaje a la iglesia, preparativos", True,
+          "(29-dic, VISTO en una boda: la novia con la camioneta frente a su casa era «ceremonia») en una cámara sin GPS, el rato más largo sin grabar "
+          "entre la casa y la iglesia es el viaje, y lo de antes es de los preparativos. Apagada, como antes")
+registrar(3291, "Una cámara sin hora conserva su orden", True,
+          "(29-dic, VISTO en una boda: 105 tomas sin sonido y con la fecha de otro año se repartían a ciegas, y la salida de la iglesia era una «entrada») "
+          "si ni lo visto ni el sonido dicen la hora, se busca por lo que pasa en cada toma: preparativos, ceremonia y fiesta. Es aproximada, pero en su "
+          "orden. Apagada, como antes")
+registrar(3290, "Si la IA grande se cae, el análisis la espera", True,
+          "(29-dic, VISTO: se cayó unos segundos y 133 tomas quedaron a medias, con el análisis dado por completo) se espera a que la tarjeta suelte "
+          "la memoria, se enciende otra vez y, antes de acabar, mira lo que quedó. Así no se vuelve a analizar al armar. Apagada, como antes")
+registrar(3280, "Más movimiento en las demás páginas", True,
+          "(29-dic, la persona: «sigue mejorando los motions») sin cambiar ninguna página: al poner una plantilla en uso, una luz le da la vuelta desde el botón, "
+          "la palomita cae y estalla y, en Vertical, su copia vuela a la lista del evento; en Horizontal los bloques del ritmo saltan a su compás; al "
+          "encender un ajuste, la luz rodea su tarjeta; y «Empezar» llama cada 7 s. En los dos estilos. Apagada, como antes")
+registrar(3271, "Un «Otro» que parece una boda, se pregunta", True,
+          "(29-dic, VISTO: la boda 62 se armó como «Otro», sin votos, anillos ni primer baile) si la carpeta o el nombre del evento dicen boda o XV y el "
+          "tipo es «Otro», al empezar se pregunta una vez. Y el tipo se lee también de la carpeta de arriba. Apagada, como antes")
+registrar(3270, "El juez también mira los tráilers de un «Otro»", True,
+          "(29-dic) en un evento «Otro» los tráilers se armaban sin que el juez mirara lo elegido. Ahora lo mira, y lo que tapa alguien, está oscuro o "
+          "borroso cede a otra toma. Apagada, como antes")
 registrar(3260, "Más movimiento en la página del trabajo", True,
           "(29-dic, la persona: «solo pule la actual con más motions») la misma página, con más vida: un estallido en cada paso hecho, en cada video armado y "
           "en cada hallazgo, una luz que corre por la barra y por el aro, las cifras que saltan, la toma que baja a su sitio en la línea y el final con chispas. "

@@ -353,6 +353,52 @@ def corrimiento(cs, rs, inicio, clave, log=None):
             "nota": round(float(v[k]), 2)}, True
 
 
+FASES = ("MAQUILLAJE", "IGLESIA", "FIESTA")
+FASES_MIN, FASES_CERCA_S, FASES_LEJOS_S = 20, 2700.0, 5400.0      # tomas con su momento visto; a cuánto cuenta una vecina; qué es «otra respuesta»
+FASES_NOTA, FASES_MARGEN = 0.08, 0.08
+FASES_TOPE = 300                         # tomas que se comparan por lado, repartidas (1.500 contra 1.500 en tres días tardaban 62 s, en cada armado)
+
+
+def por_fases(cs, rs, inicio):
+    """(29-dic, mejora 3291; VISTO en la boda 72: 105 tomas sin sonido y solo 11 del dron para comparar) El corrimiento APROXIMADO de un
+    reloj que corre bien, cuando ni lo visto ni el sonido lo aclaran: aquel con el que los preparativos, la ceremonia y la fiesta de esa
+    cámara (lo que vio la IA) caen junto a los de las que están en hora. De los igual de buenos, uno de horas justas (otro huso) o el del
+    medio. MEDIDO en la boda 62, con su hora sabida: de 16 a 74 min de error; en la 72, 6 h justas. No da el minuto, pero deja a la
+    cámara EN SU ORDEN: sin esto sus tomas se repartían parejas y la salida de la iglesia era una «entrada». None si no está claro."""
+    import numpy as np
+
+    def fase(i):
+        m = (i.get("ia") or {}).get("momento")
+        return FASES.index(m) if m in FASES else None
+    a = [(_seg(inicio(c)), fase(c)) for c in cs if c.get("tipo") != "foto"]
+    b = [(_seg(datetime.datetime.fromisoformat(str(r["hora"])[:19])), fase(r)) for r in rs]
+    todas = len(a)
+    a, b = [x for x in a if x[1] is not None], [x for x in b if x[1] is not None]
+    if len(a) < max(FASES_MIN, 0.6 * todas) or len(b) < REFS_MIN or len({f for _t, f in a}) < 2 or len({f for _t, f in b}) < 2:
+        return None
+    a, b = [x if len(x) <= FASES_TOPE else [x[int(k * len(x) / FASES_TOPE)] for k in range(FASES_TOPE)] for x in (sorted(a), sorted(b))]
+    ta, fa = np.array([x[0] for x in a]), np.array([x[1] for x in a])
+    tb, fb = np.array([x[0] for x in b]), np.array([x[1] for x in b])
+    igual = (fa[:, None] == fb[None]).astype(float)
+    o = np.arange(tb.min() - ta.max(), tb.max() - ta.min(), 300.0)
+    v = np.empty(len(o))
+    for k, x in enumerate(o):
+        w = np.clip(1.0 - np.abs(ta[:, None] + x - tb[None]) / FASES_CERCA_S, 0.0, None)
+        t = w.sum(1)
+        v[k] = np.where(t > 0, 2.0 * (w * igual).sum(1) / np.maximum(t, 1e-9) - 1.0, 0.0).mean()
+    k = int(v.argmax())
+    lejos = v[np.abs(o - o[k]) >= FASES_LEJOS_S]
+    margen = float(v[k] - lejos.max()) if len(lejos) else 9.0
+    if v[k] < FASES_NOTA or margen < FASES_MARGEN:
+        return None
+    buenos = o[(v >= v[k] - 0.05) & (np.abs(o - o[k]) < FASES_LEJOS_S)]
+    medio = float((buenos.min() + buenos.max()) / 2.0)
+    justa = round(medio / 3600.0) * 3600.0
+    if buenos.min() - 900.0 <= justa <= buenos.max() + 900.0:
+        medio = justa
+    return {"off": medio, "por": "fases", "nota": round(float(v[k]), 2), "margen": round(margen, 2)}
+
+
 def _relojes(g, inicio):
     """Los archivos de una cámara, separados por reloj: más de SEPARA_H sin grabar = otra tarjeta u otro día."""
     g = sorted(g, key=lambda i: (inicio(i), i.get("nombre") or ""))
@@ -394,6 +440,8 @@ def poner_en_hora(items, grupos, confianza, inicio, clave, log=None):
                 r, listo = corrimiento(cs, rs, inicio, clave, log)
                 if listo:
                     _guardar_memoria(f, r)
+            if (not r or r.get("off") is None) and _activa(3291):
+                r = por_fases(cs, rs, inicio)        # (aproximado: en su orden, aunque no al minuto)
             if not r or r.get("off") is None:
                 continue
             marcaba = str(cs[0].get("hora_camara"))[:10]
@@ -405,6 +453,7 @@ def poner_en_hora(items, grupos, confianza, inicio, clave, log=None):
                           "verdad, de %s a %s, %s." % (
                               camara, marcaba, len(cs), cs[0]["hora"][11:16], cs[-1]["hora"][11:16],
                               "por el sonido que grabó a la vez que las otras cámaras" if r["por"] == "sonido" else
+                              "más o menos, por lo que pasa en cada una" if r["por"] == "fases" else
                               "por lo que se ve al lado de las otras cámaras"))
     return avisos + (_afinar(grupos, confianza, inicio, clave, memoria, puestas, log) if _activa(2858) else [])
 

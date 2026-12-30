@@ -61,6 +61,16 @@ IslaPagina {
     onViveChanged: { if (!vive) { hace.calla(); turnoIntro.stop() } else if (!_vista && intro !== "") { _vista = true; _haz(intro, 1000) } }
     onElegidaChanged: hace.calla()
 
+    // ---- (29-dic, mejora 3280) al ponerla en uso, una luz le da la vuelta a la foto desde abajo
+    readonly property bool enUso: hay && !!pl.marcada
+    property string _mirada: ""
+    readonly property string _cual: String(pl.nombre || "")
+    on_CualChanged: Qt.callLater(function () { if (h) h._mirada = h._cual })
+    onEnUsoChanged: if (enUso && vive && _mirada === _cual && _cual !== "") { filoH.da(); barreH.da(280) }
+    Item { x: i.ex(180); y: i.ey(100); width: 832 * k; height: 468 * k; z: 3
+        Item { anchors.fill: parent; anchors.margins: 20 * k; Barrido { id: barreH; anchors.fill: parent; vivo: h.vive; luz: "white"; fuerza: 0.26 } }
+        Filo { id: filoH; anchors.fill: parent; radio: 70 * k; vivo: h.vive; uno: "white"; dos: "white"; linea: Math.max(2, 3.4 * k) } }
+
     // ---- cuánto dura, cómo se llama y si se usa
     IslaLlega { pg: h; n: 0; x: i.ex(1050); y: i.ey(92); width: 378 * k; height: 143 * k; visible: h.hay
         IslaPlantillaCifra { anchors.verticalCenter: parent.verticalCenter; width: parent.width; k: h.k; familia: i.familia; tam: 132; rueda: h.vive; valor: h.hay ? h.dur(h.pl.dur || 0) : ""; unidad: valor.indexOf(":") < 0 ? "min" : "" } }

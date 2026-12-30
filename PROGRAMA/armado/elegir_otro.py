@@ -43,6 +43,11 @@ FOTO_RESTA = 0.16            # y una foto en el sitio de un video (solo si falta
 FOTO_S = (0.4, 4.5)          # huecos en los que cabe una foto
 POCAS = 0.6                  # con menos tomas que esta parte de los huecos, entran también las fotos
 VUELTAS = 12
+JUEZ_PRUEBAS = 6             # recambios que mira el juez por cada plano que da por malo
+JUEZ_CEDE = 0.45             # y lo que puede perder de parecido o de variedad el que entra
+# (29-dic, MIRADO en la boda 62: con «un cuadro malo, fuera» se iba la novia entrando a la iglesia —siete cuadros de 8 y dos de 4— y entraban
+# trozos que el juez no había visto nunca) un plano con esta nota media se queda, y el que entra está visto y le saca al menos esto
+JUEZ_SE_QUEDA, JUEZ_GANA = 6.5, 1.0
 
 # de más cerca a más lejos: dos vecinos se parecen a medias. El tipo de cada plano lo dicen la IA grande o las caras; si no se sabe,
 # no cuenta (24-dic, PROBADO y descartado: adivinarlo con CLIP acierta la mitad de las veces)
@@ -494,6 +499,34 @@ class Reparto:
         self.elegido = van
         return van
 
+    def con_el_juez(self, malo, fijos=()):
+        """(29-dic, mejora 3270) Cada plano elegido lo mira el juez: malo(elegido, segundos, None o el que saldría) -> motivo o «». El que
+        da por malo cede a su mejor recambio que el juez deje pasar; si no hay, se queda (nunca un hueco vacío)."""
+        import collections
+        van, r = self.elegido, {"vistos": 0, "malos": 0, "cambiados": 0, "quedan": [], "motivos": collections.Counter()}
+        caen = []
+        for i, e in enumerate(van):
+            if e is None or e["t"].foto or i in fijos:
+                continue
+            r["vistos"] += 1
+            m = malo(e, float(self.huecos[i]["dur"]), None)
+            if m:
+                caen.append(i)
+                r["motivos"][m] += 1
+        r["malos"] = len(caen)
+        for i in caen:
+            e, d = van[i], float(self.huecos[i]["dur"])
+            suelo = self._vale(i, e, van) - JUEZ_CEDE
+            otros = sorted(((self._vale(i, o, van), k, o) for k, o in enumerate(self.cand[i])
+                            if o is not e and not o["t"].foto and not o["flojo"]), key=lambda x: (-x[0], x[1]))
+            nuevo = next((o for v, _k, o in otros[:JUEZ_PRUEBAS] if v >= suelo and not malo(o, d, e)), None)
+            if nuevo is None:
+                r["quedan"].append(i)
+            else:
+                van[i] = nuevo
+                r["cambiados"] += 1
+        return r
+
     def medidas(self):
         """Lo que quedó, en números (para el registro y las pruebas)."""
         van = [(i, e) for i, e in enumerate(self.elegido) if e is not None]
@@ -598,6 +631,7 @@ def elegir_tomas(ar, analisis, info, log=print, con_g=False):
     rng = random.Random(4242 + sum(ord(ch) for ch in str(info.get("nombre") or "")))
     rep = Reparto(ar, plan, tomas, huecos, info, [x[:3] for x in ar._VARIEDAD["tomas"]], rng)
     van = rep.repartir()
+    _que_lo_vea_el_juez(rep, items, vertical, set(fotos_intro), con_g, log)
     elegidas, fotos_en, sin_nada = [], dict(fotos_intro), 0
     de_video = [e for e in van if e is not None and not e["t"].foto]
     for i, (h, e) in enumerate(zip(huecos, van)):
@@ -635,6 +669,49 @@ def elegir_tomas(ar, analisis, info, log=print, con_g=False):
         pass
     final = _final(rep, info, elegidas)
     return (elegidas, final, g) if con_g else (elegidas, final)
+
+
+def _que_lo_vea_el_juez(rep, items, vertical, fijos, con_g, log):
+    """(29-dic, mejora 3270; VISTO en la boda 62 armada como «Otro»: en los tráilers nadie miraba lo elegido, y la revisión del video ya
+    hecho encontró 8 planos con alguien delante de la cámara) El juez de cuadros, con su pregunta sin fiesta (vision_otro.PROMPT_JUEZ): que nadie
+    salga, o de espaldas, aquí no es malo, así que no se le piden las medidas de cabezas ni de novios."""
+    try:
+        import mejoras
+        if not mejoras.activa(3270):
+            return None
+        import juez_plan
+        import otro
+        fresco = juez_plan._Fresco(log, not (con_g or os.environ.get("TRAILER_JUEZ_CUADROS") == "1"))
+        fresco.se_ve(vertical, items, otro.TIPO)
+        try:
+            fresco.adelantar([(e["t"].v, float(e["x"]), float(rep.huecos[i]["dur"])) for i, e in enumerate(rep.elegido)
+                              if e is not None and not e["t"].foto and i not in fijos])
+
+            def malo(e, d, sale):
+                x = float(e["x"])
+                it = fresco._como_se_ve(e["t"].v, x, d)
+                m = fresco._juez_muestra(it, x, d, sale is not None) or (fresco.mancha(it, x, d) if fresco.todo else "")
+                nota = fresco.media(it, x, d)
+                if sale is None:                         # del plan: solo si de verdad se ve mal, no por un instante
+                    return m if m and (nota is None or nota < JUEZ_SE_QUEDA) else ""
+                if m or nota is None:
+                    return m or "sin mirar"
+                x0, d0 = float(sale["x"]), d
+                de_antes = fresco.media(fresco._como_se_ve(sale["t"].v, x0, d0), x0, d0)
+                return "" if nota >= (de_antes or 0.0) + JUEZ_GANA else "no gana"
+            r = rep.con_el_juez(malo, fijos)
+        finally:
+            fresco.cerrar()
+    except Exception as ex:
+        log("  otro: sin la revisión del juez (%s)" % ex)
+        return None
+    if r["malos"]:
+        n = len(r["quedan"])
+        log("  otro: el juez vio %d plano%s malo%s de %d (%s): %d por otra toma%s." % (
+            r["malos"], "" if r["malos"] == 1 else "s", "" if r["malos"] == 1 else "s", r["vistos"],
+            ", ".join("%s %d" % mc for mc in r["motivos"].most_common(3)), r["cambiados"],
+            "; %d se queda%s, no hay con qué" % (n, "" if n == 1 else "n") if n else ""))
+    return r
 
 
 def _de_las_automaticas(ar, plan, info, items, vertical, log):

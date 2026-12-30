@@ -17,8 +17,10 @@ Todo lo de aquí pregunta primero si el tipo es «otro»: con XV, boda, bautizo,
 
 Liviano a propósito (lo importan rutas, el motor y la ventana): nada de numpy ni de IA.
 """
+import datetime
 import json
 import os
+import re
 
 TIPO = "otro"
 NOMBRE = "Otro"
@@ -41,6 +43,26 @@ def es(tipo):
     return str(tipo or "").strip().lower() == TIPO
 
 
+FIESTA_EN_NOMBRE = (("boda", re.compile(r"\b(bodas?|novios|wedding|matrimonio)\b", re.I)),
+                    ("xv", re.compile(r"\b(xv|quince|quincea[ñn]era|15 ?a[ñn]os)\b", re.I)))
+
+
+def fiesta_de(nombres):
+    """(29-dic, mejora 3271) «boda» o «xv» si estos nombres (el evento, sus carpetas) dicen UNA de las dos; «» si ninguna o las dos."""
+    texto = " | ".join(re.sub(r"[_\-.]+", " ", str(n or "")) for n in nombres)
+    tipos = [t for t, rx in FIESTA_EN_NOMBRE if rx.search(texto)]
+    return tipos[0] if len(tipos) == 1 else ""
+
+
+def carpetas_de_arriba(carpetas, cuantas=2):
+    """Los nombres de las carpetas que contienen a estas: «BODA 62 - 14 NOV 2026» de «…/BODA 62 - 14 NOV 2026/03 VIDEO ORIGINAL/DRON»."""
+    out = []
+    for c in carpetas or ():
+        partes = [p for p in re.split(r"[\\/]+", str(c).rstrip("\\/")) if p and not p.endswith(":")]
+        out += [p for p in partes[-1 - cuantas:-1] if p not in out]
+    return out
+
+
 def perfil(tipo):
     """El perfil de un «Otro», o None si el tipo es de una fiesta."""
     return dict(PERFIL) if es(tipo) else None
@@ -55,18 +77,47 @@ def activo():
             with open(rutas.ESTADO, encoding="utf-8") as f:
                 _memo["tipo"] = str(json.load(f).get("tipo_evento") or "")
             _memo["mt"] = mt
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return False
+    except (OSError, ValueError):                    # (29-dic) otro proceso lo está guardando justo: vale lo último que se leyó, no «es una fiesta»
+        pass
     return es(_memo["tipo"])
+
+
+SIN_PONER_DIAS = 60          # una cámara cuya fecha queda a más de estos días de TODO lo que está en hora: no es un viaje, es su reloj
+
+
+def _dia(texto):
+    try:
+        return datetime.date.fromisoformat(str(texto)[:10]).toordinal()
+    except ValueError:
+        return None
+
+
+def _sin_poner(items):
+    """(29-dic, mejora 3293; VISTO en la boda 62 armada como «Otro»: la SONY marcaba 2018 y el resto 2026, así que sus 728 fotos iban todas
+    antes que los 137 videos: el inicio y el medio salían sin un solo video) Los archivos corregidos cuya cámara tenía el reloj sin poner."""
+    try:
+        import mejoras
+        if not mejoras.activa(3293):
+            return set()
+    except Exception:
+        pass
+    bien = [d for d in (_dia(i.get("hora")) for i in items if i.get("reloj") == "ok" and i.get("origen_hora") != "archivo") if d]
+    if not bien:
+        return set()
+    a, b = min(bien) - SIN_PONER_DIAS, max(bien) + SIN_PONER_DIAS
+    return {id(i) for i in items if i.get("reloj") in ("dudoso", "corregido") and not a <= (_dia(i.get("hora_camara")) or a) <= b}
 
 
 def ordenar(items):
     """Deja en su sitio las tomas de un «otro» ya clasificadas como si fueran de un evento (analizar_material.clasificar):
       · lo grabado otro día entra (un viaje, una temporada): en una boda es de otra fiesta y queda fuera;
-      · cada toma, con la hora que puso su cámara (la clasificación la mueve al día del evento);
+      · cada toma, con la hora que puso su cámara (la clasificación la mueve al día del evento); menos la de un reloj SIN PONER, que se
+        queda con la que le puso la clasificación (`_sin_poner`);
       · inicio, medio y final son los tercios de las tomas por su hora: no hay preparativos ni ceremonia.
     Cambia los items en su sitio y devuelve cuántos de otro día volvieron a entrar."""
-    vuelven = 0
+    vuelven, malas = 0, _sin_poner(items)
     for it in items:
         it.pop("tramos", None)
         if it.pop("otro_dia", None):
@@ -74,7 +125,7 @@ def ordenar(items):
                 it["descartar"] = False
                 it.pop("por_descarte", None)
                 vuelven += 1
-        if it.get("hora_camara") and it.get("reloj") in ("dudoso", "corregido") and it.get("origen_hora") != "archivo":
+        if it.get("hora_camara") and it.get("reloj") in ("dudoso", "corregido") and it.get("origen_hora") != "archivo" and id(it) not in malas:
             it["hora"] = it["hora_camara"]
             it["reloj"] = "ok"
     orden = sorted((i for i in items if not i.get("descartar")), key=lambda i: (str(i.get("hora") or ""), str(i.get("nombre") or "")))

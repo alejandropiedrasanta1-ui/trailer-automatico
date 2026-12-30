@@ -39,9 +39,9 @@ ALIAS = {"da3_mono_large": "Depth Anything 3", "lr_asd": "LR-ASD", "pe_core": "P
 
 def raices():
     """Las carpetas de datos donde puede haber IA: la del código y la del programa instalado."""
-    local = os.environ.get("LOCALAPPDATA")
-    instalado = Path(local) / "TrailerAutomatico" if local else Path.home() / "Library/Application Support/TrailerAutomatico"
-    return [("código", PROG / "datos"), ("instalado", instalado)]
+    sys.path.insert(0, str(PROG / "nucleo"))
+    import rutas
+    return [("código", PROG / "datos"), ("instalado", Path(rutas.datos_instalado()))]
 
 
 def _gb(carpeta):

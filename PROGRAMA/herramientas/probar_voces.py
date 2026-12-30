@@ -240,7 +240,7 @@ def cliente_():
     var, py = ia_propia.variante, ia_propia.python_torch
     ia_propia.variante, ia_propia.python_torch = (lambda: "win-cuda"), (lambda: sys.executable)
     try:
-        nuevos = {"voz_isolator_v15", "nemotron3_diarization", "cohere_transcribe_2", "voz_reuse"}
+        nuevos = {"voz_isolator_v15", "nemotron3_diarization", "cohere_transcribe_2", "voz_reuse", "gaze_lle"}
         baja = {p["id"] for p, _e, _n in ia_propia.plan()}
         espera = {p["id"] for p in ia_propia.manifiesto()["paquetes"] if p.get("espera")}
         vale("los que están en espera no se bajan solos", not baja & espera and espera <= nuevos, sorted(baja & espera))

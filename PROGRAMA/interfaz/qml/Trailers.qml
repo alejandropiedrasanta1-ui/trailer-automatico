@@ -63,7 +63,7 @@ Item {
         raiz.opacity = 0; baja.x = sinMov ? 0 : (dx || 0) * px(60); baja.y = (sinMov || dx) ? 0 : px(14); entra.restart()
         viaje.stop(); raiz.pos = raiz.indice
         cambioPie.stop(); raiz.pieClave = raiz.focoVivo; pie.opacity = 1; pieMov.y = 0
-        raiz.listo = true
+        raiz.listo = true; _anota()
         if (sinMov) { reloj.stop(); raiz.ent = 2 } else reloj.restart()
         raiz.forceActiveFocus()
         entro()
@@ -227,7 +227,9 @@ Item {
     property string pieClave: ""
     readonly property string pieK: pieClave !== "" && dato(pieClave).hay !== undefined ? pieClave : focoVivo
     readonly property var actual: dato(pieK)
+    function _anota() { _mirada = focoVivo }
     onFocoVivoChanged: {
+        Qt.callLater(raiz._anota)
         if (!listo) return               // (antes de entrar pieClave va vacia y lo de abajo sigue a focoVivo)
         if (sinMov) { cambioPie.stop(); raiz.pieClave = focoVivo; pie.opacity = 1; pieMov.y = 0 }
         else cambioPie.restart()
@@ -236,11 +238,28 @@ Item {
         ParallelAnimation {
             NumberAnimation { target: pie; property: "opacity"; to: 0; duration: 120; easing.type: Easing.OutQuad }
             NumberAnimation { target: pieMov; property: "y"; to: -raiz.px(8); duration: 120; easing.type: Easing.OutQuad } }
-        ScriptAction { script: { raiz.pieClave = raiz.focoVivo; pieMov.y = raiz.px(18) } }
+        ScriptAction { script: { raiz.pieClave = raiz.focoVivo; pieMov.y = raiz.px(18); if (raiz._p3280) tira.pasa(140) } }
         ParallelAnimation {
             NumberAnimation { target: pie; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic }
             NumberAnimation { target: pieMov; property: "y"; to: 0; duration: 320; easing.type: Easing.OutQuint } }
     }
+    // (29-dic, mejora 3280; la persona: «sigue mejorando los motions») AL PONERLA EN USO: del botón sale una luz que sube por los dos lados
+    // de la pantalla, la palomita cae cuando esa luz pasa por su esquina, un brillo cruza la portada y el resplandor de detrás late. Una vez.
+    readonly property bool _p3280: typeof pulido !== "undefined" && !!pulido.m3280
+    readonly property bool usadaC: focoVivo.charAt(0) !== "+" && !!dato(focoVivo).usada
+    property string _mirada: ""           // (pasar de una sin usar a otra en uso no es ponerla: se mira cuál era en el aviso de antes)
+    onUsadaCChanged: if (usadaC && _mirada === focoVivo && _p3280 && activa && listo && ent >= 1 && !sinMov) { filoC.da(); barreC.da(300); chispaC.da(330); lateA.restart() }
+    property real late: 0
+    SequentialAnimation { id: lateA
+        NumberAnimation { target: raiz; property: "late"; to: 1; duration: 420; easing.type: Easing.OutCubic }
+        NumberAnimation { target: raiz; property: "late"; to: 0; duration: 900; easing.type: Easing.InOutQuad } }
+    Item { z: 12; x: Math.round((raiz.width - raiz.pantW) / 2); y: raiz.pantY; width: raiz.pantW; height: raiz.pantH
+        Item { anchors.fill: parent; anchors.margins: Math.max(1, raiz.radio * 0.3); Barrido { id: barreC; anchors.fill: parent; vivo: raiz.activa; dura: 900 } }
+        Filo { id: filoC; anchors.fill: parent; radio: raiz.radio; vivo: raiz.activa; uno: "#5CD69A"; dos: "#F2FFF8"; linea: Math.max(1.6, raiz.px(3)) }
+        Estallido { id: chispaC; readonly property real medio: raiz.orlaDe(raiz.dato(raiz.focoVivo).auto) + Math.round(raiz.px(56)) / 2
+            x: medio - width / 2; y: x; width: raiz.px(300); height: width; vivo: raiz.activa; uno: "#5CD69A"; dos: "#F2FFF8" } }
+    function orlaDe(auto) { return auto ? Math.round(pantH * 0.06) + px(20) : px(30) }
+
     // teclado y rueda
     focus: true
     Keys.onLeftPressed: mover(-1)
@@ -283,7 +302,7 @@ Item {
             readonly property real w: raiz.peso(index)
             width: Math.round(raiz.pantW * 1.16); height: Math.round(raiz.pantH * 0.86)
             x: Math.round((raiz.width - width) / 2); y: raiz.pantY + Math.round(raiz.pantH * 0.30)
-            opacity: 0.42 * raiz.sale(0) * w; visible: w > 0.001 && modelData.charAt(0) !== "+"
+            opacity: (0.42 + 0.40 * raiz.late) * raiz.sale(0) * w; visible: w > 0.001 && modelData.charAt(0) !== "+"
             layer.enabled: visible; layer.smooth: true; layer.textureSize: Qt.size(64, 36)
             layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 64; blurMultiplier: Math.max(1, raiz.pantH / 180)
                                         autoPaddingEnabled: true }
@@ -340,11 +359,12 @@ Item {
             readonly property bool hay: !!a.dur || tira.hay || a.planos > 0 || a.fotos > 0
             y: raiz.px(nombreT.text === "" ? 14 : 88); height: hay ? raiz.px(48) : 0; spacing: raiz.px(30)
             opacity: raiz.sale(0.36); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.36)) }
-            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !!datosP.a.dur; icono: "reloj"; texto: datosP.a.dur || ""; tam: raiz.px(32); letra: raiz.familia; vivo: false; peso: Font.Medium }
+            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !!datosP.a.dur; icono: "reloj"; texto: datosP.a.dur || ""; tam: raiz.px(32); letra: raiz.familia; vivo: raiz._p3280 && raiz.activa; peso: Font.Medium }
             // (en oro, las fotos de la intro)
-            TiraCortes { id: tira; anchors.verticalCenter: parent.verticalCenter; width: Math.min(raiz.px(620), raiz.width * 0.42); height: raiz.px(30); cortes: datosP.a.cortes || []; enOro: datosP.a.fotos || 0; vivo: raiz.activa }
-            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !tira.hay && (datosP.a.planos || 0) > 0; icono: "corte"; valor: datosP.a.planos || 0; tam: raiz.px(32); letra: raiz.familia; vivo: false; peso: Font.Medium; pista: "Los cortes, al ritmo de su canción" }
-            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !tira.hay && (datosP.a.fotos || 0) > 0; icono: "foto"; valor: datosP.a.fotos || 0; tam: raiz.px(32); letra: raiz.familia; vivo: false; peso: Font.Medium; pista: "Las fotos de la intro" }
+            TiraCortes { id: tira; anchors.verticalCenter: parent.verticalCenter; width: Math.min(raiz.px(620), raiz.width * 0.42); height: raiz.px(30); cortes: datosP.a.cortes || []; enOro: datosP.a.fotos || 0; vivo: raiz.activa
+                Connections { target: raiz; function onEntro() { if (raiz._p3280) tira.pasa(420 + aguarda.duration) } } }
+            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !tira.hay && (datosP.a.planos || 0) > 0; icono: "corte"; valor: datosP.a.planos || 0; tam: raiz.px(32); letra: raiz.familia; vivo: raiz._p3280 && raiz.activa; peso: Font.Medium; pista: "Los cortes, al ritmo de su canción" }
+            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !tira.hay && (datosP.a.fotos || 0) > 0; icono: "foto"; valor: datosP.a.fotos || 0; tam: raiz.px(32); letra: raiz.familia; vivo: raiz._p3280 && raiz.activa; peso: Font.Medium; pista: "Las fotos de la intro" }
         }
         Item { anchors.fill: nombreT; Pista { texto: raiz.actual.detalle || "" } }
         Row {
@@ -519,6 +539,7 @@ Item {
                 Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: raiz.px(4); height: parent.height
                     radius: width / 2; color: "#E2B04F" }
                 Rectangle { y: raiz.px(7); width: parent.width; height: raiz.px(4); radius: height / 2; color: "#E2B04F" }
+                Estallido { id: chispaCr; anchors.centerIn: parent; width: raiz.px(150); height: width; n: 12; vivo: raiz.activa }
             }
             Text { id: txtC; anchors.verticalCenter: parent.verticalCenter; visible: !cristiana.chica
                 text: qsTr("Cristiana"); color: intC.v ? "#FFFFFF" : "#D5DDE0"
@@ -526,7 +547,7 @@ Item {
                 font.family: raiz.familia; font.pixelSize: raiz.px(22) }
             Interruptor { id: intC; anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala
                 si: !!raiz.d.cristiana
-                onCambiado: (si) => raiz.accion("cristiana", si) }
+                onCambiado: (si) => { if (si && raiz._p3280) chispaCr.da(60); raiz.accion("cristiana", si) } }
         }
     }
 
@@ -692,7 +713,22 @@ Item {
         property string pide: ""
         property real llegaPastilla: 1
         property alias icono: icoPV
-        readonly property bool encima: zonaPV.containsMouse || activeFocus
+        readonly property bool encima: zonaPV.containsMouse || activeFocus || estrena
+        // (29-dic, mejora 3280) al escoger otra, el nombre de antes sube y el nuevo llega de abajo, y el dibujo se abre un momento
+        property bool estrena: false
+        property string visto: ""
+        Component.onCompleted: visto = enUso
+        onEnUsoChanged: { if (visto === "" || !raiz._p3280 || raiz.sinMov || !raiz.activa || raiz.ent < 1) { cruceU.stop(); visto = enUso; estrena = false; usoPV.opacity = 1; subeU.y = 0 } else cruceU.restart() }
+        SequentialAnimation { id: cruceU
+            ParallelAnimation {
+                NumberAnimation { target: usoPV; property: "opacity"; to: 0; duration: 110; easing.type: Easing.OutQuad }
+                NumberAnimation { target: subeU; property: "y"; to: -raiz.px(12); duration: 110; easing.type: Easing.OutQuad } }
+            ScriptAction { script: { pv.visto = pv.enUso; subeU.y = raiz.px(16); pv.estrena = true } }
+            ParallelAnimation {
+                NumberAnimation { target: usoPV; property: "opacity"; to: 1; duration: 220; easing.type: Easing.OutCubic }
+                NumberAnimation { target: subeU; property: "y"; to: 0; duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
+            PauseAnimation { duration: 420 }
+            ScriptAction { script: pv.estrena = false } }
         activeFocusOnTab: raiz._p2832                // (23-dic, mejora 2832)
         Keys.onReturnPressed: raiz.accion(pv.pide, 0)
         Keys.onEnterPressed: raiz.accion(pv.pide, 0)
@@ -718,7 +754,7 @@ Item {
             font.family: raiz.familia; font.pixelSize: raiz.px(23); font.weight: Font.Medium }
         Text { id: usoPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
             x: masPV.x - width - raiz.px(12)
-            text: qsTr(pv.enUso); color: pv.encima ? "#D5DDE0" : "#8E9A9E"
+            text: qsTr(pv.visto); color: pv.encima ? "#D5DDE0" : "#8E9A9E"; transform: Translate { id: subeU }
             Behavior on color { ColorAnimation { duration: 160 } }
             font.family: raiz.familia; font.pixelSize: raiz.px(22) }
         Image { id: masPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
@@ -831,12 +867,14 @@ Item {
         // lado que asoma (en la de la derecha la otra esquina la tapa la del centro)
         Rectangle {
             readonly property bool si: !c.subir && !!c.dat.usada
-            readonly property real orla: c.dat.auto ? Math.round(c.height * 0.06) + raiz.px(20) : raiz.px(30)      // (por dentro del marco dorado de una automática)
+            readonly property real orla: raiz.orlaDe(c.dat.auto)      // (por dentro del marco dorado de una automática)
             width: Math.round(raiz.px(56) * (1 + 0.45 * c.a)); height: width; radius: width / 2; antialiasing: true; color: "#5CD69A"
             readonly property real tapa: c.width * (0.15 + 0.1 * Math.max(0, Math.min(1, c.ad - 1)))      // (lo que le tapa la de delante)
             x: c.dd > 0 ? orla + c.a * tapa : orla + c.a * (c.width - tapa - width - 2 * orla); y: orla
             property real k: si ? 1 : 0
-            Behavior on k { NumberAnimation { duration: raiz.sinMov ? 0 : 340; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
+            Behavior on k { SequentialAnimation {
+                PauseAnimation { duration: raiz._p3280 && !raiz.sinMov && c.centro && si && raiz.ent >= 1 ? 230 : 0 }      // (cae cuando la luz del borde llega a su esquina)
+                NumberAnimation { duration: raiz.sinMov ? 0 : 340; easing.type: Easing.OutBack; easing.overshoot: 2.2 } } }
             scale: 0.4 + 0.6 * k; opacity: Math.min(1, k * 1.6); visible: k > 0.01
             Image { anchors.centerIn: parent; width: Math.round(parent.width * 0.58); height: width; mipmap: true
                 source: "image://icono/palomita/0B1211/32"; sourceSize: Qt.size(128, 128) }
