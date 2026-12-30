@@ -55,13 +55,16 @@ MARCA_CASA = NOMBRE_APP + ".casa"
 def _casa():
     """La carpeta elegida al instalar, o None. Se reconoce por dónde está el propio programa (<casa>/Programa/….exe con la
     marca arriba), no por una ruta escrita: si el disco cambia de letra, sigue sirviendo. TRAILER_CASA: las pruebas."""
-    if os.environ.get("TRAILER_CASA"):
-        return os.path.abspath(os.environ["TRAILER_CASA"])
     if CONGELADO and ES_MAC:                         # (30-dic) <casa>/Programa/TrailerAutomatico.app/Contents/MacOS/TrailerAutomatico
         d = os.path.realpath(sys.executable)
         for _vez in range(5):
             d = os.path.dirname(d)
-        return d if os.path.isfile(os.path.join(d, MARCA_CASA)) else None
+        # ANTES que la variable (VISTO en una Mac de GitHub, en «Mis programas ñandú»): al abrir la app, macOS le pasa las variables del instalador
+        # con las tildes estropeadas, y el programa hacía otra carpeta, «Mis programas Ã±andÃº», y guardaba ahí
+        if os.path.isfile(os.path.join(d, MARCA_CASA)):
+            return d
+    if os.environ.get("TRAILER_CASA"):
+        return os.path.abspath(os.environ["TRAILER_CASA"])
     if CONGELADO and ES_WIN:
         # (realpath: abierto por el enlace que queda donde estaba antes —mudanza.quitar_programa— también es esta casa)
         d = os.path.dirname(os.path.dirname(os.path.realpath(sys.executable)))

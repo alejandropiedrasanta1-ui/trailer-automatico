@@ -56,10 +56,10 @@ pgrep -f "$INSTALADOR/Contents/MacOS/instalar" >/dev/null && falla "el instalado
 [ -x "$C/Programa/$NOMBRE/Contents/MacOS/TrailerAutomatico" ] && ok "el programa está en la carpeta" || falla "el programa no está en $C/Programa"
 [ -f "$C/TrailerAutomatico.casa" ] && ok "la carpeta tiene su marca" || falla "falta la marca"
 [ -d "/Applications/$NOMBRE" ] && falla "también dejó uno en Aplicaciones" || ok "nada en Aplicaciones"
-for i in $(seq 1 60); do pgrep -f "$C/Programa/$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && break; sleep 1; done
-pgrep -f "$C/Programa/$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && ok "se abrió solo desde su carpeta" || falla "no se abrió"
+for i in $(seq 1 60); do pgrep -f "$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && break; sleep 1; done
+pgrep -f "$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && ok "se abrió solo desde su carpeta" || falla "no se abrió"
 sleep 40; foto 3_abierto
-V="$(cat "$(find "$C/Programa/$NOMBRE" -name version.txt -path '*config*' | head -1)" 2>/dev/null)"
+V="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$C/Programa/$NOMBRE/Contents/Info.plist" 2>/dev/null)"
 [ -n "$V" ] && [ "$(tr -d '[:space:]' < "$C/Datos/instalado.txt" 2>/dev/null)" = "$V" ] && ok "su primer arranque quedó hecho ($V)" || falla "instalado.txt no dice $V"
 R="$C/Datos/registro/registro.log"
 grep -q "datos: $C/Datos" "$R" 2>/dev/null && ok "el programa sabe cuál es su carpeta" || falla "el registro no dice su carpeta: $(grep 'datos: ' "$R" 2>/dev/null | tail -1)"
@@ -70,7 +70,9 @@ cp "$R" "$SAL/registro.log" 2>/dev/null; cp "$C/Datos/registro/instalador_mac.lo
 for d in "$VIEJOS" /Users/Shared/TrailerAutomatico "$HOME/.trailer_automatico" "$HOME/Library/Logs/TrailerAutomatico_actualizar.log" "$HOME/Movies/PROXIES TRAILER AUTOMATICO" "$HOME/Desktop"/EVENTO*; do
     [ -e "$d" ] && falla "quedó fuera: $d" ; done
 find "$HOME" /Users/Shared /Applications -newer "$SAL/desde" \( -type f -o -type l \) -not -path "$C/*" -not -path "$SAL/*" -not -path "$BASE/*" 2>/dev/null \
-    | grep -iE "trailer|cinemaproductions" > "$SAL/fuera.txt"
+    | grep -iE "trailer|cinemaproductions" | grep -v "/TrailerAutomatico/" > "$SAL/fuera.txt"
+H="$(ls -d "$HOME"/Mis\ programas* | wc -l | tr -d ' ')"
+[ "$H" = 1 ] && ok "una sola carpeta, con su ñ y su tilde" || falla "hay $H carpetas «Mis programas…»: $(ls -d "$HOME"/Mis\ programas* | tr '\n' ' ')"
 # lo que macOS exige que viva en su sitio: el aviso de las actualizaciones, los ajustes de la ventana y las letras que lee DaVinci
 grep -vE "/Library/(LaunchAgents|Preferences|Saved Application State|Fonts|HTTPStorages|Caches|WebKit)/|/DiagnosticReports/" "$SAL/fuera.txt" > "$SAL/fuera_mal.txt"
 [ -s "$SAL/fuera_mal.txt" ] && falla "escribió fuera: $(head -3 "$SAL/fuera_mal.txt" | tr '\n' ' ')" || ok "NADA FUERA (lo de macOS: $(wc -l < "$SAL/fuera.txt" | tr -d ' ') archivos)"
@@ -80,8 +82,8 @@ grep -vE "/Library/(LaunchAgents|Preferences|Saved Application State|Fonts|HTTPS
 pkill -f "$NOMBRE/Contents/MacOS/TrailerAutomatico" 2>/dev/null; sleep 4
 M="$(hdiutil attach "$DMG" -nobrowse -noverify | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"
 open "$M/$INSTALADOR"
-for i in $(seq 1 60); do pgrep -f "$C/Programa/$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && break; sleep 1; done
-pgrep -f "$C/Programa/$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && ok "segunda vez: encuentra la carpeta sin preguntar" || falla "segunda vez: no la encontró"
+for i in $(seq 1 60); do pgrep -f "$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && break; sleep 1; done
+pgrep -f "$NOMBRE/Contents/MacOS/TrailerAutomatico\$" >/dev/null && ok "segunda vez: encuentra la carpeta sin preguntar" || falla "segunda vez: no la encontró"
 foto 4_segunda_vez; pkill -f "$INSTALADOR/Contents/MacOS/instalar" 2>/dev/null
 
 # ---- 6. la persona mueve la carpeta

@@ -1638,6 +1638,7 @@ final class Instalador: NSObject, NSApplicationDelegate {
 
     /// Abre el programa YA, se cierra el instalador y el disco se expulsa solo (desde un proceso aparte, cuando este ya salió).
     func abrirYSalir() {
+        unsetenv("TRAILER_CASA")                 // (el programa ya la sabe por su marca; heredada, macOS se la pasa con las tildes estropeadas)
         if let app = appInstalada() {
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
         }
