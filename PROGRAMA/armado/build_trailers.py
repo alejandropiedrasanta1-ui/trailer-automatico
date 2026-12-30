@@ -290,6 +290,7 @@ RESCATE_FACTOR = 0.75         # lo que vale el enfoque de un medio segundo resca
 # y la cuenta da 4-12 donde de día da 25. Y como la medida los sacaba, la IA grande ni los miraba) el enfoque DUDOSO lo
 # decide quien MIRA el cuadro. MEDIDO ahí contra lo que se ve: la cuenta no separa (borrosos con 1 a 19, nítidos con 4 a
 # 14); la IA grande, cuadro por cuadro, sí: dijo «no se ve nada» en los 9 borrosos y «bien» en los nítidos
+TUMBADA_MAX_S = 12.0          # (3303) una toma más larga que esto puede tener un buen rato derecho: se juzga por cuadros
 FOCO_DUDA = 2.5               # con menos que esto no se distingue nada: ni se le pregunta a la IA
 FOCO_VISTO = 0.6              # junto a un cuadro que la IA vio bien vale lo que esté al menos así de nítido contra él
 FOCO_DE_LA_IA = False         # lo encienden receta.tramos_fuera y notas_tecnicas: lo dudoso no cuenta como malo, se pregunta
@@ -2229,6 +2230,11 @@ class Planificador:
                     for i in range(max(0, int((x[0] - paso / 2.0) / PASO_CALIDAD)),
                                    int(math.ceil((x[0] + paso / 2.0) / PASO_CALIDAD))):
                         ia_malo.add(i)
+            # (30-dic, mejora 3303; VISTO en el plan de 3 min: el pastel, grabado con el celular de lado mientras se acomodaba) una toma
+            # corta que la IA ve de cabeza en un tercio de sus cuadros o más y que nadie supo enderezar (orientacion): fuera entera
+            if not dron and not v.get("girar") and not v.get("forzada") and float(v.get("dur") or 0) <= TUMBADA_MAX_S and _mejora(3303) \
+                    and 3 * sum(1 for x in inst if len(x) > 3 and x[3] == "de_cabeza") >= len(inst):
+                ia_malo.update(range(len(nit)))
             # (23-dic, mejora 2804; VISTO en la boda 62: la alfombra, una mujer de espaldas ordenando la mesa) «sirve» con un 3
             # de nota: la misma IA dijo que un editor lo quitaría. Los 5 que había en la toma derecha eran malos
             dicho = (v.get("ia") or {}).get("instantes_dicho") or {}
@@ -2303,6 +2309,11 @@ class Planificador:
         # pregunta, sin contarlo como malo)
         foco_ia = frozenset() if dron or not _mejora(2775) else (
             {i for i, n in enumerate(nit) if n >= FOCO_DUDA} if FOCO_DE_LA_IA else _foco_visto(v, nit))
+        # (30-dic, mejora 3303; MEDIDO en la boda 62: 248 cuadros «borrosos» en la mirada de principio a fin, que llevaba escrito en su
+        # nota «desenfocada»; sin esa nota, la misma IA les puso un 8 o un 9: el ramo, los zapatos, el altar) donde la mirada cuadro
+        # por cuadro ya vio bien el enfoque, manda ella
+        if foco_ia and det_malo and not FOCO_DE_LA_IA and _mejora(3303):
+            det_malo = {i: q for i, q in det_malo.items() if q != DETALLE_MOTIVO["borrosa"] or i not in foco_ia}
         if foco_ia and sin_querer:
             sin_foco = _sin_querer([1.0] * len(nit), [c[0] for c in col], pan, tem)
             sin_querer = {i for i in sin_querer if i in sin_foco or i not in foco_ia}

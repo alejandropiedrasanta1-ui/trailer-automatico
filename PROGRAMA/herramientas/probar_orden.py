@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-probar_orden.py - (29-dic, mejoras 3290 a 3295) El orden del día en una cámara con la fecha mal puesta y sin GPS, y que el análisis no deje
+probar_orden.py - (29-dic, mejoras 3290 a 3295 y 3303) El orden del día en una cámara con la fecha mal puesta y sin GPS, y que el análisis no deje
 tomas a medias si la IA grande se cae. Con tomas de mentira: sin IA, sin tarjeta y sin material. Sale con 1 si algo falla.
 
     python PROGRAMA/herramientas/probar_orden.py
@@ -191,6 +191,51 @@ ver("y se dice cuántas eran", len(dichos) == 2 and "2 tomas" in dichos[0])
 hechas.clear()
 am._lo_que_quedo(cache, lista, dichos.append)
 ver("con todo mirado no se enciende nada", not hechas and len(dichos) == 2)
+
+print("== 3303: la fiesta de noche también se mira")
+import florence                                                       # noqa: E402
+import receta                                                         # noqa: E402
+
+
+def noche(cuadros, instantes=(), **ia):
+    return {"tipo": "video", "dur": 12.0, "ia": dict({"v": V, "instantes_v": I, "medidas_v": am.MEDIDAS_V, "instantes": [list(x) for x in instantes],
+                                                     "detalle": {"ia": "12B", "v": vision_ia.DETALLE_V, "cuadros": [[float(i), c] for i, c in enumerate(cuadros)]}}, **ia)}
+
+
+vieja, limpia = noche(["borrosa"] * 6), noche(["bien"] * 4 + ["borrosa"] * 2)
+ver("la toma «borrosa» por la nota vieja se vuelve a mirar, y la que se veía bien no", am._borrosa_por_la_nota(vieja) and not am._borrosa_por_la_nota(limpia))
+florence.SIN_TRADUCIR["si"] = True
+ver("al armar, ninguna: lo ya analizado solo se arma", not am._borrosa_por_la_nota(vieja) and not am._falta_la_noche(vieja))
+florence.SIN_TRADUCIR["si"] = False
+vieja["ia"]["detalle"]["noche_v"] = am.NOCHE_V
+ver("y una sola vez, aunque siga borrosa", not am._borrosa_por_la_nota(vieja))
+S_ = vision_ia.SIN_MIRAR
+cache = {"a": noche(["bien"], [(1.5, [], None, S_), (4.5, [], None, S_)]), "b": noche(["bien"], [(1.5, [], None, S_)]), "c": noche(["bien"], [(1.5, [], True, "")])}
+receta_de_antes, am._receta = am._receta, lambda: (type("R", (), {"tramos_fuera": staticmethod(lambda vs, tipo: ({"b": [(0.0, 12.0)]}, set()))}), "boda")
+lista = [("video", k) for k in cache]
+ver("lo que se quedó sin mirar y hoy se miraría, sí; lo que sigue fuera, no", [r for _t, r in am._saltados_por_mirar(cache, lista, vision_ia)] == ["a"])
+ver("y lo que sigue fuera no se pregunta cada vez", not am._falta_la_noche(cache["b"]))
+florence.SIN_TRADUCIR["si"] = True
+ver("al armar, tampoco", not am._saltados_por_mirar(cache, lista, vision_ia))
+florence.SIN_TRADUCIR["si"] = False
+am._receta = receta_de_antes
+
+
+def filmada(nombre, camara, nit, **ia):
+    n_ = 60
+    return {"tipo": "video", "nombre": nombre, "ruta": "C:/nada/" + nombre, "dur": 30.0, "fps": 30.0, "ancho": 3840, "alto": 2160, "horizontal": True, "camara": camara,
+            "hora": "2026-11-28T20:00:00", "momento": "FIESTA", "calidad": [0.7] * n_, "temblor": [0.1] * n_, "color": [[0.4, 0.1, 0.3, 0.4, 0.4, 0.4, 0.2]] * n_, "oscuros": [],
+            "vista": {"nit": [nit] * n_, "nitz": [nit] * n_, "con": [0.2] * n_, "quem": [0.0] * n_, "eje": [0.3] * n_, "giro": [5] * n_, "pico": [0.15] * n_, "pan": [[0.0, 0.0]] * n_},
+            "ia": dict({"v": V, "util": True, "momento": "FIESTA", "etiquetas": ["novia"], "belleza": 6}, **ia)}
+
+
+ts = [1.5 + 3 * i for i in range(10)]
+dia = filmada("DIA.MP4", "CINE", 40.0)
+baile = filmada("BAILE.MP4", "CEL", 8.0, instantes=[[t_, [], True, ""] for t_ in ts], instantes_v=I, instantes_con="gemma-4-12b", instantes_dicho={"%.1f" % t_: [8, "los novios bailan"] for t_ in ts},
+                detalle={"ia": "12B", "v": 2, "cuadros": [[2.5 * i, "borrosa"] for i in range(12)], "sirve": True, "mala": False, "inicio": True, "final": True})
+r = receta.cortes([dia, baile], "boda")
+bueno = sum(b - a for q, c in r.items() if "baile" in q for a, b in c["buenos"])
+ver("el baile que la IA vio bien cuadro a cuadro no lo tira la nota vieja (%.0f s buenos de 30)" % bueno, bueno >= 25)
 
 print("TODO BIEN" if not MAL else "MAL: %d" % len(MAL))
 sys.exit(1 if MAL else 0)

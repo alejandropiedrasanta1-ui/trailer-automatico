@@ -5987,6 +5987,32 @@ def _repasar_saltados(cache, lista, log):
         _punto_de_guardado(cache, True)
 
 
+NOCHE_V = 1                   # (30-dic, mejora 3303) versión del repaso de lo que se quedó sin mirar por la regla vieja del enfoque
+
+
+def _falta_la_noche(d):
+    """(30-dic, mejora 3303; VISTO en la boda 62: el primer baile, el vals, la entrada y el callejón con humo, enfocados y sin que
+    la IA los mirara nunca) La regla que deja en manos de la IA el enfoque dudoso (2775) es del 24-dic y MEDIDAS_V siguió en 5, la
+    del 11: lo analizado antes tenía su marca de «ya repasado» y nadie volvió: 113 cuadros de 21 tomas. Se miran UNA vez y solo en
+    la sala de espera (la persona: «lo ya analizado no se vuelve a analizar»); con marca propia, para que nada diga «falta analizar»."""
+    return (d.get("ia") or {}).get("noche_v", 0) < NOCHE_V and _sala_de_noche()
+
+
+def _sala_de_noche():
+    import florence
+    return _mejora(3303) and not florence.SIN_TRADUCIR.get("si")             # (motor.armar lo enciende en todas sus pasadas)
+
+
+def _borrosa_por_la_nota(d):
+    """(30-dic, mejora 3303) ¿La IA dijo «borrosa» en la mitad de la toma, o más, con la nota vieja, la que ya llevaba escrito
+    «desenfocada»? VISTO en la boda 62: 20 tomas con los 12 cuadros «borrosos» (el primer baile, la entrada, el altar, el ramo) y,
+    cuadro por cuadro, sin nota, un 7, un 8 o un 9. Se vuelve a mirar entera UNA vez, también solo en la sala de espera."""
+    det = (d.get("ia") or {}).get("detalle") or {}
+    cs = [c for c in det.get("cuadros") or () if isinstance(c, (list, tuple)) and len(c) == 2]
+    return bool(cs) and det.get("ia") == "12B" and det.get("noche_v", 0) < NOCHE_V and \
+        2 * sum(1 for c in cs if c[1] == "borrosa") >= len(cs) and _sala_de_noche()
+
+
 TOMA_MINIMA_S = 0.5
 
 
@@ -6067,7 +6093,8 @@ def _detalle_con_ia(cache, lista, log):
     pend = [(cache[_clave(r)], r) for t, r in lista if t != "foto" and _clave(r) in cache
             and not cache[_clave(r)].get("error") and float(cache[_clave(r)].get("dur") or 0) >= 1.0
             and (cache[_clave(r)].get("ia") or {}).get("v", 0) >= vision_ia.VERSION
-            and ((cache[_clave(r)]["ia"].get("detalle") or {}).get("v", 0) < vision_ia.DETALLE_V)]
+            and ((cache[_clave(r)]["ia"].get("detalle") or {}).get("v", 0) < vision_ia.DETALLE_V
+                 or _borrosa_por_la_nota(cache[_clave(r)]))]
     # (8-dic noche, las «100 mejoras», 2 y 8: APAGADAS de fábrica —la persona pidió que la IA grande mire cada toma—;
     # se encienden con TRAILER_MEJORA_2=1 / TRAILER_MEJORA_8=1 o en DATOS/mejoras.json) lo que las medidas ya dan por
     # malo entero, y las tomas cortas y firmes que la primera vista ya dio por útiles, no pasan por el detalle
@@ -6116,6 +6143,7 @@ def _detalle_con_ia(cache, lista, log):
 
     def avance(k, x):                            # desde los hilos que preguntan: lo visto se guarda sobre la marcha
         if isinstance(x, dict):
+            x["noche_v"] = NOCHE_V                  # (mejora 3303) preguntada sin que la nota diga «desenfocada»
             pend[k][0]["ia"]["detalle"] = x
             _marcar_lenta(pend[k][0], x)
         vistas[0] += 1
@@ -6305,7 +6333,7 @@ def _saltados_por_mirar(cache, lista, vision_ia):
         return len(x) > 3 and x[2] is None and x[3] == vision_ia.SIN_MIRAR
     cand = [(t, r) for t, r in lista if t != "foto" and _clave(r) in cache and not cache[_clave(r)].get("error")
             and (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) >= vision_ia.INSTANTES_V
-            and (cache[_clave(r)]["ia"].get("medidas_v", 0) < MEDIDAS_V)
+            and (cache[_clave(r)]["ia"].get("medidas_v", 0) < MEDIDAS_V or _falta_la_noche(cache[_clave(r)]))
             and any(saltado(x) for x in cache[_clave(r)]["ia"].get("instantes") or [])]
     if not cand:
         return []
@@ -6322,6 +6350,8 @@ def _saltados_por_mirar(cache, lista, vision_ia):
             out.append((t, r))
         else:
             d["ia"]["medidas_v"] = MEDIDAS_V
+            if _falta_la_noche(d):
+                d["ia"]["noche_v"] = NOCHE_V
     return out
 
 
@@ -6564,6 +6594,8 @@ def _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, 
                                             else vision_ia.nombre_modelo())
                 if repaso:                           # (las personas ya se sabian: no hace falta volver)
                     d["ia"]["medidas_v"] = MEDIDAS_V
+                    if _falta_la_noche(d):
+                        d["ia"]["noche_v"] = NOCHE_V
                 _incrustar(d)
                 _pagina("anotar_mirada", d, log)
             _punto_de_guardado(cache)

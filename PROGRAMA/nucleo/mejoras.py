@@ -2740,6 +2740,10 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3303, "La fiesta de noche también se mira", True,
+          "(30-dic, MEDIDO en una boda: el primer baile, el vals y la entrada, enfocados, sin que la IA los mirara porque de noche la medida del enfoque se "
+          "equivoca) lo que quedó así de un análisis viejo se mira una vez en la sala de espera, nunca al armar; y si la IA vio bien un cuadro, una nota "
+          "vieja de «borrosa» ya no lo tira. Apagada, como antes")
 registrar(3302, "El destello, afinado con la canción", True,
           "(30-dic, MEDIDO en un video de 30 min: el mismo destello seis veces y siempre en el mismo tono, encima de canciones en otro) cada uno se hace con las "
           "notas de la canción que suena y es distinto del anterior. Apagada, como antes")
