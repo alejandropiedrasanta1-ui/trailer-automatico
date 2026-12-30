@@ -4,6 +4,7 @@
 # «Probar instalador Mac»): instala en una carpeta elegida, con espacios y tildes, y comprueba que el programa abre, que TODO queda dentro, qué escribe
 # fuera, que la segunda vez no pregunta, que sigue funcionando si la persona mueve la carpeta, y que no deja instalar donde no se puede.
 set -u
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8        # (VISTO: sin esto, pgrep, grep y find no reconocen la ñ de la carpeta y todo «fallaba»)
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "$AQUI/../../.." && pwd)"
 SAL="${GITHUB_WORKSPACE:-$BASE}/prueba/casa"
@@ -24,7 +25,7 @@ DMG="$(ls "$BASE/INSTALADORES/Mac/"*.dmg 2>/dev/null | head -1)"
 pkill -f "$NOMBRE/Contents/MacOS/TrailerAutomatico" 2>/dev/null; sleep 2
 launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/$ETQ.plist" 2>/dev/null
 sudo rm -rf "/Applications/$NOMBRE" "$HOME/Applications/$NOMBRE" "$VIEJOS" /Users/Shared/TrailerAutomatico "$HOME/.trailer_automatico" "$HOME/Library/LaunchAgents/$ETQ.plist" \
-    "$HOME/Library/Logs/TrailerAutomatico_actualizar.log" "$(dirname "$C")"
+    "$HOME/Library/Logs/TrailerAutomatico_actualizar.log" "$(dirname "$C")" "$HOME/Movies/PROXIES TRAILER AUTOMATICO" "$HOME/Otro sitio"      # (lo que dejó la prueba de «donde siempre»)
 M="$(hdiutil attach "$DMG" -nobrowse -noverify | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"
 INST="$M/$INSTALADOR/Contents/MacOS/instalar"
 [ -x "$INST" ] || { falla "no está el instalador en '$M'"; exit 1; }
