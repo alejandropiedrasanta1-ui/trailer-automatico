@@ -62,7 +62,7 @@ sleep 40; foto 3_abierto
 V="$(cat "$(find "$C/Programa/$NOMBRE" -name version.txt -path '*config*' | head -1)" 2>/dev/null)"
 [ -n "$V" ] && [ "$(tr -d '[:space:]' < "$C/Datos/instalado.txt" 2>/dev/null)" = "$V" ] && ok "su primer arranque quedó hecho ($V)" || falla "instalado.txt no dice $V"
 R="$C/Datos/registro/registro.log"
-grep -q "Carpeta del programa: $C" "$R" 2>/dev/null && ok "el programa sabe cuál es su carpeta" || falla "el registro no dice su carpeta: $(grep 'Carpeta del programa' "$R" 2>/dev/null | tail -1)"
+grep -q "datos: $C/Datos" "$R" 2>/dev/null && ok "el programa sabe cuál es su carpeta" || falla "el registro no dice su carpeta: $(grep 'datos: ' "$R" 2>/dev/null | tail -1)"
 grep -E "ERROR|Traceback" "$R" 2>/dev/null | head -5 > "$SAL/errores.txt"; [ -s "$SAL/errores.txt" ] && falla "hay errores en el registro: $(head -1 "$SAL/errores.txt" | cut -c1-160)" || ok "sin errores en el registro"
 cp "$R" "$SAL/registro.log" 2>/dev/null; cp "$C/Datos/registro/instalador_mac.log" "$SAL/" 2>/dev/null
 
@@ -88,7 +88,7 @@ foto 4_segunda_vez; pkill -f "$INSTALADOR/Contents/MacOS/instalar" 2>/dev/null
 pkill -f "$NOMBRE/Contents/MacOS/TrailerAutomatico" 2>/dev/null; sleep 5
 N="$HOME/Otro sitio/TrailerAutomatico"; mkdir -p "$(dirname "$N")"; mv "$C" "$N"
 open "$N/Programa/$NOMBRE"; sleep 45; foto 5_movida
-grep -q "Carpeta del programa: $N" "$N/Datos/registro/registro.log" 2>/dev/null && ok "movida la carpeta, abre y usa la nueva" || falla "movida la carpeta, no la reconoce"
+grep -q "datos: $N/Datos" "$N/Datos/registro/registro.log" 2>/dev/null && ok "movida la carpeta, abre y usa la nueva" || falla "movida la carpeta, no la reconoce"
 grep -c "$C" "$HOME/Library/LaunchAgents/$ETQ.plist" 2>/dev/null | grep -q "^0$" && ok "el servicio de actualizaciones apunta a la nueva" || falla "el servicio de actualizaciones sigue apuntando a la de antes"
 [ -e "$VIEJOS" ] && falla "al moverla, volvió a escribir donde siempre" || ok "y sigue sin escribir fuera"
 pkill -f "$NOMBRE/Contents/MacOS/TrailerAutomatico" 2>/dev/null
