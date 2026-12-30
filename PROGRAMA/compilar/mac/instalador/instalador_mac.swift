@@ -130,6 +130,15 @@ func existente(_ ruta: String) -> String {
 
 func aLaVista(_ ruta: String) -> String { return ruta.replacingOccurrences(of: HOME, with: "~") }
 
+/// «apfs», «hfs», «exfat», «msdos»…: con qué formato está ese disco, según macOS.
+func formatoDe(_ ruta: String) -> String {
+    var s = statfs()
+    guard statfs(ruta, &s) == 0 else { return "" }
+    return withUnsafePointer(to: &s.f_fstypename) {
+        $0.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { String(cString: $0) }
+    }.lowercased()
+}
+
 /// Por qué no se puede instalar ahí, en una línea, o nil si se puede.
 func problema(_ casa: String, _ hace: Int64) -> String? {
     let fm = FileManager.default
@@ -140,7 +149,8 @@ func problema(_ casa: String, _ hace: Int64) -> String? {
     let cerca = existente(casa)
     let v = try? URL(fileURLWithPath: cerca).resourceValues(forKeys: [.volumeSupportsSymbolicLinksKey, .volumeIsReadOnlyKey])
     if v?.volumeIsReadOnly == true { return "Ese disco no deja escribir" }
-    if v?.volumeSupportsSymbolicLinks == false { return "Ese disco es exFAT o FAT: ahí no funciona un programa de Mac" }
+    // (30-dic, VISTO en una Mac de GitHub: con una memoria exFAT, macOS dice que sí admite enlaces) manda el formato
+    if v?.volumeSupportsSymbolicLinks == false || ["exfat", "msdos", "ntfs"].contains(where: { formatoDe(cerca).contains($0) }) { return "Ese disco es exFAT o FAT: ahí no funciona un programa de Mac" }
     if !fm.isWritableFile(atPath: cerca) { return "Ahí no se puede escribir sin contraseña" }
     if cerca == casa, !fm.fileExists(atPath: casa + "/" + MARCA), !fm.fileExists(atPath: casa + "/Programa"),
        let dentro = try? fm.contentsOfDirectory(atPath: casa), dentro.contains(where: { !$0.hasPrefix(".") }) {

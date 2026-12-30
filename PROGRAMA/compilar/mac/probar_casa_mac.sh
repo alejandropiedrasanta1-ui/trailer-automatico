@@ -30,7 +30,7 @@ INST="$M/$INSTALADOR/Contents/MacOS/instalar"
 [ -x "$INST" ] || { falla "no está el instalador en '$M'"; exit 1; }
 
 # ---- 1. dónde se puede y dónde no
-prueba_sitio() { R="$("$INST" --probar-sitio "$1" 2>/dev/null)"; case "$R" in $2) ok "sitio: $3 -> $R";; *) falla "sitio: $3 -> «$R» (se esperaba $2)";; esac; }
+prueba_sitio() { R="$("$INST" --probar-sitio "$1" 2>/dev/null)"; case "$R" in $2) ok "sitio: $3 -> $R";; *) falla "sitio: $3 -> «${R}» (se esperaba $2)";; esac; }
 prueba_sitio "$C" "bien" "una carpeta nueva con espacios y ñ"
 prueba_sitio "$HOME/Desktop/TrailerAutomatico" "*Escritorio*" "el Escritorio"
 prueba_sitio "$HOME/Documents/TrailerAutomatico" "*Documentos*" "Documentos"
