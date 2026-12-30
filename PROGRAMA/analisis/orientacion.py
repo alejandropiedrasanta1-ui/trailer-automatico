@@ -475,8 +475,7 @@ def revisar_video(ruta, log=None, lado=None):
             tramos.append((round(i * paso, 1), round((j2 + 1) * paso, 1), g))
         i = j2 + 1
     if lado is not None:
-        lado += [x for x in tramos if x[2] != 180]
-        avisar(ruta, [x for x in tramos if x[2] == 180], log)
+        lado += tramos                               # (30-dic) también lo de boca abajo: se avisa cuando se sepa que lo está
     else:
         avisar(ruta, tramos, log)
     return tramos

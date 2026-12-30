@@ -150,6 +150,13 @@ ver("la foto no se avisa ni se marca; la toma sí", len(dichos) == 2 and "es una
     and "0:11" not in dichos[1] and marcas == {"L": [21.0]})
 
 
+dichos.clear()
+renderizar._avisar_de_lado(dichos.append, [{"TimelineName": "L"}], {"L": "C:/nada/L.mov"}, {"L": [(21.0, 25.0, 180)]}, {})
+ver("la que parecía boca abajo y se comprobó derecha, ni se menciona", not dichos)
+renderizar._avisar_de_lado(dichos.append, [{"TimelineName": "L"}], {"L": "C:/nada/L.mov"}, {"L": [(21.0, 25.0, 180)]}, {"L": [21.0]})
+ver("y la que sigue marcada, sí", len(dichos) == 1 and "boca abajo" in dichos[0])
+
+
 def _sin(*_a, **_k):
     raise RuntimeError("sin DaVinci")
 

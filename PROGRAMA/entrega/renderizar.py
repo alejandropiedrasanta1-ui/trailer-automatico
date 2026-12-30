@@ -441,6 +441,13 @@ def _avisar_de_lado(log, jobs, rutas_v, de_lado, revisar_imagen):
         j, ruta, quedan = por_linea.get(nombre), rutas_v.get(nombre), list(tramos)
         if not tramos or not ruta:
             continue
+        # (30-dic, VISTO en el de 30 min de la boda 62: el aviso en rojo, y cuatro minutos después «el archivo está derecho y DaVinci no lo gira: no lo
+        # está») lo de boca abajo ya lo miró _corregir_al_reves: si lo descartó o lo giró, su marca ya no está y no hay nada que avisar
+        quedan = [x for x in quedan if x[2] != 180 or any(abs(s - x[0]) <= 0.6 for s in revisar_imagen.get(nombre, []))]
+        tramos = [x for x in quedan if x[2] != 180]
+        if not tramos:
+            _orientacion_avisa(ruta, quedan, log)
+            continue
         try:
             with motor.CANDADO:
                 p = motor.conectar_resolve(log).GetProjectManager().GetCurrentProject()
@@ -459,8 +466,12 @@ def _avisar_de_lado(log, jobs, rutas_v, de_lado, revisar_imagen):
             raise
         except Exception:
             pass                                          # (sin DaVinci a mano: se avisa, como antes)
-        import orientacion
-        orientacion.avisar(ruta, quedan, log)
+        _orientacion_avisa(ruta, quedan, log)
+
+
+def _orientacion_avisa(ruta, tramos, log):
+    import orientacion
+    orientacion.avisar(ruta, tramos, log)
 
 
 def _puede_venir_al_reves(it):
