@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """qt_kit.py - Lo minimo del kit de interfaz de CineCaptions que usa la escena de Inicio (escena_go, estilos_inicio,
 orbe_mecanica): fuentes en pixeles, trabajo en un hilo e iconos de linea."""
+import queue
 import threading
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -87,6 +88,42 @@ class Avisador(QObject):
             pass
 
 
+class _Criador:
+    """(29-dic, mejora 3296; VISTO en el registro de la persona: 2,6 s trabada al terminar un armado, parada en Thread.start) Windows no
+    deja nacer un hilo mientras otro carga una librería, y `start` espera a que nazca: esperaba la ventana. Los hace nacer este hilo, que ya
+    está vivo: a la ventana le cuesta dejar el encargo. Cada trabajo sigue con su hilo propio, y en el orden en que se pidieron."""
+
+    def __init__(self):
+        self._cola, self._vivo, self._candado = queue.SimpleQueue(), False, threading.Lock()
+
+    def pide(self, funcion, si_no_nace):
+        with self._candado:
+            if not self._vivo:
+                threading.Thread(target=self._cria, name="criador de hilos", daemon=True).start()
+                self._vivo = True
+        self._cola.put((funcion, si_no_nace))
+
+    def _cria(self):
+        while True:
+            funcion, si_no_nace = self._cola.get()
+            try:
+                threading.Thread(target=funcion, daemon=True).start()
+            except Exception as ex:                  # (sin memoria para otro hilo) quien lo pidió se entera, como de cualquier error
+                si_no_nace(ex)
+            funcion = si_no_nace = None              # (que no guarde vivo lo último que se pidió)
+
+
+_CRIADOR = _Criador()
+
+
+def _por_encargo():
+    try:
+        import mejoras
+        return mejoras.activa(3296)
+    except Exception:
+        return True
+
+
 def correr_en_hilo(contexto, trabajo, al_terminar, baja=False):
     """Corre trabajo() en un hilo y llama al_terminar(resultado, error) en el hilo de la ventana."""
     m = _Mensajero(al_terminar)
@@ -103,7 +140,16 @@ def correr_en_hilo(contexto, trabajo, al_terminar, baja=False):
             # (17-dic, VISTO 14-dic: «Error en el hilo … RuntimeError: Signal source has been deleted» al cerrar con un
             # trabajo en su hilo) la ventana ya no está: no hay a quién entregarlo, y no es un error de la persona
             _VIVOS.discard(m)
-    threading.Thread(target=correr, daemon=True).start()
+
+    def no_nacio(ex):
+        try:
+            m.listo.emit(None, ex)
+        except RuntimeError:
+            _VIVOS.discard(m)
+    if _por_encargo():
+        _CRIADOR.pide(correr, no_nacio)
+    else:
+        threading.Thread(target=correr, daemon=True).start()
 
 
 def icono_linea(nombre, color=None, color_activo=None):

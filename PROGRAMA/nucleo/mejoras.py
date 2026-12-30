@@ -2740,6 +2740,9 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3296, "La ventana no espera a que nazca un hilo", True,
+          "(29-dic, VISTO en el registro: la ventana 2,6 s trabada al terminar un armado) los hilos de los trabajos de fondo los hace nacer otro hilo: si "
+          "Windows tarda, no espera la ventana. Apagada, como antes")
 registrar(3295, "Una foto derecha no es una toma al revés", True,
           "(29-dic, VISTO: el aviso «TOMA AL REVÉS» en una foto derecha de alguien inclinado hacia atrás) lo que parece de lado en el video terminado se "
           "avisa solo si no es una foto: las fotos ya van derechas. Apagada, como antes")
