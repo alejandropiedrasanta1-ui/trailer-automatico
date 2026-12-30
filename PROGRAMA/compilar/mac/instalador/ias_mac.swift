@@ -155,8 +155,11 @@ struct Disco: Equatable {
     var hace: Int64
 }
 
-func discoDeCasa(_ hace: Int64) -> Disco {
-    let v = try? URL(fileURLWithPath: HOME).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+func discoDeCasa(_ hace: Int64) -> Disco { return discoDe(CASA ?? HOME, hace) }
+
+/// (30-dic) El disco donde está esa carpeta, aunque aún no exista.
+func discoDe(_ carpeta: String, _ hace: Int64) -> Disco {
+    let v = try? URL(fileURLWithPath: existente(carpeta)).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
                                                                     .volumeTotalCapacityKey])
     let a = v?.volumeAvailableCapacityForImportantUsage ?? 0          // (cuenta lo que macOS puede liberar solo; a veces no lo sabe)
     return Disco(total: Int64(v?.volumeTotalCapacity ?? 0), libres: a > 0 ? a : Int64(v?.volumeAvailableCapacity ?? 0), hace: hace)

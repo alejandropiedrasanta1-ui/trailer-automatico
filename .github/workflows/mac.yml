@@ -85,6 +85,9 @@ jobs:
           sleep 4; screencapture -x capturas/2_copiando.png
           sleep 5; screencapture -x capturas/3_listo.png
           kill $P 2>/dev/null || true
+          "$INST" --demo-donde & P=$!
+          sleep 5; screencapture -x capturas/0_donde.png
+          kill $P 2>/dev/null || true
           "$INST" --demo-error & P=$!
           sleep 10; screencapture -x capturas/4_error.png
           kill $P 2>/dev/null || true

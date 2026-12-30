@@ -477,6 +477,8 @@ def _xml(t):
 
 def _plist_agente(binario):
     registro = os.path.expanduser("~/Library/Logs/TrailerAutomatico_actualizar.log")
+    if rutas.CASA:                                         # (30-dic) con casa, el suyo también queda dentro
+        registro = os.path.join(rutas.DATOS, "registro", "actualizar_mac.log")
     return """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -504,7 +506,7 @@ def _asegurar_agente_mac():
     objetivo = "gui/%d/%s" % (os.getuid(), ETIQUETA_MAC)
     os.makedirs(pedidos_usuario(), exist_ok=True)
     os.makedirs(os.path.dirname(plist), exist_ok=True)
-    os.makedirs(os.path.expanduser("~/Library/Logs"), exist_ok=True)
+    os.makedirs(os.path.join(rutas.DATOS, "registro") if rutas.CASA else os.path.expanduser("~/Library/Logs"), exist_ok=True)
     cargado = subprocess.run(["/bin/launchctl", "print", objetivo], capture_output=True, timeout=30).returncode == 0
     try:
         with open(plist, encoding="utf-8") as f:

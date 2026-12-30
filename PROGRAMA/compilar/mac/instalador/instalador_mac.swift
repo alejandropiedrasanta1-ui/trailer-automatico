@@ -51,8 +51,16 @@ let NOMBRE_APP = "TrailerAutomatico.app"
 let ZIP_APP = "TrailerAutomatico.zip"
 let INSTALADOR = "Instalar Trailer automatico.app"
 let HOME = NSHomeDirectory()
-let DATOS = HOME + "/Library/Application Support/TrailerAutomatico"
-let REGISTRO = DATOS + "/registro/instalador_mac.log"
+// (30-dic, la persona: «que de verdad tenga todo en esa carpeta donde lo instale, todo») LA CASA, como en Windows: una carpeta con Programa, Datos,
+// las IA y los videos terminados, y la marca que la distingue. nil = donde siempre (Aplicaciones y Application Support): así siguen las Mac que ya
+// lo tenían. El programa que abre este instalador la sabe por TRAILER_CASA; después, por la marca (nucleo/rutas._casa).
+let ANTIGUOS = HOME + "/Library/Application Support/TrailerAutomatico"
+let MARCA = "TrailerAutomatico.casa"
+var CASA: String? = nil {
+    didSet { if let c = CASA { setenv("TRAILER_CASA", c, 1) } else { unsetenv("TRAILER_CASA") } }
+}
+var DATOS: String { return CASA.map { $0 + "/Datos" } ?? ANTIGUOS }
+var REGISTRO: String { return DATOS + "/registro/instalador_mac.log" }
 let LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 let ANCHO: CGFloat = 880
 let ALTO: CGFloat = 580
@@ -69,12 +77,91 @@ func versionDe(_ app: String) -> String? {
     return d["CFBundleShortVersionString"] as? String
 }
 
+func sePuedeAbrir(_ app: String) -> Bool {
+    return FileManager.default.isExecutableFile(atPath: app + "/Contents/MacOS/TrailerAutomatico")
+}
+
+/// La casa de esa app (<casa>/Programa/TrailerAutomatico.app con la marca arriba), o nil.
+func casaDe(_ app: String) -> String? {
+    let c = ((app as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+    return FileManager.default.fileExists(atPath: c + "/" + MARCA) ? c : nil
+}
+
 func appInstalada() -> String? {
+    if let c = CASA {
+        let a = c + "/Programa/" + NOMBRE_APP
+        return sePuedeAbrir(a) ? a : nil
+    }
     for r in ["/Applications/" + NOMBRE_APP, HOME + "/Applications/" + NOMBRE_APP]
     where FileManager.default.isExecutableFile(atPath: r + "/Contents/MacOS/TrailerAutomatico") {
         return r
     }
+    // la que vive en su propia carpeta: macOS sabe dónde está
+    if let a = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ID_APP)?.path, !a.contains("/.Trash/"), sePuedeAbrir(a), casaDe(a) != nil {
+        return a
+    }
     return nil
+}
+
+// ---------------------------------------------------------------------------------------------------------------- dónde
+let CARPETA_CASA = "TrailerAutomatico"
+
+/// Dónde va: lo que diga la orden (--casa <carpeta>, --donde-siempre), donde ya está, o lo que elija la persona (false = hay que preguntar).
+func sabeDonde(_ args: [String]) -> Bool {
+    if args.contains("--donde-siempre") { return true }
+    if let i = args.firstIndex(of: "--casa"), i + 1 < args.count {
+        CASA = (args[i + 1] as NSString).standardizingPath
+        return true
+    }
+    if let a = appInstalada() {
+        CASA = casaDe(a)
+        return true
+    }
+    // sin el programa pero con sus datos de antes: vuelve con ellos (elegir otra carpeta los dejaría olvidados)
+    return ["/instalado.txt", "/analisis"].contains { FileManager.default.fileExists(atPath: ANTIGUOS + $0) }
+}
+
+/// La carpeta que existe más cerca de esa (la casa todavía no está hecha).
+func existente(_ ruta: String) -> String {
+    var r = ruta
+    while r.count > 1 && !FileManager.default.fileExists(atPath: r) { r = (r as NSString).deletingLastPathComponent }
+    return r
+}
+
+func aLaVista(_ ruta: String) -> String { return ruta.replacingOccurrences(of: HOME, with: "~") }
+
+/// Por qué no se puede instalar ahí, en una línea, o nil si se puede.
+func problema(_ casa: String, _ hace: Int64) -> String? {
+    let fm = FileManager.default
+    for (d, n) in [("Desktop", "el Escritorio"), ("Documents", "Documentos"), ("Downloads", "Descargas"), ("Library/Mobile Documents", "iCloud")]
+    where (casa + "/").hasPrefix(HOME + "/" + d + "/") {
+        return "En \(n) no: iCloud se la llevaría y macOS pediría permiso cada vez"
+    }
+    let cerca = existente(casa)
+    let v = try? URL(fileURLWithPath: cerca).resourceValues(forKeys: [.volumeSupportsSymbolicLinksKey, .volumeIsReadOnlyKey])
+    if v?.volumeIsReadOnly == true { return "Ese disco no deja escribir" }
+    if v?.volumeSupportsSymbolicLinks == false { return "Ese disco es exFAT o FAT: ahí no funciona un programa de Mac" }
+    if !fm.isWritableFile(atPath: cerca) { return "Ahí no se puede escribir sin contraseña" }
+    if cerca == casa, !fm.fileExists(atPath: casa + "/" + MARCA), !fm.fileExists(atPath: casa + "/Programa"),
+       let dentro = try? fm.contentsOfDirectory(atPath: casa), dentro.contains(where: { !$0.hasPrefix(".") }) {
+        return "Ya hay otra cosa en esa carpeta"
+    }
+    let libres = discoDe(casa, hace).libres
+    return libres > 0 && libres < hace ? "Faltan \(gigas(hace - libres)) en ese disco" : nil
+}
+
+/// El cuadro de macOS para elegir; la casa es siempre una carpeta suya dentro de la elegida.
+func elegirCarpetaCasa() -> String? {
+    let p = NSOpenPanel()
+    p.canChooseDirectories = true
+    p.canChooseFiles = false
+    p.canCreateDirectories = true
+    p.allowsMultipleSelection = false
+    p.message = "¿En qué carpeta o disco? Todo queda ahí dentro, en «\(CARPETA_CASA)»"
+    p.prompt = "Elegir"
+    guard p.runModal() == .OK, let r = p.url?.path else { return nil }
+    let ya = (r as NSString).lastPathComponent == CARPETA_CASA || FileManager.default.fileExists(atPath: r + "/" + MARCA)
+    return ya ? r : (r == "/" ? "" : r) + "/" + CARPETA_CASA
 }
 
 func leerTexto(_ ruta: String) -> String {
@@ -152,7 +239,7 @@ final class Modelo: ObservableObject {
         Paso(id: 4, titulo: "Fuentes, color y carpetas", accion: "Instalando fuentes, color y carpetas…", peso: 1.2)]
     @Published var titulo = "Preparando la instalación…"
     @Published var info = ""
-    @Published var fase = 1                  // 1 instalando · 2 listo · 3 error (como el banner de Windows)
+    @Published var fase = 1                  // 0 eligiendo dónde · 1 instalando · 2 listo · 3 error (como el banner de Windows)
     @Published var mostrado = 0.0            // la barra (0-1), suavizada
     @Published var conIA = false             // ¿vienen las IA junto al instalador? Si no, ese paso ni se nombra
     var vistos: [Paso] { return conIA ? pasos : pasos.filter { $0.id != P_IA } }
@@ -160,6 +247,10 @@ final class Modelo: ObservableObject {
     @Published var mostradoIA = 0.0
     @Published var disco: Disco?             // lo que va a ocupar todo (se dice ANTES de copiar)
     @Published var cierre = "Ya está en Aplicaciones y en el Dock"
+    @Published var donde = ""                // (fase 0) la carpeta elegida, a la vista
+    @Published var libres = ""               // «412 GB libres»
+    @Published var dondeMal = ""             // por qué ahí no se puede
+    var elegir: ((Bool) -> Void)?            // true = instalar ahí; false = cambiar de carpeta
     var pausa = 1.2                          // lo que se queda a la vista el «¡Listo!» antes de abrir el programa
     var dejarIA: (() -> Void)?               // «dejar para después», mientras se ponen
     var responderIA: ((RespuestaIA) -> Void)?
@@ -212,6 +303,11 @@ final class Modelo: ObservableObject {
         fase = 2
         tFase = Date()
         titulo = avisos ? "¡Listo, con avisos!" : "¡Listo!"
+        if CASA != nil {
+            if case .nada = ias { cierre = "Todo quedó en una sola carpeta" }
+            info = "El programa, tus datos, las IA y tus videos terminados están en \(aLaVista(CASA ?? "")). También en el Dock."
+            return
+        }
         info = avisos
             ? "Se instaló, pero algo quedó con aviso (el programa lo vuelve a intentar al abrirse). Ya está en Aplicaciones y en el Dock."
             : "Ya está en Aplicaciones, en el Dock y en Launchpad. Abre el programa, sube tu material y pulsa el botón del centro."
@@ -661,9 +757,10 @@ struct Pelicula: View {
     let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
     let franja: CGFloat = 70
 
-    var pct: String { m.fase == 3 ? "" : "\(Int((m.mostrado * 100).rounded())) %" }
+    var pct: String { m.fase == 0 ? m.libres : m.fase == 3 ? "" : "\(Int((m.mostrado * 100).rounded())) %" }
 
     var lineaTexto: String {
+        if m.fase == 0 { return "¿Dónde lo instalo?" }
         if m.fase == 3 { return "No se pudo terminar: pulsa «Ver registro» y envíanoslo si se repite" }
         if m.fase == 2 { return m.titulo + " " + m.cierre }
         let ps = m.vistos
@@ -693,13 +790,17 @@ struct Pelicula: View {
                     pelicula.transition(.opacity)
                 }
                 if m.ia.pregunta == nil { avance }
+                if m.fase == 0 { elegida }
                 // la franja de abajo: «Ver registro», la nota y el boton
-                Button(action: verRegistro) {
-                    Text("Ver registro").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.85)).underline()
+                Button(action: { if m.fase == 0 { cerrar() } else { verRegistro() } }) {
+                    Text(m.fase == 0 ? "Cancelar" : "Ver registro").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.85)).underline()
                 }
                 .buttonStyle(.plain)
                 .offset(x: 40, y: ALTO - franja + 25)
-                if m.ia.pregunta == nil {
+                if m.fase == 0 {
+                    pastilla("CAMBIAR…", false) { m.elegir?(false) }
+                        .frame(width: 150, height: 42).offset(x: ANCHO - 40 - 220 - 12 - 150, y: ALTO - franja + 14)
+                } else if m.ia.pregunta == nil {
                     nota.frame(width: ANCHO - 170 - 280, height: 20).offset(x: 170, y: ALTO - franja + 25)
                 } else {
                     pastilla("DESPUÉS", false) { m.responderIA?(.despues) }
@@ -711,7 +812,20 @@ struct Pelicula: View {
         .animation(.easeInOut(duration: 0.6), value: m.ia.visible)
         .animation(.easeInOut(duration: 0.35), value: m.ia.pregunta)
         .animation(.easeInOut(duration: 0.6), value: m.disco)
+        .animation(.easeInOut(duration: 0.35), value: m.fase)
+        .animation(.easeInOut(duration: 0.25), value: m.donde + m.dondeMal)
         .onAppear { entra = true }
+    }
+
+    // (fase 0) la carpeta donde quedará TODO, o por qué ahí no
+    var elegida: some View {
+        HStack(spacing: 10) {
+            Image(systemName: m.dondeMal.isEmpty ? "folder" : "exclamationmark.triangle").font(.system(size: 14, weight: .light))
+            Text(m.dondeMal.isEmpty ? m.donde : m.dondeMal).font(.system(size: 14)).lineLimit(1).truncationMode(.middle)
+        }
+        .foregroundColor(m.dondeMal.isEmpty ? Color(200, 210, 215) : AVISO_C)
+        .frame(width: ANCHO - 80, alignment: .leading).offset(x: 40, y: 458)
+        .id(m.donde + m.dondeMal).transition(.opacity)
     }
 
     // lo que va a ocupar en el disco; si no se sabe, que no toca nada de la persona
@@ -813,7 +927,9 @@ struct Pelicula: View {
     // Con las IA, lo que se puede hacer: dejarlas para despues o, si hay que preguntar algo, seguir.
     @ViewBuilder
     func boton(_ t: Double) -> some View {
-        if let q = m.ia.pregunta {
+        if m.fase == 0 {
+            pastilla("INSTALAR", m.dondeMal.isEmpty) { m.elegir?(true) }.allowsHitTesting(m.dondeMal.isEmpty)
+        } else if let q = m.ia.pregunta {
             pastilla(q == .faltanPiezas ? "BUSCAR CARPETA" : "REINTENTAR", true) {
                 if q != .faltanPiezas {
                     m.responderIA?(.reintentar)
@@ -929,6 +1045,18 @@ final class Instalacion {
         paso(P_FUENTES, .enCurso, 0)
         let (ok, texto) = tareaInstalar()
         anotar((ok ? "tarea instalar: " : "AVISO tarea instalar: ") + texto)
+        if let c = CASA {                                        // la marca, al final: hasta aquí, un corte no deja media casa que parezca entera
+            let dice = "Aquí vive Tráiler automático: el programa, sus datos, la inteligencia artificial, tu trabajo y los videos terminados.\n" +
+                "No borres este archivo: así sabe el programa que todo va en esta carpeta.\n"
+            do {
+                try dice.write(toFile: c + "/" + MARCA, atomically: true, encoding: .utf8)
+                anotar("la casa: \(c)")
+            } catch {
+                anotar("ERROR marca: \(error.localizedDescription)")
+                ui { self.m.fallar(P_FUENTES, "No se pudo escribir en \(aLaVista(c)).") }
+                return
+            }
+        }
         paso(P_FUENTES, ok ? .hecho : .aviso)
         anotar("listo: \(destino)")
         ui { self.m.terminar(avisos: !dock || !ok, ias: ias) }
@@ -1065,7 +1193,14 @@ final class Instalacion {
         let enApps = "/Applications/" + NOMBRE_APP
         let enUsuario = HOME + "/Applications/" + NOMBRE_APP
         var admin = false
-        if fm.fileExists(atPath: enApps) {
+        if let c = CASA {
+            destino = c + "/Programa/" + NOMBRE_APP
+            do {
+                try fm.createDirectory(atPath: c + "/Programa", withIntermediateDirectories: true)
+            } catch {
+                throw Fallo(texto: "No se pudo hacer la carpeta \(aLaVista(c)): \(error.localizedDescription)")
+            }
+        } else if fm.fileExists(atPath: enApps) {
             destino = enApps
             // la de las Mac instaladas con el .pkg (hasta la 1.5.1) es del sistema: reemplazarla pide la contraseña
             let dueno = (try? fm.attributesOfItem(atPath: enApps)[.ownerAccountID] as? NSNumber)?.intValue ?? -1
@@ -1138,7 +1273,7 @@ final class Instalacion {
         }
         // la de la otra carpeta (de una instalación anterior) se quita: que quede una sola
         let otra = destino == enApps ? enUsuario : enApps
-        if fm.fileExists(atPath: otra) && (try? fm.removeItem(atPath: otra)) != nil { anotar("quitada la de \(otra)") }
+        if CASA == nil && fm.fileExists(atPath: otra) && (try? fm.removeItem(atPath: otra)) != nil { anotar("quitada la de \(otra)") }
         // que Finder, Launchpad y el Dock la vean ya con su icono
         ejecutar(LSREGISTER, ["-f", destino])
         anotar("copiado: \(destino) (\(versionDe(destino) ?? "?"))")
@@ -1321,7 +1456,56 @@ final class Instalador: NSObject, NSApplicationDelegate {
     lazy var origen = recursos + "/" + ZIP_APP
     lazy var version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "?"
 
+    /// (30-dic) Fase 0: la carpeta, lo que hay libre y si ahí se puede. Al aceptar, `sigue`.
+    func preguntarDonde(_ sigue: @escaping () -> Void) {
+        let hace = (((try? FileManager.default.attributesOfItem(atPath: origen)[.size] as? NSNumber)?.int64Value) ?? 2_000_000_000) + 3_000_000_000
+        var casa = HOME + "/" + CARPETA_CASA
+        func mira() {
+            m.donde = aLaVista(casa)
+            m.libres = discoDe(casa, hace).libres > 0 ? gigas(discoDe(casa, hace).libres) + " libres" : ""
+            m.dondeMal = problema(casa, hace) ?? ""
+        }
+        m.fase = 0
+        m.titulo = "¿Dónde lo instalo?"
+        mira()
+        m.elegir = { [weak self] si in
+            guard let self = self else { return }
+            if !si {
+                if let c = elegirCarpetaCasa() { casa = c }
+                mira()
+                return
+            }
+            mira()
+            if !self.m.dondeMal.isEmpty || self.esDemo { return }
+            CASA = casa
+            self.m.fase = 1
+            self.m.titulo = "Preparando la instalación…"
+            self.m.elegir = nil
+            sigue()
+        }
+        if sencilla != nil && !esDemo {
+            DispatchQueue.main.async {                           // sin la ventana animada: lo mismo, en un aviso de macOS
+                while self.m.fase == 0 {
+                    let a = NSAlert()
+                    a.messageText = "¿Dónde lo instalo?"
+                    a.informativeText = self.m.dondeMal.isEmpty ? "Todo queda en \(self.m.donde)" : "\(self.m.donde)\n\(self.m.dondeMal)"
+                    a.addButton(withTitle: "Instalar")
+                    a.addButton(withTitle: "Cambiar…")
+                    a.addButton(withTitle: "Cancelar")
+                    switch a.runModal() {
+                    case .alertFirstButtonReturn: self.m.elegir?(true)
+                    case .alertSecondButtonReturn: self.m.elegir?(false)
+                    default:
+                        NSApp.terminate(nil)
+                        return
+                    }
+                }
+            }
+        }
+    }
+
     func applicationDidFinishLaunching(_ n: Notification) {
+        let sabe = esDemo || sabeDonde(args)
         // ya instalada esa versión (o una más nueva) y su primer arranque hecho: las IA que falten y se abre el programa
         let yaEsta: String? = esDemo ? nil : appInstalada().flatMap { app -> String? in
             guard let inst = versionDe(app), numeroVersion(inst) >= numeroVersion(self.version),
@@ -1359,19 +1543,32 @@ final class Instalador: NSObject, NSApplicationDelegate {
             ventana = w
         }
         NSApp.activate(ignoringOtherApps: true)
-        m.info = "Se instala en Aplicaciones sin contraseña. Trae ffmpeg, las plantillas, la música, los SFX y las fuentes. " +
+        m.info = "Se instala sin contraseña. Trae ffmpeg, las plantillas, la música, los SFX y las fuentes. " +
                  "Tus carpetas y tus videos no se tocan."
-        if esDemo {
-            empezarDemo()
-        } else {
-            let inst = Instalacion(m: m, origen: origen, version: version)
-            if sencilla != nil {
+        // (el registro va dentro de la casa: se abre cuando ya se sabe cuál es)
+        let empezar: () -> Void = { [weak self] in
+            guard let self = self else { return }
+            if CASA != nil {
+                self.m.pasos[P_COPIAR] = Paso(id: P_COPIAR, titulo: "Copiar el programa", accion: "Copiando el programa a su carpeta…", peso: 6.0)
+            }
+            let inst = Instalacion(m: self.m, origen: self.origen, version: self.version)
+            inst.anotar("casa: \(CASA ?? "no (donde siempre)")")
+            if self.sencilla != nil {
                 inst.anotar("ventana sencilla (\(sinMetal ? "gráfica: " + (grafica.isEmpty ? "sin Metal" : grafica) : "--sencilla"))")
             }
-            instalando = true
+            self.instalando = true
             DispatchQueue.global(qos: .userInitiated).async {
                 if let app = yaEsta { inst.completar(app) } else { inst.correr() }
             }
+        }
+        if args.contains("--demo-donde") {
+            preguntarDonde {}
+        } else if esDemo {
+            empezarDemo()
+        } else if sabe {
+            empezar()
+        } else {
+            preguntarDonde(empezar)
         }
         antes = Date()
         reloj = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in self?.tic() }
@@ -1399,7 +1596,7 @@ final class Instalador: NSObject, NSApplicationDelegate {
         let ahora = Date()
         let dt = min(0.1, max(0, ahora.timeIntervalSince(antes)))
         antes = ahora
-        if esDemo { alimentarDemo() }
+        if esDemo && m.fase != 0 { alimentarDemo() }
         m.avanzar(dt)
         if let s = sencilla {
             s.actualizar(m)
@@ -1523,6 +1720,12 @@ final class Instalador: NSObject, NSApplicationDelegate {
 @main
 struct Principal {
     static func main() {
+        // (para la prueba) instalar --probar-sitio <carpeta>: por qué ahí no se puede, o «bien»
+        let a = CommandLine.arguments
+        if let i = a.firstIndex(of: "--probar-sitio"), i + 1 < a.count {
+            print(problema(a[i + 1], 5_000_000_000) ?? "bien")
+            return
+        }
         let app = NSApplication.shared
         let delegado = Instalador()
         app.delegate = delegado

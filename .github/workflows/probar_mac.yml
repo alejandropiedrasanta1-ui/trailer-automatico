@@ -57,6 +57,9 @@ jobs:
       - name: Lo que trae el instalador y soltar una carpeta (programa instalado)
         if: ${{ !cancelled() }}
         run: bash PROGRAMA/compilar/mac/probar_flujo.sh
+      - name: Todo en la carpeta elegida, y nada fuera
+        if: ${{ !cancelled() && inputs.vieja == '' }}
+        run: bash PROGRAMA/compilar/mac/probar_casa_mac.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:

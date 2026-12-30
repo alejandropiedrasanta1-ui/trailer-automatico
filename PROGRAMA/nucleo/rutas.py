@@ -57,6 +57,11 @@ def _casa():
     marca arriba), no por una ruta escrita: si el disco cambia de letra, sigue sirviendo. TRAILER_CASA: las pruebas."""
     if os.environ.get("TRAILER_CASA"):
         return os.path.abspath(os.environ["TRAILER_CASA"])
+    if CONGELADO and ES_MAC:                         # (30-dic) <casa>/Programa/TrailerAutomatico.app/Contents/MacOS/TrailerAutomatico
+        d = os.path.realpath(sys.executable)
+        for _vez in range(5):
+            d = os.path.dirname(d)
+        return d if os.path.isfile(os.path.join(d, MARCA_CASA)) else None
     if CONGELADO and ES_WIN:
         # (realpath: abierto por el enlace que queda donde estaba antes —mudanza.quitar_programa— también es esta casa)
         d = os.path.dirname(os.path.dirname(os.path.realpath(sys.executable)))
@@ -935,7 +940,7 @@ FUENTES = os.path.join(RECURSOS, "fuentes")
 # Musica, SFX y la fuente con licencia: los trae el instalador COMPLETO (el que se comparte a mano) y al instalar se guardan FUERA
 # del programa, asi las actualizaciones publicas (que no los traen) no los borran. Windows: %LOCALAPPDATA%\TrailerAutomatico.
 # Mac: /Users/Shared/TrailerAutomatico (la app de /Applications la reemplaza cada .pkg). En el codigo: recursos/ como siempre.
-if CONGELADO and ES_MAC:
+if CONGELADO and ES_MAC and not CASA:                # (30-dic: con casa, dentro de ella, como en Windows)
     PROTEGIDOS = "/Users/Shared/TrailerAutomatico"
 elif CONGELADO:
     PROTEGIDOS = DATOS

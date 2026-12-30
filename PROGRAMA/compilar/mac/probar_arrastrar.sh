@@ -193,7 +193,7 @@ else nota "sin swiftc no se vigila si macOS pregunta algo al abrir: $(tail -1 "$
 if [ "$MODO" = instalador ]; then
     # ---- 2. doble clic en «Instalar Trailer automatico», como la persona: la ventana copia, fija en el Dock, prepara y abre
     INI=$(date +%s)
-    open "$MONTAJE/$INSTALADOR"
+    open "$MONTAJE/$INSTALADOR" --args --donde-siempre            # (30-dic: sin eso, en una Mac limpia pregunta la carpeta: probar_casa_mac.sh)
     for s in 2 5 9 15; do                                  # capturas de la ventana mientras instala
         while [ $(( $(date +%s) - INI )) -lt $s ]; do sleep 0.5; done
         foto "2_instalador_${s}s"
