@@ -30,10 +30,31 @@ Item {
     readonly property bool larga: pide === "firme" || pide === "encuadra"      // de toma en toma: cuatro seguidas y un rato la línea
     // (31-dic, mejora 3308; VISTO en dos armados grabados: la intro con sus fotos, de 3 a 4,6 minutos; la mezcla, hasta 3; los sonidos, 1,5; y su
     // escena salía una vez) mientras dura, vuelve cada rato con otras fotos. El título y la unión, una vez: ya lo dijeron todo
-    readonly property bool repite: larga || con3308 && pide !== "titulo" && pide !== "une"
+    readonly property bool repite: larga || con3308 && pide !== "une" && (pide !== "titulo" || cartas.length > 1)
     property int vez: 0                      // la pasada que se ve: qué fotos le tocan
     // el nombre del evento, ya dibujado en letra de invitación (datos_armado._hace_rotulo)
     readonly property var rotulo: datos.rotulo && datos.rotulo.u ? datos.rotulo : null
+    // (31-dic, mejora 3309) y cada texto que DaVinci ya puso en ese video, con la toma sobre la que cae (datos_armado._hace_letrero): dura minutos y llegan de
+    // uno en uno; el recién puesto sale enseguida
+    readonly property var cartas: {
+        var r = rotulo ? [{ o: rotulo, u: "" }] : [], ls = datos.letreros ? datos.letreros[etq] || [] : [], f = datos.fotos ? datos.fotos[etq] || [] : [], cl = l ? l.clips : [], i, j, u
+        for (i = 0; i < ls.length; i++) {
+            for (u = "", j = 0; j < cl.length; j++) if (f[j] && cl[j].p === 1 && !cl[j].i) { if (u === "" || cl[j].a <= ls[i].s) u = String(f[j]); if (cl[j].a > ls[i].s) break }
+            if (u !== "") r.push({ o: ls[i], u: u })
+        }
+        return r }
+    property int habia: 0
+    onCartasChanged: {
+        var n = cartas.length, nueva = n > habia && habia > 0
+        if (nueva && nc > habia) nc = habia                          // (las de antes ya se vieron: la que sigue es la nueva)
+        habia = n
+        if (nueva && pide === "titulo" && !dentro) { descansa.stop(); Qt.callLater(_mira) }
+    }
+    property int nc: 0                       // por cuál va, en este video
+    property var carta: null                 // la que se ve: {o: su dibujo, u: su toma}
+    property bool sigue: false               // detrás de esta pasada viene otra
+    readonly property int tanda: larga ? 4 : pide === "titulo" ? deLetras : 1
+    property int deLetras: 1                 // cuántos letreros seguidos: los que falten por verse; vistos todos, de tres en tres
     // dónde están los novios en cada toma (datos_analisis: «@novios»; IslaEscenaEncuadra usa lo mismo)
     readonly property var novios: pagina && pagina.datosAnalisis && pagina.datosAnalisis.novios ? pagina.datosAnalisis.novios : ({})
 
@@ -52,12 +73,12 @@ Item {
     onPideChanged: _mira()
     onLibreChanged: if (libre) aire.restart()
     onAndaChanged: if (!anda) _sale(); else _mira()
-    onEtqChanged: descansa.stop()
+    onEtqChanged: { descansa.stop(); nc = 0; habia = 0 }
     onTocaChanged: if (toca && dentro) arranca.restart()
 
     // las tomas de ESTE video que valen para cada escena, repartidas por todo él
     function _cuales(c) {
-        if (c === "titulo" && !rotulo) return []
+        if (c === "titulo" && !cartas.length) return []
         if (c === "intro") { var de = _suyas(); if (de.length > 3) return de }
         if (c === "encuadra") { var con = _con_novios(); if (con.length) return con }
         var cl = l ? l.clips : [], f = datos.fotos ? datos.fotos[etq] || [] : [], out = [], vistas = {}, i, q
@@ -90,20 +111,21 @@ Item {
         if (dentro || !anda || !libre || aire.running || pide === "" || descansa.running && descansa.de === pide || !repite && ya[etq + pide]) return
         var s = _cuales(pide)
         if (s.length < (pide === "une" ? 6 : pide === "intro" ? 4 : pide === "viaja" ? 2 : 1)) return
-        lista = s; cual = pide; seguidas = 0; t = 0; ya[etq + pide] = 1; vez = n
+        lista = s; cual = pide; seguidas = 0; sigue = false; deLetras = Math.max(1, Math.min(3, cartas.length - (nc < cartas.length ? nc : 0))); t = 0; ya[etq + pide] = 1; vez = n
         par.pon(_toma()); dentro = true
         if (toca) arranca.restart()
     }
-    function _toma() { return lista.length ? cual === "une" ? lista[0] : cual === "intro" ? _primera() : lista[(n * Math.max(1, Math.floor(lista.length * 0.38)) + 3) % lista.length] : "" }      // (con «n * 7», siete tomas daban siempre la misma)
+    function _toma() { if (cual === "titulo" && cartas.length) { carta = cartas[nc++ % cartas.length]; if (carta.u !== "") return carta.u } return _otra() }
+    function _otra() { return lista.length ? cual === "une" ? lista[0] : cual === "intro" ? _primera() : lista[(n * Math.max(1, Math.floor(lista.length * 0.38)) + 3) % lista.length] : "" }      // (con «n * 7», siete tomas daban siempre la misma)
     function _sale() { reloj.stop(); arranca.stop(); dentro = false }
     // empieza cuando su foto ya está (o al segundo y medio, si no llega: entonces no se enseña)
     Timer { id: arranca; interval: 60; repeat: true; property int van: 0; onRunningChanged: van = 0
-        onTriggered: { if (par.lista) { stop(); par.cambia(); reloj.restart() } else if (++van > 25) { stop(); mo._sale() } } }
+        onTriggered: { if (par.lista && nombre.status !== Image.Loading) { stop(); par.cambia(); mo.sigue = mo.seguidas + 1 < mo.tanda; reloj.restart() } else if (++van > 25) { stop(); mo._sale() } } }
     NumberAnimation { id: reloj; target: mo; property: "t"; from: 0; to: mo.duran[mo.cual] || 4; duration: 1000 * (mo.duran[mo.cual] || 4); onFinished: mo._acaba() }
     function _acaba() {
         n++; seguidas++
         if (repite && cual === pide && anda && toca) {
-            if (larga && seguidas < 4) { par.pon(_toma()); arranca.restart(); return }        // otra toma
+            if (seguidas < tanda) { if (cual === "titulo") t = 0; par.pon(_toma()); arranca.restart(); return }        // otra toma
             seguidas = 0
             descansa.de = pide; descansa.restart()                                   // y un rato la línea, que también sigue (lo siguiente no espera)
         }
@@ -249,15 +271,20 @@ Item {
         readonly property real altoL: mo.dePie ? 590 : 556
         fragmentShader: "armado_viaja.frag.qsb"
     }
-    Image { id: nombre; visible: false; asynchronous: true; mipmap: true; source: mo.cual === "titulo" && mo.rotulo ? mo.rotulo.u : "" }
+    Image { id: nombre; visible: false; asynchronous: true; mipmap: true; source: mo.cual === "titulo" && mo.carta ? mo.carta.o.u : "" }
     Escena {
         de: "titulo"; a_: par.enB ? imB : imA; b_: nombre
         readonly property real razonA: par.enB ? par.rb : par.ra
         readonly property vector4d caja: mo.dePie ? Qt.vector4d(417, 36, 316, 562) : Qt.vector4d(135, 70, 880, 495)
-        readonly property real ke: mo.rotulo ? Math.min((caja.z - 60) / mo.rotulo.w, 1.9) : 1
-        readonly property real lw: mo.rotulo ? mo.rotulo.w * ke : 1
-        readonly property real lh: mo.rotulo ? mo.rotulo.h * ke : 1
-        readonly property vector4d letra: Qt.vector4d(caja.x + (caja.z - lw) / 2, caja.y + (caja.w - lh) / 2 - 8, lw, lh)
+        // (el del evento, en el centro; el de un capítulo, abajo y más chico: arriba están las caras)
+        readonly property var o: mo.carta ? mo.carta.o : null
+        readonly property real bajo: mo.carta && mo.carta.u !== "" ? 1 : 0
+        readonly property real viene: mo.seguidas > 0 ? 1 : 0
+        readonly property real suelta: mo.sigue ? 1 : 0
+        readonly property real ke: o ? Math.min((caja.z - 60) / o.w, bajo ? 1.35 : 1.9) : 1
+        readonly property real lw: o ? o.w * ke : 1
+        readonly property real lh: o ? o.h * ke : 1
+        readonly property vector4d letra: Qt.vector4d(caja.x + (caja.z - lw) / 2, caja.y + (bajo ? caja.w - lh - 44 : (caja.w - lh) / 2 - 8), lw, lh)
         fragmentShader: "armado_titulo.frag.qsb"
     }
     Escena {

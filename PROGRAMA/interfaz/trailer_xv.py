@@ -4187,7 +4187,8 @@ def app():
             if self.trabajo is not None or self.flujo is not None:
                 return
             nombre = os.path.basename(str(ruta).rstrip("\\/")) or str(ruta)
-            if not self._si("Tus archivos no se borran.", "Quitar", "Dejarla", "aviso", titulo="¿Quitar «%s»?" % nombre, icono="carpeta"):
+            if not self._si("Tus archivos no se borran.", "Quitar", "Dejarla", "aviso", titulo="¿Quitar «%s»?" % nombre, icono="carpeta",
+                            escena={"es": "carpeta", "hace": "saca"}):
                 return
             try:
                 self._carpetas = motor.quitar_carpeta(ruta)
@@ -6144,7 +6145,7 @@ def app():
                 QDesktopServices.openUrl(QUrl(vision_ia.DESCARGA_OLLAMA))
                 self.l_ia.setText("Instala Ollama (se abrió su página), abre el programa otra vez y pulsa «Instalar el modelo».")
                 return
-            if not self._si("6 GB, una sola vez.", "Bajar", "Ahora no", titulo="¿Bajar la IA que ve tus tomas?", icono="descarga"):
+            if not self._si("6 GB, una sola vez.", "Bajar", "Ahora no", titulo="¿Bajar la IA que ve tus tomas?", icono="descarga", escena={"es": "baja"}):
                 return
             self.b_ia.setEnabled(False)
             self.l_ia.setText("Bajando el modelo… (puede tardar varios minutos)")
@@ -8192,7 +8193,9 @@ def app():
                          "en la cola y se arma solo al terminar. O agrégala aquí.")
             botones = ["Agregar evento…"] + (["Empezar ahora"] if cola and libre and not sala else []) + (
                 ["Cambiar el orden"] if len(cola) > 1 else []) + (["Vaciar la cola"] if cola else []) + ["Cerrar"]
-            r = self._popup("Cola de eventos\n\n" + texto, tuple(botones), "info", icono="capas", mas="")
+            r = self._popup("Cola de eventos\n\n" + texto, tuple(botones), "info", icono="capas", mas="",
+                            escena={"es": "cola", "n": len(cola), "fotos": [], "empieza": botones.index("Empezar ahora") if "Empezar ahora" in botones
+                                    else -1} if cola else None)      # (fotos: [] = las del programa; las de este evento no son las de los que esperan)
             elegido = botones[r] if 0 <= r < len(botones) else "Cerrar"
             if elegido == "Agregar evento…":
                 carpeta = QFileDialog.getExistingDirectory(self, "Carpeta del evento para la cola",
@@ -8212,7 +8215,7 @@ def app():
                     self._avisar("Cola: ahora va primero «%s»." % motor.nombre_en_cola(cola[r2 + 1]))
             elif elegido == "Vaciar la cola":
                 if self._si("¿Quitar los %d eventos de la cola? Sus carpetas no se tocan." % len(cola),
-                            "Vaciar", "Cancelar", "aviso", titulo="Vaciar la cola"):
+                            "Vaciar", "Cancelar", "aviso", titulo="Vaciar la cola", escena={"es": "cola", "hace": "vacia", "n": len(cola), "fotos": []}):
                     motor.vaciar_cola()
                     self._sigue_a_la_pagina()
                     registro.info("Cola de eventos: vaciada (%d)." % len(cola))
@@ -8468,7 +8471,7 @@ def app():
                 return
             import ia_propia
             r = self._popup("%s. Sigue usando el programa." % ia_propia.resumen(pl).split(" en ")[0],
-                            ("Entendido", "Ahora no"), "info", "Bajando la inteligencia artificial", icono="descarga")
+                            ("Entendido", "Ahora no"), "info", "Bajando la inteligencia artificial", icono="descarga", escena={"es": "baja"})
             if r == 1 and not parar.is_set():
                 parar.set()
                 with motor._CANDADO_ESTADO:
@@ -8734,7 +8737,7 @@ def app():
                     self._lic_resumen = licencia.resumen()
                     self._ver_prueba()
                     if r.ok:
-                        self._popup("¡Gracias por tu compra!", titulo="Listo: licencia activada")
+                        self._popup("¡Gracias por tu compra!", titulo="Listo: licencia activada", escena={"es": "clave", "hace": "activa"})
                     else:
                         self._pedir_licencia(r.mensaje, clave)       # (con lo escrito, para corregirlo)
                 qt_kit.correr_en_hilo(self, lambda: licencia.seguro(licencia.activar, clave), listo)
@@ -8753,7 +8756,8 @@ def app():
                 return
             b = self._popup("%s\n%s" % (licencia.resumen().replace("Licencia ", ""), licencia.id_equipo()),
                             ("Cerrar", "Soltar este equipo"), "info", "Tu licencia")
-            if b == 1 and self._si("Tu clave queda libre para otra computadora.", "Soltar", "Cancelar", "aviso", "¿Soltar este equipo?"):
+            if b == 1 and self._si("Tu clave queda libre para otra computadora.", "Soltar", "Cancelar", "aviso", "¿Soltar este equipo?",
+                                escena={"es": "clave", "hace": "suelta"}):
                 def listo(r, e):
                     if e is not None or r is None:
                         r = licencia.Resultado(False, "error", "No se pudo soltar.", detalle=e)
@@ -8761,7 +8765,7 @@ def app():
                     self._lic_resumen = licencia.resumen()
                     self._ver_prueba()
                     if r.ok:
-                        self._popup("Ya puedes usar tu clave en otra.", titulo="Listo: equipo libre")
+                        self._popup("Ya puedes usar tu clave en otra.", titulo="Listo: equipo libre", escena={"es": "clave", "hace": "libre"})
                     else:
                         self._popup(r.mensaje, titulo="No pude soltarlo", tipo="error")
                 qt_kit.correr_en_hilo(self, lambda: licencia.seguro(licencia.desactivar), listo)
@@ -8834,7 +8838,8 @@ def app():
             faltan = self.material["faltan"]
             falta = " y ".join("%d fotos más" % n if t == "foto" else "un video" for t, n in faltan)
             if self._popup("Arrastra aquí la carpeta del evento.", ("Agregar carpeta", "Ahora no"), "aviso",
-                           titulo="Falta %s" % falta, icono="video" if faltan[0][0] != "foto" else "foto") == 0:
+                           titulo="Falta %s" % falta, icono="video" if faltan[0][0] != "foto" else "foto",
+                           escena={"es": "carpeta", "falta": "video" if faltan[0][0] != "foto" else "foto"}) == 0:
                 self._agregar_carpeta()           # (19-nov) sin pagina de Material: la carpeta del evento, donde esta
 
         def _chips_editable(self, ver=None):
@@ -8891,7 +8896,7 @@ def app():
             Devuelve "editado", "armar" o None (cancelar)."""
             if editores.propio():                    # (25-dic) lo editado en su DaVinci o su Premiere va aparte: no se pierde
                 r = self._popup("Se arma otra vez desde cero.", ("Ver los videos", "Volver a armar", "Cancelar"), "pregunta",
-                                titulo="«%s» ya está armado" % evento, icono="capas")
+                                titulo="«%s» ya está armado" % evento, icono="capas", escena={"es": "rearma", "limpio": True})
                 if r == 0:
                     qt_kit.correr_en_hilo(self, self._abrir_terminado, lambda _r, _e: None, baja=True)
                 return "armar" if r == 1 else None
@@ -11987,7 +11992,7 @@ def app():
                 return
             if self.trabajo is not None and not self._si(
                     "Si cierras ahora, el armado se detiene donde va.", "Cerrar", "Seguir trabajando", "aviso",
-                    titulo="Todavía está trabajando"):
+                    titulo="Todavía está trabajando", escena={"es": "cancela"}):
                 e.ignore()
                 return
             if vivo:

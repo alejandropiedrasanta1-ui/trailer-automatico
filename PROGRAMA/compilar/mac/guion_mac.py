@@ -126,7 +126,7 @@ class Mira:
     """Lo común: apuntar, esperar, fotografiar y buscar dónde se pulsa."""
 
     def __init__(self, w, app, _x, salida):
-        self.w, self.app, self.salida, self.k = w, app, salida, 0
+        self.w, self.app, self.salida, self.k, self.van = w, app, salida, 0, 0
         os.makedirs(salida, exist_ok=True)
         sin_avisos(w)
         self.rehecha = getattr(w, "_rehecha", None) or Rehecha(w)
@@ -290,6 +290,13 @@ class Mira:
     def pintada(self):
         suya, vista = self.foto("inicio")
         bien, txt = self._bien(suya)
+        # (31-dic, VISTO en macOS 26 con 0,2 GB de memoria libre) la pieza aún se estaba abriendo: se mira otra vez, hasta 12 s, y solo entonces es un fallo
+        if not bien and self.van < 24:
+            self.van += 1
+            self.pasos.insert(self.k, (500, self.pintada))
+            return
+        if self.van:
+            self.nota("el Inicio acabó de abrirse %.1f s después" % (0.5 * self.van * LENTO))
         self.di(bien, "el Inicio está bien pintado", txt)
         if vista is None:
             return

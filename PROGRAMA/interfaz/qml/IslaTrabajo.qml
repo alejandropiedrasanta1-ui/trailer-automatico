@@ -59,6 +59,20 @@ IslaPagina {
         if (x !== "") for (j = 0; j < l.length; j++) if (new RegExp(l[j][0], "i").test(x)) return l[j][1]; return "" }
     readonly property bool con3308: typeof pulido === "undefined" || pulido.m3308 !== false
     readonly property string evento: i && i.e ? String(i.e.nombre || "") : ""
+    // (31-dic, mejora 3309) los letreros de este video: el nombre del evento y cada texto que DaVinci ya puso, con la toma sobre la que cae (IslaEscenaTitulo.qml)
+    readonly property bool con3309: typeof pulido === "undefined" || pulido.m3309 !== false
+    property int vaCarta: 0                      // cuántas se han visto ya de este video, y por cuál va al repetir
+    property int otraCarta: 0
+    property string _deCual: ""
+    readonly property var cartas: {
+        var r = evento !== "" ? [{ x: evento, u: "" }] : [], ls = (da.letreros || {})[da.actual] || [], j, c, u
+        if (!con3309) return r
+        if (r.length && lineaFotos.length > 3) r[0].u = lineaFotos[Math.floor(lineaFotos.length / 2)]
+        for (j = 0; j < ls.length; j++) {
+            for (c = 0, u = ""; c < lineaClips.length; c++) if (lineaClips[c].p === 1 && !lineaClips[c].i && lineaFotos[c]) { if (u === "" || lineaClips[c].a <= ls[j].s) u = lineaFotos[c]; if (lineaClips[c].a > ls[j].s) break }
+            r.push({ x: ls[j].x, u: u })
+        }
+        return r }
     readonly property string momento: {          // lo que hace ahora: al cambiar, su escena entra ya
         if (clave === "analizar" || clave === "ia") return juez ? "juez" : ({ moviola: "mide", caras: "caras", oido: "oye", voz: "voz", dia: "dia", nombres: "dia", gusto: "duelo", mejor: "mira", mira: "mira" })[escena] || (escena.indexOf("mural") === 0 ? "mira" : "")
         if (clave === "armar") return juez ? "juez" : (fase === "linea" ? "linea" + (da.actual || "") : escucha ? "oye" : "prepara") + hace
@@ -105,7 +119,7 @@ IslaPagina {
         case "capas": return !!lineaDato && (lineaDato.clips || []).length > 5 && (!!lineaDato.encima || !!lineaDato.onda && (lineaDato.onda.n || []).length > 0)
         case "encuadra": case "limpia": case "estable": case "intro": case "viaja": case "golpe": return tomas.length > 3
         case "une": return tomas.length > 5 && (typeof pulido === "undefined" || pulido.m3170 !== false)
-        case "titulo": return evento !== ""
+        case "titulo": return cartas.length > 0
         case "mezcla": return !!lineaDato && !!lineaDato.onda && (lineaDato.onda.n || []).length > 0 && (((lineaDato.encima || {}).voces || []).length > 0 || lineaClips.some(function (c) { return !!c.v }))
         case "hilo": return delEvento.length > 4 || lineaFotos.length > 4
         case "revisa": return planos.length > 2
@@ -127,6 +141,7 @@ IslaPagina {
     }
     property string _ultima: ""
     function _pon(q) {
+        if (q === "titulo" && _deCual !== String(da.actual || "")) { _deCual = String(da.actual || ""); vaCarta = 0; otraCarta = 0 }      // (otro video: sus letreros, desde el primero)
         vuelta++; que = q; _de = ""; _va = 0; _desde = 9; _desdeN = _n; medida = ({ id: "" }); _pasa()
         _lado = 1 - _lado; (_lado ? eb : ea).pieza = q; (_lado ? ea : eb).suelta.restart(); relevo.restart()
     }

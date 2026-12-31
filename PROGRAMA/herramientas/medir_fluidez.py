@@ -818,6 +818,11 @@ class Guion:
                   ("version", lambda: w._si("", "Actualizar", "Más tarde", titulo="Prueba", escena={"es": "version"})),
                   ("celular", lambda: w._si("", "Listo", "Cancelar", titulo="Prueba", escena={"es": "celular", "codigo": "trailer-k7m2p9xq4r8t"})),
                   ("libera", lambda: w._si("", "Liberar", "Ahora no", titulo="Prueba", escena={"es": "libera", "de": "C:", "a": "E:", "lleno": 0.9, "parte": 0.3})),
+                  # (31-dic) la llave, lo que se baja, la cola y la carpeta
+                  ("clave", lambda: w._popup("", titulo="Prueba", escena={"es": "clave", "hace": "activa"})),
+                  ("baja", lambda: w._si("", "Bajar", "Ahora no", titulo="Prueba", escena={"es": "baja"})),
+                  ("cola", lambda: w._si("", "Vaciar", "Cancelar", titulo="Prueba", escena={"es": "cola", "hace": "vacia", "n": 4})),
+                  ("carpeta", lambda: w._si("", "Quitar", "Dejarla", titulo="Prueba", escena={"es": "carpeta", "hace": "saca"})),
                   ("plantillas", w._plantillas_barra),
                   ("canciones", lambda: w._ver_canciones(4)),
                   ("intro", lambda: w._ver_intro(0))]

@@ -18057,6 +18057,7 @@ def nuevo_texto(tl, mp, png, pt, ini, dur, nombre, p1, p2, frase, fps):
     except Exception:
         pass
     if titulo_pack(it, nombre, p1, p2):        # (1.9.39) el del pack: entra y sale con su propia animacion
+        a_la_vista(p1, ini, fps)
         return True
     comp = comp_de_texto(tl, it, "%s · %s" % (nombre, p1))
     if comp is None:
@@ -18069,6 +18070,8 @@ def nuevo_texto(tl, mp, png, pt, ini, dur, nombre, p1, p2, frase, fps):
         it.SetFades({"FadeIn": int(FUNDIDO_TEXTO[0] * fps), "FadeOut": int(FUNDIDO_TEXTO[1] * fps)})
     except Exception:
         pass
+    if ok:
+        a_la_vista(p1, ini, fps)
     return ok
 
 
@@ -18638,10 +18641,16 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
         try:
             en_v1 = {x.GetStart() - st: x for x in tl.GetItemListInTrack("video", 1) or []}
             import textos_movimiento             # (importado, no _modulo: los sonidos preguntan después qué frases se escribieron)
-            nuevo_f = textos_movimiento.con(nuevo_texto, mp.GetRootFolder(), None, [
+            en_mov = textos_movimiento.con(nuevo_texto, mp.GetRootFolder(), None, [
                 (en_v1[x0], q["item"], float(q.get("ini") or 0.0), float(q.get("vel") or 1.0) * (x1 - x0) / float(fps))
                 for x0, x1, q, _v in planos_t if x0 in en_v1 and q.get("item")], float(fps), print, vertical=bool(VERTICAL), total=float(ver["seg"]),
                 vale=lambda a_, b_: all(b_ <= x0 or a_ >= x1 for x0, x1 in voz + ocupado))
+
+            def nuevo_f(tl_, mp_, png_, pt_, a_, *resto):
+                hecho = en_mov(tl_, mp_, png_, pt_, a_, *resto)
+                if hecho:
+                    a_la_vista(resto[2], a_, fps)        # (resto: cuánto dura, cómo se llama, lo que dice…)
+                return hecho
         except Exception as ex:
             aviso("Las frases salen con el texto de siempre (%s)." % ex)
     if nuevo_f is not nuevo_texto and perfil.get("actos"):      # (27-dic, 3102) los fijos de la plantilla («Un sueño que empieza»), también; sin hueco, no salen
@@ -19318,6 +19327,12 @@ def sanear_pool(mp, pool, items):
 # cada FASE_AVISO_S en qué está: el registro y la ventana dicen QUÉ espera, no solo «DaVinci tarda en responder».
 FASE_MIN_S, FASE_AVISO_S = 4.0, 30.0
 _FASE = {"nombre": "", "t0": 0.0, "version": "", "avisado": 0.0, "fin": False, "tiempos": []}
+
+
+def a_la_vista(texto, cuadro, fps):
+    """(31-dic, mejora 3309) El texto que DaVinci ACABA de poner y su segundo, a la página: ella lo escribe sobre esa misma toma. No va al registro."""
+    if texto and os.environ.get("TRAILER_PAGINA") == "1" and _mejora(3309):
+        print("  @texto %s | %s" % (_FASE["version"], json.dumps({"t": str(texto).strip(), "s": round(float(cuadro) / float(fps or 30), 1)}, ensure_ascii=False)))
 
 
 def fase(texto, version=None):

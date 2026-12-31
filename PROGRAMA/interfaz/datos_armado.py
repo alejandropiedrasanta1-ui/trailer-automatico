@@ -57,6 +57,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zlib
 
 import registro
 import rutas
@@ -72,7 +73,7 @@ ONDA_PX = (2400, 160)
 CEDE_S = 0.0005
 # (23-dic) las escenas de hoy: van por aquí y no por barra_qml.PULIDO_QML, que se lee una sola vez
 NOTA_MALA = 4                 # vision_ia.JUEZ_NOTA_MALA (no se importa: aquí manda la ventana y ese módulo pesa)
-MEJORAS = (2825, 2826, 2827, 2828, 2829)
+MEJORAS = (2825, 2826, 2827, 2828, 2829, 3309)
 LARGO_S = 240.0               # desde aquí un video es «largo»: su onda se dibuja también de cerca
 
 # lo que cada archivo de sonido es, dicho corto (por su carpeta o su nombre)
@@ -131,7 +132,7 @@ _IA_FINAL = re.compile(r"^Revisi[oó]n con IA de (.+?): (.+?) \((\d+) cuadros?\)
 _OK = re.compile(r"^OK\s+(.+\.\w{3,4})$")
 _JUEZ_REVISO = re.compile(r"^El juez revisó antes de armar (\d+) cuadros nuevos en (\d+) s")
 _VOCES = re.compile(r"^Voces: Whisper escucha (\d+) tomas")
-_ARROBA = re.compile(r"^@(juez videos|fase .*?) \| (.*)$")
+_ARROBA = re.compile(r"^@(juez videos|fase .*?|texto .+?) \| (.*)$")
 _SIGUE = re.compile(r"^(.+?): sigue (.+?) \((\d+):(\d\d)\)")
 _HECHO_EN = re.compile(r"^(.+?): (.+) en \d+:\d\d\.$")
 _AVISO_PLANO = re.compile(r"^(?:(\d+):)?(\d+):(\d\d) (?:se ve mal: )?([^(]+?)(?: \(.*?(\w*)\)+)?$")
@@ -259,6 +260,7 @@ class Datos:
         self._de = ""                 # «VERTICAL »: el ritmo y la cuenta del vertical llegan como los de «1min»
         self.al_ritmo = {}            # etiqueta -> los cortes que caen al ritmo, los que cuenta el armado
         self.haciendo, self.guion, self._que, self._con_rotulo = {}, {}, "", False
+        self._letreros = {}           # {etiqueta: [los textos que DaVinci ya puso en ese video, dibujados]}
         self._pedidas = set()         # {(etiqueta, plano)} las imágenes que se adelantaron en la fila
         self._con_novios = {}         # etiqueta -> las imágenes de esa línea de las que ya se preguntó dónde están los novios
 
@@ -499,6 +501,11 @@ class Datos:
     def _arroba(self, s):
         m = _ARROBA.match(s)
         if not m:
+            return
+        if m.group(1).startswith("texto "):              # (31-dic, 3309) un texto recién puesto, y su segundo
+            d = _json(m.group(2))
+            if d and d.get("t") and self.con["m3309"]:
+                self._pide(1, self._hace_letrero, rutas.etiqueta_de(m.group(1)[6:]), str(d["t"]), float(d.get("s") or 0))
             return
         if m.group(1).startswith("fase "):               # lo que DaVinci empieza a hacer con ese video
             if self.con["m2826"]:
@@ -1432,21 +1439,51 @@ class Datos:
             pass
 
     def _hace_rotulo(self, serie, texto):
-        """El nombre del evento en letra de invitación, para el final («MIS XV» -> «Mis XV»), en una imagen: cargar esa letra en la
-        ventana la paraba 50 ms justo al celebrar (24-dic, MEDIDO). QRawFont la lee del archivo sin tocar las de la ventana."""
+        """El nombre del evento, para el final y para «los títulos»."""
+        r = self._dibuja_rotulo(texto)
+        if r and serie == self._serie:
+            self._manda(rotulo={k: r[k] for k in ("u", "w", "h", "b")})
+
+    def _hace_letrero(self, serie, etq, texto, seg):
+        """(31-dic, mejora 3309; MEDIDO en armados de verdad: «poniendo los títulos y textos», de 3 a 5 minutos, y su escena salía una vez) cada texto que
+        DaVinci acaba de poner («@texto», build_trailers.a_la_vista), dibujado: la página lo escribe sobre la toma de ese segundo."""
+        texto = " ".join(texto.split())
+        texto = texto.capitalize() if texto.isupper() else texto
+        ya = self._letreros.get(etq) or []
+        if not texto or len(texto) > 60 or any(x["x"].casefold() == texto.casefold() for x in ya):
+            return
+        largo = 13 if (self.lineas.get(etq) or {}).get("vertical") else 26
+        r = self._dibuja_rotulo(texto, largo)
+        if r and serie == self._serie:
+            self._letreros[etq] = ya + [dict(r, s=seg)]
+            self._manda(**{"letreros/" + etq: self._letreros[etq]})
+
+    def _dibuja_rotulo(self, texto, largo=0):
+        """Un texto en letra de invitación («MIS XV» -> «Mis XV»), en una imagen: cargar esa letra en la ventana la paraba 50 ms justo al
+        celebrar (24-dic, MEDIDO). QRawFont la lee del archivo sin tocar las de la ventana. None = no se puede.
+        largo: es una frase, que va como está escrita; si pasa de esas letras, en dos renglones."""
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QRawFont
         chicas = ("de", "del", "la", "las", "los", "y", "e")
-        texto = " ".join(w.upper() if re.fullmatch(r"[xvi]+", w) else w if i and w in chicas else w[:1].upper() + w[1:]
-                         for i, w in enumerate(texto.lower().split()))
+        if not largo:
+            texto = " ".join(w.upper() if re.fullmatch(r"[xvi]+", w) else w if i and w in chicas else w[:1].upper() + w[1:]
+                             for i, w in enumerate(texto.lower().split()))
+        palabras, corte = texto.split(), 0
+        if largo and len(texto) > largo and len(palabras) > 1:      # (por donde quedan más parejos)
+            corte = min(range(1, len(palabras)), key=lambda k: abs(len(" ".join(palabras[:k])) - len(" ".join(palabras[k:]))))
         f = QRawFont(os.path.join(rutas.FUENTES, "GreatVibes-Regular.ttf"), 124.0)
-        gs = f.glyphIndexesForString(texto) if f.isValid() and texto else []
-        if not gs or 0 in gs:                            # (una letra que esta fuente no trae: sin el rótulo)
-            return
-        camino, x = QPainterPath(), 0.0
-        for g, a in zip(gs, f.advancesForGlyphIndexes(gs)):
-            camino.addPath(f.pathForGlyph(g).translated(x, 0.0))
-            x += a.x()
+        camino, filas = QPainterPath(), []
+        for fila in ([" ".join(palabras[:corte]), " ".join(palabras[corte:])] if corte else [texto]):
+            gs = f.glyphIndexesForString(fila) if f.isValid() and fila else []
+            if not gs or 0 in gs:                        # (una letra que esta fuente no trae: sin el rótulo)
+                return None
+            uno, x = QPainterPath(), 0.0
+            for g, a in zip(gs, f.advancesForGlyphIndexes(gs)):
+                uno.addPath(f.pathForGlyph(g).translated(x, 0.0))
+                x += a.x()
+            filas.append((uno, x))
+        for k, (uno, x) in enumerate(filas):
+            camino.addPath(uno.translated((max(a for _u, a in filas) - x) / 2.0, 122.0 * k))
         r = camino.boundingRect()
         im = QImage(int(math.ceil(r.width())) + 8, int(math.ceil(r.height())) + 8, QImage.Format_ARGB32_Premultiplied)
         im.fill(Qt.transparent)
@@ -1457,9 +1494,10 @@ class Datos:
         p.end()
         import miniaturas
         os.makedirs(miniaturas.carpeta(), exist_ok=True)
-        ruta = os.path.join(miniaturas.carpeta(), "rotulo_%d.png" % (abs(hash(texto)) % 10 ** 9))
-        if im.save(ruta, "PNG") and serie == self._serie:
-            self._manda(rotulo={"u": self._url(ruta), "w": im.width() / 2.0, "h": im.height() / 2.0, "b": (4.0 - r.y()) / 2.0})
+        ruta = os.path.join(miniaturas.carpeta(), "rotulo_%d_%d.png" % (zlib.crc32(texto.encode("utf-8")), corte))      # (con hash(), uno nuevo cada vez que se abre)
+        if not im.save(ruta, "PNG"):
+            return None
+        return {"u": self._url(ruta), "w": im.width() / 2.0, "h": im.height() / 2.0, "b": (4.0 - r.y()) / 2.0, "x": texto}
 
     def plano_en(self, etq, p):
         """(mejora 2853) (qué plano sale, de cuántos) cuando DaVinci lleva p (0-1) de ese video, por su línea de verdad: antes

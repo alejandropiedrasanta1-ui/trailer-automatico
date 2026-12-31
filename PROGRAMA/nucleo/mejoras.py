@@ -2740,6 +2740,9 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3309, "Los letreros del video, sobre sus tomas", True,
+          "(31-dic; MEDIDO: «poniendo los títulos y textos» dura de 3 a 5 minutos y su animación salía una vez) cada texto que DaVinci acaba de poner se escribe "
+          "en la página, sobre la toma en la que cae. En «Isla», la toma se ve dentro de las letras. Apagada, solo el nombre del evento, una vez")
 registrar(3308, "Cada proceso del armado, con su animación", True,
           "(31-dic, la persona: «más procesos terminados de animaciones») encuadrar, la intro con sus fotos, las transiciones, el título y los sonidos y luces se ven "
           "mientras se hacen, con las tomas de ese video. Apagada, solo las cuatro de antes (3170)")
