@@ -5,7 +5,7 @@ caben, métodos que faltan y mejoras usadas sin registrar, en todos los .py del 
 
     python PROGRAMA/herramientas/auditar_llamadas.py
 """
-import ast,os,sys,builtins,collections,re,inspect
+import ast,os,collections,re
 P=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); C=("interfaz","nucleo","analisis","armado","entrega","herramientas","compilar"); M={}
 for c in C:
     for d,ds,fs in os.walk(os.path.join(P,c)):

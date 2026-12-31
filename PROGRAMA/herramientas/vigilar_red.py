@@ -223,7 +223,7 @@ class CapturaMac:
             return
         self.paquetes += 1
         try:
-            de, a = ipaddress.ip_address(m.group(1).split("%")[0]), ipaddress.ip_address(m.group(3).split("%")[0])
+            _de, a = ipaddress.ip_address(m.group(1).split("%")[0]), ipaddress.ip_address(m.group(3).split("%")[0])
         except ValueError:
             return
         sp, dp = int(m.group(2)), int(m.group(4))

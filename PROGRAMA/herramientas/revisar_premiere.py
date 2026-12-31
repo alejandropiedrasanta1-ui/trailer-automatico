@@ -12,7 +12,6 @@ sus claves · que las transiciones toquen las dos tomas y ellas tengan de dónde
 encime y los números de las ligas apunten a lo que dicen. Lo que NO puede decir: cómo lo pinta Premiere.
 """
 import json
-import math
 import os
 import sys
 import urllib.parse

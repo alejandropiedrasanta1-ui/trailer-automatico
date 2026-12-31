@@ -905,7 +905,6 @@ def festejada_de(hs, det=None, sg=None):
 
 def gente_de(hs):
     """0-1 por huella de CLIP: cuanto es de personas (contra lo mismo sin nadie)."""
-    import numpy as np
     t = _textos_gente()
     if t is None or hs is None:
         return None

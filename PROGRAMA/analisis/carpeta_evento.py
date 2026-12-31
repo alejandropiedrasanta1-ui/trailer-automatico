@@ -23,7 +23,6 @@ tomas (de la carpeta más chica) y dos eventos distintos, el 1 % o menos.
 """
 import csv
 import io
-import json
 import os
 import re
 import time
