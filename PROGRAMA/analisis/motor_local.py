@@ -61,7 +61,19 @@ def _vigilar_padre(pid):
 
 
 # (25-dic) las que vienen con el instalador, en DATOS/ia/modelos/<nombre> (paquete_ia.py); si no, la caché de Hugging Face de esta PC
-PROPIAS = {"facebook/sam2.1-hiera-tiny": "sam21_tiny", "Qwen/Qwen3-1.7B": "qwen3_17b"}
+PROPIAS = {"facebook/sam2.1-hiera-large": "sam21_grande", "facebook/sam2.1-hiera-tiny": "sam21_tiny", "Qwen/Qwen3-1.7B": "qwen3_17b"}
+# (31-dic, la persona: «usa los modelos más grandes») SAM 2.1, de la mejor a la que siempre está. MEDIDO en 44 tomas de dos bodas (704
+# cuadros): la grande pierde a la persona en 20 cuadros y la chica en 29; 71 ms por cuadro contra 41
+SAM = ("facebook/sam2.1-hiera-large", "facebook/sam2.1-hiera-tiny")
+
+
+def _sam():
+    for repo in SAM[:-1]:
+        try:
+            return _hf(repo)
+        except RuntimeError:
+            pass
+    return _hf(SAM[-1])
 
 
 def _hf(repo):
@@ -176,7 +188,7 @@ def main():
     def seguir(d):
         if "sam" not in m:
             from transformers import Sam2VideoModel, Sam2VideoProcessor
-            ruta = _hf("facebook/sam2.1-hiera-tiny")
+            ruta = _sam()
             tipo = torch.bfloat16 if disp == "cuda" else torch.float32
             m["sam"] = (Sam2VideoModel.from_pretrained(ruta).to(disp, dtype=tipo).eval(),
                         Sam2VideoProcessor.from_pretrained(ruta), tipo)

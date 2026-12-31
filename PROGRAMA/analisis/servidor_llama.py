@@ -9,7 +9,8 @@ mismo modelo en GGUF (QAT de 4 bits) escribe varias veces más rápido y atiende
 Este archivo es un puente liviano (solo la librería estándar): enciende `llama-server` cuando llega la primera pregunta
 (carga el modelo en la tarjeta en ~10 s), le pasa cada pregunta por su API (/v1/chat/completions) y lo APAGA tras
 REPOSO_S sin preguntas (la tarjeta queda libre). Con CIERRE_S sin preguntas y el motor apagado, este puente también se
-cierra (vision_ia lo vuelve a abrir cuando haga falta). Si quien lo abrió (--padre) ya no existe, se cierra con su motor.
+cierra (vision_ia lo vuelve a abrir cuando haga falta). Si quien lo abrió (--padre) ya no existe, se cierra con su motor,
+salvo que otro programa lo esté usando (31-dic: lo dice con /api/adoptar) y siga abierto.
 
     python servidor_llama.py --puerto 11440 --motor <llama-server.exe> --modelo <modelo.gguf> --mmproj <mmproj.gguf>
                              [--padre PID]
@@ -83,7 +84,8 @@ ARRANQUE_S = 180.0                           # carga medida: ~10 s; con el disco
 # hasta aquí. Menos que los 600 s que espera la pregunta más larga de vision_ia
 ARRANQUE_TOPE_S = 480.0
 
-_h = {"proc": None, "ultimo": time.time(), "en_vuelo": 0, "args": None, "url": None, "log": None, "job": None}
+_h = {"proc": None, "ultimo": time.time(), "en_vuelo": 0, "args": None, "url": None, "log": None, "job": None,
+      "duenos": set(), "se_va": False}
 _candado = threading.Lock()                  # encender / apagar el motor
 _cuenta_lock = threading.Lock()
 _cuenta = {"preguntas": 0, "errores": 0, "t_leer": 0.0, "t_escribir": 0.0, "pasos": 0, "casillas": 0, "cargas": 0,
@@ -435,6 +437,9 @@ class Pedido(BaseHTTPRequestHandler):
         self.wfile.write(datos)
 
     def do_GET(self):
+        if _h["se_va"]:                               # sin respuesta: quien pregunta lo toma por caído y enciende el suyo
+            self.close_connection = True
+            return
         if self.path == "/api/version":
             with _cuenta_lock:
                 c = dict(_cuenta)
@@ -456,7 +461,9 @@ class Pedido(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             cuerpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-            if self.path == "/api/chat":
+            if self.path == "/api/adoptar":
+                self._responder({"ok": _adoptar(int(cuerpo.get("padre") or 0))})
+            elif self.path == "/api/chat":
                 self._responder(_chat(cuerpo))
             elif self.path == "/api/generate":
                 self._responder(_generate(cuerpo))
@@ -465,6 +472,9 @@ class Pedido(BaseHTTPRequestHandler):
             else:
                 self._responder({"error": "no existe"}, 404)
         except Exception as ex:                       # la pregunta falla; el servidor sigue
+            if _h["se_va"]:                           # (31-dic) cayó porque el puente se despide: un «error 500» no se tomaba
+                self.close_connection = True          # por caída y la pregunta se perdía; cortada, se vuelve a hacer
+                return
             try:
                 self._responder({"error": "%s: %s" % (type(ex).__name__, ex)}, 500)
             except OSError:
@@ -474,17 +484,31 @@ class Pedido(BaseHTTPRequestHandler):
                 threading.Timer(0.3, _salir, args=(SIN_MOTOR,)).start()
 
 
+def _adoptar(pid):
+    """(31-dic) Otro programa usa este puente: no se cierra mientras él siga abierto, aunque se vaya quien lo encendió."""
+    if pid <= 0 or _h["se_va"]:
+        return False
+    _h["duenos"] = _h["duenos"] | {pid}               # (otro conjunto: _vigia puede estar recorriendo el de antes)
+    return True
+
+
+def _solo():
+    """True si alguien lo encendió y ya no queda abierto ninguno de los que lo usan."""
+    return bool(_h["duenos"]) and not any(sg._vive(p) for p in _h["duenos"])
+
+
 def _salir(codigo=0):
+    _h["se_va"] = True
     try:
         _soltar()
     finally:
         os._exit(codigo)
 
 
-def _vigia(padre):
+def _vigia():
     while True:
         time.sleep(5.0)
-        if padre and not sg._vive(padre):
+        if _solo():
             _salir()
         quieto = time.time() - _h["ultimo"]
         if _h["proc"] is not None and not _h["en_vuelo"] and quieto > REPOSO_S and _candado.acquire(blocking=False):
@@ -519,7 +543,9 @@ def main():
     except OSError:
         _h["log"] = subprocess.DEVNULL
     atexit.register(_soltar)
-    threading.Thread(target=_vigia, args=(a.padre,), daemon=True).start()
+    if a.padre:
+        _h["duenos"] = {a.padre}
+    threading.Thread(target=_vigia, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", a.puerto), Pedido).serve_forever()
 
 

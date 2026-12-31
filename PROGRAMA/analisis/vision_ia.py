@@ -805,6 +805,16 @@ def _apagar_gemma():
                 pass
 
 
+def _adoptar_gemma(url):
+    """(31-dic) El servidor que se va a usar lo encendió OTRO programa y se apagaba con él, hasta 5 s después: lo preguntado en
+    ese rato se perdía con un «error 500». Se le dice que este también lo usa. El de 4 bits no lo entiende y sigue como antes."""
+    if _gemma["proc"] is None:
+        try:
+            _pedir_uno("/api/adoptar", {"padre": os.getpid()}, timeout=2.0, base=url)
+        except Exception:
+            pass
+
+
 def _ya_cargada():
     """(22-dic, mejora 2557) True si el servidor de Gemma del programa ya tiene la GRANDE puesta en la tarjeta: la abrió otro
     proceso (el análisis, y la usa el juez de motor._juez_de_corrido)."""
@@ -900,6 +910,7 @@ def _arrancar_gemma(log=None):
             if not vivo():
                 _apagar_gemma()
                 return False
+        _adoptar_gemma(url)
         _gemma["url"] = _propio["url"] = url
         _gemma["grande"] = None                      # se le pregunta al servidor (puede venir encendido de antes)
         _sabe_partida["base"] = None                 # (2916) y si sabe recibir la pregunta partida
