@@ -78,6 +78,10 @@ class Servidor(BaseHTTPRequestHandler):
         pass
 
 
+class Rapido(Exception):
+    """(31-dic, VISTO en las Mac de GitHub) los 13 MB de la muestra quedaron puestos antes de llegar a cortar: no hay nada que mirar."""
+
+
 class Equipo:
     """Un equipo nuevo: su carpeta de datos vacía y el programa que le pone las IA."""
 
@@ -126,7 +130,9 @@ class Equipo:
             b = self.lineas("BYTES")
             if b and int(b[-1][1]) >= parte * int(b[-1][2]):
                 return True
-            time.sleep(0.05)
+            time.sleep(0.005)
+        if p.returncode == 0:
+            raise Rapido
         return False
 
     def comprueba(self):
@@ -260,9 +266,8 @@ def corte(a):
     open(e.estado + ".parar", "w").close()
     p.communicate(timeout=60)
     f = e.lineas("FALLO")
-    if p.returncode == 0 and e.lineas("OK"):          # (31-dic, VISTO en una Mac de GitHub: los 13 MB de la muestra, puestos antes de llegar a pararla)
-        e.fuera()
-        return print("  (acabó antes de poder pararla: con una muestra tan chica, en este equipo no se puede cortar)")
+    if p.returncode == 0:
+        raise Rapido
     di(p.returncode == 5 and f and f[0][1] == "cancelado", "«Dejarlo para después» para en %.1f s" % (time.time() - t), (p.returncode, e.lineas()[-3:]))
     r = e.corre("poner_ias", a.piezas)
     b = e.lineas("BYTES")
@@ -277,6 +282,8 @@ def muerte(a):
     e.espera_bytes(p, 0.6)
     p.kill()
     p.communicate()
+    if p.returncode == 0:
+        raise Rapido
     r = e.corre("poner_ias", a.piezas)
     b = e.lineas("BYTES")
     di(int(b[0][1]) > 0.1 * int(b[0][2]), "tras un corte de golpe sigue desde %.1f de %.1f GB" % (int(b[0][1]) / 1e9, int(b[0][2]) / 1e9), b[0])
@@ -482,7 +489,10 @@ if __name__ == "__main__":
     os.environ["TRAILER_DATOS"] = os.path.join(a.en, "dentro")         # antes de cargar nada del programa: ver _modulo
     for x in a.solo.split(","):
         print("%s" % x.upper(), flush=True)
-        globals()[x](a)
+        try:
+            globals()[x](a)
+        except Rapido:
+            print("  (acabó antes de poder cortarla: la muestra es demasiado chica para este equipo; eso queda sin probar)")
     if not a.dejar:
         shutil.rmtree(a.en, ignore_errors=True)
     print("%d bien, %d mal" % tuple(bien))

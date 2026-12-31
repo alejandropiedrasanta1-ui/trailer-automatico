@@ -310,12 +310,13 @@ jobs:
           echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
       - name: Un video sin ningun editor
         run: python3 PROGRAMA/herramientas/probar_motor_propio.py --mini --salida prueba/motor --ffmpeg "$RUNNER_TEMP/ff" 2>&1 | tee prueba/motor.txt; exit "${PIPESTATUS[0]}"
+      # (31-dic) cortarla a la mitad y quedarse sin sitio solo se pueden mirar con el paquete de verdad: la muestra, de 13 MB, acaba antes
       - name: Un paquete de IA pequeno, puesto por el programa
         if: ${{ !cancelled() }}
         run: |
           python3 PROGRAMA/compilar/ia/empaquetar.py mini "$RUNNER_TEMP/paquete"
           export TRAILER_IA_PAQUETE="$RUNNER_TEMP/paquete/IA/indice.json" TRAILER_IA_SOLO_AQUI=1
-          python3 PROGRAMA/herramientas/probar_paquete_ia.py --piezas "$RUNNER_TEMP/paquete/IA" --en "$RUNNER_TEMP/puesto" 2>&1 | tee prueba/paquete.txt; exit "${PIPESTATUS[0]}"
+          python3 PROGRAMA/herramientas/probar_paquete_ia.py --piezas "$RUNNER_TEMP/paquete/IA" --en "$RUNNER_TEMP/puesto" --solo apagado,entero,danada,sin_red,ya_estan 2>&1 | tee prueba/paquete.txt; exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
