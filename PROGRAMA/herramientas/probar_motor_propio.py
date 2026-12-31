@@ -10,6 +10,7 @@ saca con todo lo que este equipo tenga para codificar y mira lo que salió.
     python probar_motor_propio.py --mini --solo procesador,nvidia,fallos       solo eso (nvidia · amd · intel · apple · procesador · fallos)
     python probar_motor_propio.py --mini --exige apple      además, falla si este equipo no tiene ese codificador
     python probar_motor_propio.py --mini --ffmpeg <carpeta> con ESE ffmpeg: el que lleva dentro el programa ya compilado, no el del equipo
+    python probar_motor_propio.py --mini --solo apple,fallos --veces 20       los fallos de la tarjeta, veinte veces: lo que solo se atasca a veces
     python probar_motor_propio.py --mini --referencia       rehace la imagen de referencia (después de cambiar algo que se ve; mirarla)
 
 QUÉ MIRA en cada video: cuadros y duración, ninguno en negro, la imagen contra la de referencia (probar_motor_propio.jpg, aquí al lado), el
@@ -18,7 +19,10 @@ LOS CAMINOS: NVIDIA (NVENC), AMD (AMF), Intel (Quick Sync), Apple (VideoToolbox)
 aun así se comprueba que su ffmpeg entienda lo que se le pide.
 LOS FALLOS: hace que el codificador se caiga, se trabe o saque mal la imagen a la mitad: el video tiene que salir igual, con el procesador, y
 la barra no puede retroceder. También que un video cortado siga donde iba.
+SI SE ATASCA (31-dic, VISTO en macOS 26, una de tres: hora y media sin moverse): a los ATASCO_S de una prueba dice en qué línea está cada hilo y qué
+ffmpeg siguen vivos, y acaba en rojo.
 """
+import faulthandler
 import functools
 import json
 import math
@@ -42,6 +46,25 @@ MEDIA_MAX, TROZO_MAX = 2.5, 8.0
 CAMINOS = {"nvidia": ("hevc_nvenc", "NVIDIA"), "amd": ("hevc_amf", "AMD"), "intel": ("hevc_qsv", "Intel"),
            "apple": ("hevc_videotoolbox", "Apple"), "procesador": ("libx265", "Procesador")}
 T0 = time.time()
+
+
+ATASCO_S = 420
+
+
+def atento(que):
+    """Desde aquí, ATASCO_S para esa prueba. Si se pasa: los ffmpeg vivos, la línea en que está cada hilo, y fuera."""
+    def cuenta():
+        if parar.wait(ATASCO_S - 5):
+            return
+        di("ATASCADO en «%s» (%d s)" % (que, ATASCO_S))
+        if os.name != "nt":
+            print(subprocess.run("ps -axo pid,ppid,stat,etime,wchan,command | grep -i -E 'ffmpeg|motor_propio' | grep -v grep", shell=True,
+                                 capture_output=True, text=True, timeout=20).stdout, flush=True)
+    if getattr(atento, "parar", None):
+        atento.parar.set()
+    parar = atento.parar = threading.Event()
+    faulthandler.dump_traceback_later(ATASCO_S, exit=True, file=sys.stdout)
+    threading.Thread(target=cuenta, daemon=True).start()
 
 
 def di(m):
@@ -347,8 +370,8 @@ class Estropeado:
     """subprocess con un codificador que falla: se cae («cae»), se queda quieto («traba») o saca otra imagen («mal»). Donde no hay tarjeta,
     debajo trabaja el procesador haciéndose pasar por ella."""
 
-    def __init__(self, como, codec, args, real):
-        self.como, self.codec, self.args, self.real, self.veces = como, codec, args, real, 0
+    def __init__(self, como, codec, args, real, cuando=0.35):
+        self.como, self.codec, self.args, self.real, self.veces, self.cuando = como, codec, args, real, 0, cuando
 
     def __getattr__(self, n):
         return getattr(subprocess, n)
@@ -367,7 +390,7 @@ class Estropeado:
             cmd = ["ffmpeg", "-v", "error", "-nostdin", "-re", "-f", "lavfi", "-i", "anullsrc", "-t", "600", "-f", "null", "-"]
         p = subprocess.Popen(cmd, **k)
         if self.como == "cae":
-            threading.Timer(0.35, p.kill).start()
+            threading.Timer(self.cuando, p.kill).start()
         return p
 
 
@@ -375,7 +398,7 @@ def pedazo(l, desde, hasta):
     return dict(l, entrega={"desde": desde, "hasta": hasta, "ancho": W, "alto": H, "nombre": "", "carpeta": ""})
 
 
-def con_fallo(como, l, sale, real, ref, sin_letra):
+def con_fallo(como, l, sale, real, ref, sin_letra, cuando=0.35):
     """Un trozo de la línea con el codificador estropeado: tiene que salir entero igual, sin que la barra retroceda. real: el de la tarjeta de
     este equipo, si tiene."""
     import motor_propio as mp
@@ -386,7 +409,7 @@ def con_fallo(como, l, sale, real, ref, sin_letra):
     antes = (mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S)
     mp._COD.update(n=codec, args=args, visto=set(), fallos=0)
     mp.LECTOR["no"].clear()
-    mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S = Estropeado(como, codec, args, real), 12.0 if como == "traba" else antes[1], 0.1
+    mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S = Estropeado(como, codec, args, real, cuando), 12.0 if como == "traba" else antes[1], 0.1
     # (28-dic: con 3 s, en un equipo ocupado al 100 % el procesador sano también «se quedaba trabado» y la prueba fallaba sola)
     if not real:
         os.environ["TRAILER_LEE"] = "qsv"            # (de paso: una tarjeta que no lee las tomas)
@@ -543,7 +566,7 @@ def camino(codec, l, sale, ref, sin_letra):
     return n
 
 
-def mini(sal, solo=(), exige=(), rehacer=False):
+def mini(sal, solo=(), exige=(), rehacer=False, veces=1):
     import cv2
     import numpy
     import motor_propio as mp
@@ -575,6 +598,7 @@ def mini(sal, solo=(), exige=(), rehacer=False):
             malos.append("%s: %s" % (nombre, "; ".join(n.mal)))
     for q in [q for q in quiere if q != "fallos"]:
         codec, nombre = CAMINOS[q]
+        atento(nombre)
         si, porque = (True, "") if codec == "libx265" else hay(codec)
         if si is not True:
             di("--    %s: %s" % (nombre, porque))
@@ -591,8 +615,14 @@ def mini(sal, solo=(), exige=(), rehacer=False):
         cuenta("Una toma de 10 bits recortada", diez_bits(sal))
     if "fallos" in quiere:
         trozo = pedazo(l, 196, 296)
+        for vez in range(1, veces):                      # (las de más: solo la que se cae, cada una un poco antes o después)
+            que = "Si la tarjeta se cae a la mitad, vez %d" % vez
+            atento(que)
+            cuenta(que, con_fallo("cae", trozo, os.path.join(sal, "fallo cae %d.mov" % vez), tienen[0] if tienen else "", ref, sin_letra, 0.1 + 0.07 * (vez % 12)))
         for como, que in (("cae", "Si la tarjeta se cae a la mitad"), ("traba", "Si se queda trabada"), ("mal", "Si saca mal la imagen")):
+            atento(que)
             cuenta(que, con_fallo(como, trozo, os.path.join(sal, "fallo %s.mov" % como), tienen[0] if tienen else "", ref, sin_letra))
+        atento("cortado")
         cuenta("Si se corta y se vuelve a pedir", cortado(pedazo(l, 100, 340), os.path.join(sal, "cortado.mov"), ref, sin_letra))
     if rehacer and filas and not malos:
         hoja([filas[0][i:i + COL] for i in range(0, len(MIRA), COL)]).tofile(REFERENCIA)
@@ -601,6 +631,8 @@ def mini(sal, solo=(), exige=(), rehacer=False):
         hoja([f[i:i + COL] for i in range(0, len(MIRA), COL) for f in filas]).tofile(os.path.join(sal, "hoja.jpg"))
     with open(os.path.join(sal, "resultado.json"), "w", encoding="utf-8") as f:
         json.dump({"bien": not malos, "segundos": round(time.time() - T0), "equipo": sys.platform, "caminos": res}, f, ensure_ascii=False, indent=1)
+    faulthandler.cancel_dump_traceback_later()
+    atento.parar.set()
     di("TODO BIEN" if not malos else "MAL:\n        " + "\n        ".join(malos))
     return 1 if malos else 0
 
@@ -628,7 +660,7 @@ if __name__ == "__main__":
     if os.path.normcase(os.path.abspath(rutas.DATOS)) != os.path.normcase(os.path.join(ZONA, "datos")):
         sys.exit("No empiezo: iba a escribir en los datos del programa (%s)" % rutas.DATOS)
     try:
-        salio = mini(ZONA, lista("--solo"), lista("--exige"), "--referencia" in A)
+        salio = mini(ZONA, lista("--solo"), lista("--exige"), "--referencia" in A, int((lista("--veces") or ["1"])[0]))
     finally:
         if "--salida" not in A:
             shutil.rmtree(ZONA, ignore_errors=True)

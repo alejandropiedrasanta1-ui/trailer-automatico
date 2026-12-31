@@ -43,6 +43,10 @@ on:
         description: "Con solo = actualizar y compilacion: el version.json firmado, en base64"
         type: string
         default: ""
+      veces:
+        description: "Con solo = motor: la tarjeta que se cae a la mitad, tantas veces (lo que solo se atasca a veces). Solo Mac"
+        type: string
+        default: ""
 permissions:
   contents: read
   actions: read
@@ -309,10 +313,12 @@ jobs:
           done
           echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
       - name: Un video sin ningun editor
-        run: python3 PROGRAMA/herramientas/probar_motor_propio.py --mini --salida prueba/motor --ffmpeg "$RUNNER_TEMP/ff" 2>&1 | tee prueba/motor.txt; exit "${PIPESTATUS[0]}"
+        env:
+          VECES: ${{ inputs.veces }}
+        run: python3 PROGRAMA/herramientas/probar_motor_propio.py --mini ${VECES:+--solo apple,fallos --veces "$VECES"} --salida prueba/motor --ffmpeg "$RUNNER_TEMP/ff" 2>&1 | tee prueba/motor.txt; exit "${PIPESTATUS[0]}"
       # (31-dic) cortarla a la mitad y quedarse sin sitio solo se pueden mirar con el paquete de verdad: la muestra, de 13 MB, acaba antes
       - name: Un paquete de IA pequeno, puesto por el programa
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.veces == '' }}
         run: |
           python3 PROGRAMA/compilar/ia/empaquetar.py mini "$RUNNER_TEMP/paquete"
           export TRAILER_IA_PAQUETE="$RUNNER_TEMP/paquete/IA/indice.json" TRAILER_IA_SOLO_AQUI=1
@@ -324,7 +330,7 @@ jobs:
           path: prueba/
           retention-days: 5
   motor-windows:
-    if: ${{ inputs.solo == 'motor' }}
+    if: ${{ inputs.solo == 'motor' && inputs.veces == '' }}
     runs-on: windows-2025
     timeout-minutes: 90
     env:
