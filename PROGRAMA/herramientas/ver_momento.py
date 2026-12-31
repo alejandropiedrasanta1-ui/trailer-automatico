@@ -20,8 +20,27 @@ os.environ["QSG_RENDER_LOOP"] = "basic"
 PROG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QML = os.path.join(PROG, "interfaz", "qml")
 CLASICA = (("firme", "Dejando firmes las tomas", (.5, 1.2, 1.9, 2.5, 3.1, 4.1)), ("nitida", "Poniendo ruido, nitidez y color", (.4, 1.3, 1.8, 2.9, 3.7, 4.4)),
-           ("voz", "Mezclando voces y música", (.5, 1.5, 2.1, 2.7, 3.3, 4.0)), ("une", "Ordenando sus pistas y capítulos", (.4, 1.2, 2.0, 2.7, 3.2, 4.4)))
-ISLA = (("nitida", "IslaEscenaLimpia", "f", (.05, .3, .6, .85, .97, 1.0)), ("une", "IslaEscenaUne", "t", (.06, .2, .36, .5, .6, .9)))
+           ("voz", "Mezclando voces y música", (.5, 1.5, 2.1, 2.7, 3.3, 4.0)), ("une", "Ordenando sus pistas y capítulos", (.4, 1.2, 2.0, 2.7, 3.2, 4.4)),
+           # (31-dic, mejora 3308)
+           ("encuadra", "Encuadrando a quien habla y las aéreas", (.6, 1.2, 1.7, 2.1, 2.9, 4.0)), ("intro", "Haciendo la intro con las fotos", (.5, .9, 1.9, 2.6, 2.9, 3.6)),
+           ("viaja", "Poniendo la intro, acercamientos y transiciones", (.5, 1.1, 2.0, 2.7, 3.0, 4.0)), ("titulo", "Poniendo los títulos y textos", (.6, 1.3, 1.8, 2.5, 3.4, 4.1)),
+           ("golpe", "Poniendo efectos de sonido y luces", (.6, .95, 1.75, 2.68, 3.0, 3.9)))
+ISLA = (("nitida", "IslaEscenaLimpia", "f", (.05, .3, .6, .85, .97, 1.0)), ("une", "IslaEscenaUne", "t", (.06, .2, .36, .5, .6, .9)),
+        ("viaja", "IslaEscenaViaja", "t", (.5, 1.1, 2.0, 2.7, 3.0, 4.0)), ("golpe", "IslaEscenaGolpe", "t", (.6, .95, 1.75, 2.68, 3.0, 3.9)))
+
+
+def _rotulo(QUrl):
+    """El nombre de muestra, dibujado por el programa (datos_armado._hace_rotulo) en una carpeta de paso."""
+    import tempfile
+    sys.path[:0] = [os.path.join(PROG, "nucleo"), os.path.join(PROG, "interfaz")]
+    os.environ.setdefault("TRAILER_DATOS", tempfile.mkdtemp(prefix="ver_momento_"))
+    import datos_armado
+    class Finge:
+        _serie, da = 1, {}
+        def _url(self, r): return QUrl.fromLocalFile(r).toString()
+        def _manda(self, **k): self.da = k
+    f = Finge(); datos_armado.Datos._hace_rotulo(f, 1, "ANA Y LUIS")
+    return f.da.get("rotulo") or {}
 
 
 def main():
@@ -44,10 +63,10 @@ def main():
           %s { objectName: "mm"; p: pg } }'''
     else:
         an, al = 1150, 636
-        d = {"fase": "linea", "actual": "v", "haciendo": {}, "lineas": {"v": linea}, "fotos": {"v": fotos}}
+        d = {"fase": "linea", "actual": "v", "haciendo": {}, "lineas": {"v": linea}, "fotos": {"v": fotos}, "rotulo": _rotulo(QUrl)}
         cuerpo = '''Rectangle { id: r; width: 1150; height: 636; color: "#071013"; property string hace: ""; property var d: (%s)
           onHaceChanged: { var y = Object.assign({}, d); y.haciendo = hace !== "" ? { "x": hace } : {}; d = y }
-          QtObject { id: pg; property bool vivo: true; property var datosArmado: r.d }
+          QtObject { id: pg; property bool vivo: true; property var datosArmado: r.d; property var datosAnalisis: ({ "novios": {} }) }
           ArmadoMomento { objectName: "mm"; pagina: pg; toca: true; libre: true; width: 1150; height: 636 } }''' % json.dumps(d)
 
     def abre(texto):

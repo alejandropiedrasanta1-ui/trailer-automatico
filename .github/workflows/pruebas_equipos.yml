@@ -380,6 +380,14 @@ jobs:
       - name: Los dos estilos, con el codigo
         if: ${{ !cancelled() }}
         run: python3 PROGRAMA/compilar/mac/probar_estilos.py --salida prueba/codigo
+      # (31-dic) lo que se dibuja con la tarjeta va por Metal, y nadie lo habia visto ahi: cada sombreador y las escenas del armado, en los dos estilos
+      - name: Los dibujos animados, por Metal
+        if: ${{ !cancelled() }}
+        run: |
+          python3 PROGRAMA/herramientas/probar_sombreadores.py prueba/dibujos
+          python3 PROGRAMA/herramientas/ver_momento.py prueba/dibujos/momentos.jpg
+          python3 PROGRAMA/herramientas/ver_momento.py prueba/dibujos/momentos_vertical.jpg vertical
+          python3 PROGRAMA/herramientas/ver_momento.py prueba/dibujos/momentos_isla.jpg isla
       - name: Los 3 dias de prueba gratis, con el codigo
         if: ${{ !cancelled() }}
         run: python3 PROGRAMA/compilar/mac/probar_dias_gratis.py

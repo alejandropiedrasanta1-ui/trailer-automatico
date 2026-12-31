@@ -2740,6 +2740,9 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3308, "Cada proceso del armado, con su animación", True,
+          "(31-dic, la persona: «más procesos terminados de animaciones») encuadrar, la intro con sus fotos, las transiciones, el título y los sonidos y luces se ven "
+          "mientras se hacen, con las tomas de ese video. Apagada, solo las cuatro de antes (3170)")
 registrar(3307, "La emoción de las caras, con la IA grande", True,
           "(31-dic, MEDIDO en 384 caras de tres eventos: de 200 caras serias, la chica daba por emocionadas 52 y la grande 13; de 48 que ríen o lloran, "
           "40 y 43) quien solo mira hacia abajo ya no cuenta como un momento de emoción. Lo ya analizado se queda como está. Apagada, la chica, como antes")

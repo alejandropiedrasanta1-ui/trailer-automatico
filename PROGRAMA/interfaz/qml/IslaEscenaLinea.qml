@@ -23,6 +23,11 @@ IslaEscena {
     NumberAnimation { id: llega; target: e; property: "t"; from: e.quieta ? 1 : 0; to: 1; duration: 1100; paused: running && !e.vivo }
     Timer { interval: e.golpe; repeat: true; running: e.vivo && !e.quieta && e.t >= 1 && e.puestas < e.m; onTriggered: if (e.desde + e.puestas < e.van) e.puestas++ }
     onPasaChanged: if (pasa && !quieta) corre.start()
+    // (31-dic, mejora 3308; VISTO: el mosaico quieto once segundos, mientras DaVinci no ponía ninguna) si le toca esperar, una luz lo cruza de esquina a esquina
+    readonly property bool espera: vivo && !quieta && t >= 1 && puestas < m && desde + puestas >= van && (typeof pulido === "undefined" || pulido.m3308 !== false)
+    property real aguarda: espera ? 1 : 0; Behavior on aguarda { NumberAnimation { duration: 500 } }
+    property real ola: 0
+    NumberAnimation on ola { running: e.espera; from: -1.5; to: 7; duration: 2400; loops: Animation.Infinite }
     SequentialAnimation { id: corre; paused: running && !e.vivo; PauseAnimation { duration: 700 } NumberAnimation { target: e; property: "aguja"; from: 0; to: 1; duration: 4600 } }
     // ---- los anchos en la línea, según lo que dura cada una
     readonly property var sitios: {
@@ -49,7 +54,9 @@ IslaEscena {
             readonly property bool es: e.pasa && e.aguja > 0 && index === e.bajo
             fuente: o < e.carga ? String(e.l[e.desde + index] || "") : ""; lado: 300; radio: e.mez(22, 13, f) * e.k; ve: e.desde + index < e.van || !e.pone() ? 1 : 0.16; filo: ve < 1 ? 0.4 * (1 - f) : 0; grosor: 2 * e.k
             width: e.mez(150, s[1], f) * e.k; height: e.mez(90, 66, f) * e.k; z: f > 0.001 && f < 0.999 ? 5 : 0
-            x: e.mez(81 + (o % 4) * 164, s[0], f) * e.k; y: (e.mez(32 + Math.floor(o / 4) * 104 + 26 * (1 - nace), 386, f * f) - alza) * e.k; opacity: Math.min(1, nace * 1.4)
+            x: e.mez(81 + (o % 4) * 164, s[0], f) * e.k; y: (e.mez(32 + Math.floor(o / 4) * 104 + 26 * (1 - nace), 386, f * f) - alza) * e.k; opacity: Math.min(1, nace * 1.4) * (1 - 0.5 * e.aguarda * (1 - toca))
+            readonly property real toca: { var d = o % 4 + Math.floor(o / 4) - e.ola; return e.aguarda > 0 && !va ? Math.exp(-d * d * 0.8) : 0 }
+            scale: 1 + 0.07 * toca * e.aguarda
             oscuro: e.pasa && e.aguja > 0 && !es ? 0.5 : 0; Behavior on oscuro { NumberAnimation { duration: 240 } }
             property real alza: es ? 10 : 0; Behavior on alza { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         }

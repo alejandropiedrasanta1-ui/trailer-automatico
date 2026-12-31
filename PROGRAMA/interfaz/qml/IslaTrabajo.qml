@@ -55,8 +55,9 @@ IslaPagina {
     readonly property bool escucha: !!da.oyendo && !!da.oyendo.u && !!da.prepara && (da.prepara.van || 0) < (da.prepara.oye || 0)      // DaVinci, antes de armar
     // lo que DaVinci hace ahora mismo con esa línea (datosArmado.haciendo, dicho por el armado al empezarlo): cada cosa tiene la suya
     readonly property string hace: {
-        var x = da.haciendo ? String(da.haciendo.x || "") : "", j, l = [["ordenando sus|listo para render", "une"], ["encuadr", "encuadra"], ["ruido|nitidez", "limpia"], ["estabiliz|dejando firmes", "estable"], ["intro con las fotos", "intro"], ["títulos|textos|el nombre detrás", "titulo"], ["voces|mezcl", "mezcla"], ["sonido|luces|transiciones", "capas"]]
+        var x = da.haciendo ? String(da.haciendo.x || "") : "", j, l = [["ordenando sus|listo para render", "une"], ["encuadr", "encuadra"], ["ruido|nitidez", "limpia"], ["estabiliz|dejando firmes", "estable"], ["intro con las fotos", "intro"], ["títulos|textos|el nombre detrás", "titulo"], ["voces|mezcl", "mezcla"]].concat(con3308 ? [["transiciones", "viaja"], ["sonido|luces", "golpe"]] : [["sonido|luces|transiciones", "capas"]])
         if (x !== "") for (j = 0; j < l.length; j++) if (new RegExp(l[j][0], "i").test(x)) return l[j][1]; return "" }
+    readonly property bool con3308: typeof pulido === "undefined" || pulido.m3308 !== false
     readonly property string evento: i && i.e ? String(i.e.nombre || "") : ""
     readonly property string momento: {          // lo que hace ahora: al cambiar, su escena entra ya
         if (clave === "analizar" || clave === "ia") return juez ? "juez" : ({ moviola: "mide", caras: "caras", oido: "oye", voz: "voz", dia: "dia", nombres: "dia", gusto: "duelo", mejor: "mira", mira: "mira" })[escena] || (escena.indexOf("mural") === 0 ? "mira" : "")
@@ -70,7 +71,7 @@ IslaPagina {
     property int _seguidas: 0
     property int _lado: 0
     property int _desdeN: -9
-    readonly property var siguen: ["mide", "mira", "oye", "juez", "revisa", "revela", "nivel", "voz", "iris", "limpia", "estable", "encuadra", "une"]      // estas no vuelven a empezar: les va llegando lo suyo
+    readonly property var siguen: ["mide", "mira", "oye", "juez", "revisa", "revela", "nivel", "voz", "iris", "limpia", "estable", "encuadra", "une", "viaja", "golpe"]      // estas no vuelven a empezar: les va llegando lo suyo
     function _lista() {                          // {m: las de este paso, o: las que las acompañan}
         var m = [], o = []
         if (clave === "analizar" || clave === "ia") {
@@ -102,7 +103,7 @@ IslaPagina {
         case "carpetas": return !!da.prepara && (da.prepara.carpetas || []).filter(function (c) { return (c.u || []).length > 0 }).length > 1
         case "linea": return lineaFotos.length > 3
         case "capas": return !!lineaDato && (lineaDato.clips || []).length > 5 && (!!lineaDato.encima || !!lineaDato.onda && (lineaDato.onda.n || []).length > 0)
-        case "encuadra": case "limpia": case "estable": case "intro": return tomas.length > 3
+        case "encuadra": case "limpia": case "estable": case "intro": case "viaja": case "golpe": return tomas.length > 3
         case "une": return tomas.length > 5 && (typeof pulido === "undefined" || pulido.m3170 !== false)
         case "titulo": return evento !== ""
         case "mezcla": return !!lineaDato && !!lineaDato.onda && (lineaDato.onda.n || []).length > 0 && (((lineaDato.encima || {}).voces || []).length > 0 || lineaClips.some(function (c) { return !!c.v }))
@@ -353,7 +354,7 @@ IslaPagina {
             id: sobre
             x: i ? i.ex(398) : 0; y: i ? i.ey(90) : 0; width: 804 * k; height: 484 * k
             // la foto se apaga lo que pida la escena (lo negro no se nota fuera de ella: la pieza es negra)
-            Rectangle { anchors { fill: parent; margins: -1.5 * k } radius: 68 * k; antialiasing: true; color: "black"; opacity: ({ caras: 0.8, oye: 0.46, nivel: 0.62, voz: 0.36, dia: 1, iris: 1, carpetas: 1, linea: 1, capas: 1, duelo: 1, revisa: 1, revela: 1, hilo: 1, encuadra: 1, limpia: 1, estable: 1, intro: 1, titulo: 1, mezcla: 1 })[p.que] || 0; visible: opacity > 0.004; Behavior on opacity { NumberAnimation { duration: 420 } } }
+            Rectangle { anchors { fill: parent; margins: -1.5 * k } radius: 68 * k; antialiasing: true; color: "black"; opacity: ({ viaja: 1, golpe: 1, caras: 0.8, oye: 0.46, nivel: 0.62, voz: 0.36, dia: 1, iris: 1, carpetas: 1, linea: 1, capas: 1, duelo: 1, revisa: 1, revela: 1, hilo: 1, encuadra: 1, limpia: 1, estable: 1, intro: 1, titulo: 1, mezcla: 1 })[p.que] || 0; visible: opacity > 0.004; Behavior on opacity { NumberAnimation { duration: 420 } } }
             Component { id: cMide; IslaEscenaEnfoque { p: yo } }
             Component { id: cCaras; IslaEscenaCaras { p: yo } }
             Component { id: cMira; IslaEscenaMira { p: yo } }
@@ -376,7 +377,9 @@ IslaPagina {
             Component { id: cTitulo; IslaEscenaTitulo { p: yo } }
             Component { id: cMezcla; IslaEscenaMezcla { p: yo } }
             Component { id: cUne; IslaEscenaUne { p: yo } }
-            readonly property var piezas: ({ mide: cMide, caras: cCaras, mira: cMira, oye: cOnda, nivel: cOnda, voz: cVoz, dia: cDia, duelo: cDuelo, juez: cJuez, iris: cIris, carpetas: cCarpetas, linea: cLinea, capas: cCapas, revisa: cRevisa, revela: cRevela, hilo: cHilo, encuadra: cEncuadra, limpia: cLimpia, estable: cEstable, intro: cIntro, titulo: cTitulo, mezcla: cMezcla, une: cUne })
+            Component { id: cViaja; IslaEscenaViaja { p: yo } }
+            Component { id: cGolpe; IslaEscenaGolpe { p: yo } }
+            readonly property var piezas: ({ mide: cMide, caras: cCaras, mira: cMira, oye: cOnda, nivel: cOnda, voz: cVoz, dia: cDia, duelo: cDuelo, juez: cJuez, iris: cIris, carpetas: cCarpetas, linea: cLinea, capas: cCapas, revisa: cRevisa, revela: cRevela, hilo: cHilo, encuadra: cEncuadra, limpia: cLimpia, estable: cEstable, intro: cIntro, titulo: cTitulo, mezcla: cMezcla, une: cUne, viaja: cViaja, golpe: cGolpe })
             // dos sitios: la que llega entra mientras la de antes se va
             component Sitio: Loader {
                 id: g

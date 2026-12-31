@@ -3,6 +3,9 @@
 // nitidez y color»), LA VOZ LIMPIA («mezclando voces») y LAS TOMAS SE UNEN (al acabar el video). Con las tomas del video que se arma y sin
 // una sola palabra. Una a la vez: cada pasada acaba entera antes de volver a la línea, y lo que ya pasó no se enseña.
 // Un solo reloj (`t`) mueve cada escena; lo demás lo dibuja la tarjeta (armado_firme, _voz, _nitida y _abre.frag).
+// (31-dic, mejora 3308; la persona: «más procesos terminados de animaciones») y los cinco que no tenían la suya: ENCUADRAR («encuadrando a quien
+// habla», cinco minutos), LA INTRO con sus fotos, DE UNA TOMA A OTRA («transiciones»), EL TÍTULO y SONIDOS Y LUCES (armado_encuadra, _intro,
+// _viaja, _titulo y _golpe.frag)
 import QtQuick
 
 Item {
@@ -21,7 +24,18 @@ Item {
     // lo que el armado hace ahora mismo -> su escena
     readonly property string pide: {
         var x = datos.fase === "linea" && datos.haciendo && datos.haciendo.x ? String(datos.haciendo.x) : ""
-        return x === "" ? "" : /firmes|estabiliz/i.test(x) ? "firme" : /ruido|nitidez/i.test(x) ? "nitida" : /mezcla/i.test(x) ? "voz" : /ordenando sus|listo para render/i.test(x) ? "une" : "" }
+        return x === "" ? "" : /firmes|estabiliz/i.test(x) ? "firme" : /ruido|nitidez/i.test(x) ? "nitida" : /mezcla/i.test(x) ? "voz" : /ordenando sus|listo para render/i.test(x) ? "une" : !con3308 ? "" : /encuadr/i.test(x) ? "encuadra" : /intro con/i.test(x) ? "intro" : /transicion/i.test(x) ? "viaja"
+            : /títulos|el nombre detrás/i.test(x) ? "titulo" : /sonido y luces/i.test(x) ? "golpe" : "" }
+    readonly property bool con3308: typeof pulido === "undefined" || pulido.m3308 !== false
+    readonly property bool larga: pide === "firme" || pide === "encuadra"      // de toma en toma: cuatro seguidas y un rato la línea
+    // (31-dic, mejora 3308; VISTO en dos armados grabados: la intro con sus fotos, de 3 a 4,6 minutos; la mezcla, hasta 3; los sonidos, 1,5; y su
+    // escena salía una vez) mientras dura, vuelve cada rato con otras fotos. El título y la unión, una vez: ya lo dijeron todo
+    readonly property bool repite: larga || con3308 && pide !== "titulo" && pide !== "une"
+    property int vez: 0                      // la pasada que se ve: qué fotos le tocan
+    // el nombre del evento, ya dibujado en letra de invitación (datos_armado._hace_rotulo)
+    readonly property var rotulo: datos.rotulo && datos.rotulo.u ? datos.rotulo : null
+    // dónde están los novios en cada toma (datos_analisis: «@novios»; IslaEscenaEncuadra usa lo mismo)
+    readonly property var novios: pagina && pagina.datosAnalisis && pagina.datosAnalisis.novios ? pagina.datosAnalisis.novios : ({})
 
     property string cual: ""                 // la que se ve
     property bool dentro: false              // quiere la página
@@ -32,7 +46,7 @@ Item {
     readonly property bool ocupa: cual !== "" && lista.length > 0
     readonly property bool ocupado: reloj.running
     readonly property string luz: par.url
-    readonly property var duran: ({ "firme": 4.3, "nitida": 4.5, "voz": 4.2, "une": 4.6 })
+    readonly property var duran: ({ "firme": 4.3, "nitida": 4.5, "voz": 4.2, "une": 4.6, "encuadra": 4.4, "intro": 4.4, "viaja": 4.4, "titulo": 4.3, "golpe": 4.1 })
     property var lista: []
 
     onPideChanged: _mira()
@@ -43,6 +57,9 @@ Item {
 
     // las tomas de ESTE video que valen para cada escena, repartidas por todo él
     function _cuales(c) {
+        if (c === "titulo" && !rotulo) return []
+        if (c === "intro") { var de = _suyas(); if (de.length > 3) return de }
+        if (c === "encuadra") { var con = _con_novios(); if (con.length) return con }
         var cl = l ? l.clips : [], f = datos.fotos ? datos.fotos[etq] || [] : [], out = [], vistas = {}, i, q
         for (var v = 0; v < 2 && out.length === 0; v++)
             for (i = 0; i < cl.length; i++) {
@@ -52,15 +69,32 @@ Item {
             }
         return out
     }
+    // el cuadro en que acaba la intro: la primera toma de video (una foto de pie, en un video acostado, saldría cortada)
+    function _primera() {
+        var cl = l ? l.clips : [], f = datos.fotos ? datos.fotos[etq] || [] : []
+        for (var i = 0; i < cl.length; i++) if (f[i] && !cl[i].f && !cl[i].i && lista.indexOf(String(f[i])) < 0) return String(f[i])
+        return lista[lista.length - 1]
+    }
+    // las fotos de la intro, y las tomas en que se sabe dónde están los novios
+    function _suyas() {
+        var cl = l ? l.clips : [], f = datos.fotos ? datos.fotos[etq] || [] : [], out = []
+        for (var i = 0; i < cl.length && out.length < 9; i++) if (f[i] && (cl[i].i || cl[i].f && i < 12) && out.indexOf(String(f[i])) < 0) out.push(String(f[i]))
+        return out
+    }
+    function _con_novios() {
+        var f = datos.fotos ? datos.fotos[etq] || [] : [], out = []
+        for (var i = 0; i < f.length; i++) if (f[i] && novios[f[i]] && out.indexOf(String(f[i])) < 0) out.push(String(f[i]))
+        return out
+    }
     function _mira() {
-        if (dentro || !anda || !libre || aire.running || pide === "" || descansa.running || pide !== "firme" && ya[etq + pide]) return
+        if (dentro || !anda || !libre || aire.running || pide === "" || descansa.running || !repite && ya[etq + pide]) return
         var s = _cuales(pide)
-        if (s.length < (pide === "une" ? 6 : 1)) return
-        lista = s; cual = pide; seguidas = 0; t = 0; ya[etq + pide] = 1
+        if (s.length < (pide === "une" ? 6 : pide === "intro" ? 4 : pide === "viaja" ? 2 : 1)) return
+        lista = s; cual = pide; seguidas = 0; t = 0; ya[etq + pide] = 1; vez = n
         par.pon(_toma()); dentro = true
         if (toca) arranca.restart()
     }
-    function _toma() { return lista.length ? cual === "une" ? lista[0] : lista[(n * 7 + 3) % lista.length] : "" }
+    function _toma() { return lista.length ? cual === "une" ? lista[0] : cual === "intro" ? _primera() : lista[(n * Math.max(1, Math.floor(lista.length * 0.38)) + 3) % lista.length] : "" }      // (con «n * 7», siete tomas daban siempre la misma)
     function _sale() { reloj.stop(); arranca.stop(); dentro = false }
     // empieza cuando su foto ya está (o al segundo y medio, si no llega: entonces no se enseña)
     Timer { id: arranca; interval: 60; repeat: true; property int van: 0; onRunningChanged: van = 0
@@ -68,8 +102,9 @@ Item {
     NumberAnimation { id: reloj; target: mo; property: "t"; from: 0; to: mo.duran[mo.cual] || 4; duration: 1000 * (mo.duran[mo.cual] || 4); onFinished: mo._acaba() }
     function _acaba() {
         n++; seguidas++
-        if (cual === "firme" && pide === "firme" && anda && toca) {
-            if (seguidas < 4) { par.pon(_toma()); arranca.restart(); return }        // otra toma, igual de temblorosa
+        if (repite && cual === pide && anda && toca) {
+            if (larga && seguidas < 4) { par.pon(_toma()); arranca.restart(); return }        // otra toma
+            seguidas = 0
             descansa.restart()                                                       // y un rato la línea, que también sigue
         }
         dentro = false
@@ -139,6 +174,93 @@ Item {
         readonly property vector4d caja: mo.cuadro
         readonly property vector4d mira: mo.dePie ? Qt.vector4d(0.40, 0.24, 0.58, 0.34) : Qt.vector4d(0.40, 0.36, 0.58, 0.42)
         fragmentShader: "armado_nitida.frag.qsb"
+    }
+    Escena {
+        id: enc
+        de: "encuadra"; a_: imA; b_: imB
+        // la toma que se ve: una grabada de pie, entera de pie; una acostada, acostada, y en un video de pie el cuadro es de pie
+        readonly property real razon: par.enB ? par.rb : par.ra
+        readonly property bool toma_pie: mo.dePie && razon > 0 && razon < 0.9
+        readonly property vector4d caja: toma_pie ? Qt.vector4d(427, 54, 296, 526) : Qt.vector4d(185, 98, 780, 439)
+        readonly property vector4d fin: mo.dePie ? Qt.vector4d(417, 36, 316, 562) : Qt.vector4d(135, 70, 880, 495)
+        readonly property point parte: toma_pie ? Qt.point(0.62, 0.62) : mo.dePie ? Qt.point(0.3, 0.948) : Qt.point(0.56, 0.56)
+        readonly property var quien: mo.novios[par.url] || null
+        readonly property real hueco: caja.z / caja.w
+        // de la foto a lo que se ve de ella (el mismo recorte que hace el sombreador)
+        readonly property point cara: {
+            if (!quien || razon <= 0) return Qt.point(0.5, 0.44)
+            var fx = razon > hueco ? hueco / razon : 1, fy = razon > hueco ? 1 : razon / hueco, cy = razon < 0.9 && hueco > 1 ? 0.36 : 0.5
+            cy = Math.max(fy / 2, Math.min(1 - fy / 2, cy))
+            return Qt.point((quien[0] + quien[2] / 2 - 0.5) / fx + 0.5, (quien[1] + quien[3] * 0.62 - cy) / fy + 0.5) }
+        fragmentShader: "armado_encuadra.frag.qsb"
+    }
+    // LA INTRO: sus fotos, en tiras que suben y bajan a su sitio; una luz pasa y todas son la misma
+    Item {
+        id: tiras
+        visible: mo.cual === "intro"
+        width: 1150; height: 636
+        readonly property real ta: mo.cual === "intro" ? mo.t : 0
+        readonly property vector4d caja: mo.dePie ? Qt.vector4d(417, 36, 316, 562) : Qt.vector4d(135, 70, 880, 495)
+        readonly property int cuantas: mo.dePie ? 6 : 8
+        readonly property real hueco: 8
+        function sale(x) { x = 1 - Math.max(0, Math.min(1, x)); return 1 - x * x * x * x }
+        Repeater {
+            model: mo.cual === "intro" ? tiras.cuantas : 0
+            Item {
+                id: tira
+                required property int index
+                readonly property real llega: tiras.sale((tiras.ta - 0.15 - index * 0.11) / 0.75)
+                readonly property real paso: (mo.dePie ? tiras.caja.w : tiras.caja.z) / tiras.cuantas
+                readonly property int lado: index % 2 ? 1 : -1
+                x: mo.dePie ? tiras.caja.x : tiras.caja.x + index * paso + tiras.hueco / 2
+                y: mo.dePie ? tiras.caja.y + index * paso + tiras.hueco / 2 : tiras.caja.y
+                width: mo.dePie ? tiras.caja.z : paso - tiras.hueco
+                height: mo.dePie ? paso - tiras.hueco : tiras.caja.w
+                transform: Translate { x: mo.dePie ? tira.lado * 460 * (1 - tira.llega) : 0; y: mo.dePie ? 0 : tira.lado * 330 * (1 - tira.llega) }
+                opacity: Math.min(1, llega * 1.6) * (1 - Math.max(0, Math.min(1, (tiras.ta - 2.45 - index * 0.075) / 0.28)))
+                visible: opacity > 0.01
+                ArmadoMini { anchors.fill: parent; radio: 10; borde: 0; pide: 520; url: mo.lista.length ? mo.lista[(tira.index + mo.vez * 3) % mo.lista.length] : "" }
+            }
+        }
+    }
+    Escena {
+        de: "intro"; a_: imA; b_: imB
+        readonly property vector4d caja: tiras.caja
+        readonly property real cuantas: tiras.cuantas
+        readonly property real echadas: mo.dePie ? 1 : 0
+        readonly property real hueco: 8
+        fragmentShader: "armado_intro.frag.qsb"
+    }
+    // DE UNA TOMA A OTRA: sus dos imágenes, solo mientras se ve
+    Image { id: pasa1; visible: false; asynchronous: true; mipmap: true; source: mo.cual === "viaja" && mo.lista.length > 1 ? mo.lista[mo.vez * 2 % mo.lista.length] : "" }
+    Image { id: pasa2; visible: false; asynchronous: true; mipmap: true; source: mo.cual === "viaja" && mo.lista.length > 1 ? mo.lista[(mo.vez * 2 + Math.floor(mo.lista.length / 2)) % mo.lista.length] : "" }
+    Escena {
+        de: "viaja"; a_: pasa1; b_: pasa2
+        readonly property real razonA: pasa1.status === Image.Ready ? pasa1.implicitWidth / Math.max(1, pasa1.implicitHeight) : 0
+        readonly property real razonB: pasa2.status === Image.Ready ? pasa2.implicitWidth / Math.max(1, pasa2.implicitHeight) : 0
+        readonly property vector4d caja: mo.dePie ? Qt.vector4d(425, 26, 300, 520) : Qt.vector4d(175, 42, 800, 450)
+        readonly property real anchoL: mo.dePie ? 420 : 620
+        readonly property real altoL: mo.dePie ? 590 : 556
+        fragmentShader: "armado_viaja.frag.qsb"
+    }
+    Image { id: nombre; visible: false; asynchronous: true; mipmap: true; source: mo.cual === "titulo" && mo.rotulo ? mo.rotulo.u : "" }
+    Escena {
+        de: "titulo"; a_: par.enB ? imB : imA; b_: nombre
+        readonly property real razonA: par.enB ? par.rb : par.ra
+        readonly property vector4d caja: mo.dePie ? Qt.vector4d(417, 36, 316, 562) : Qt.vector4d(135, 70, 880, 495)
+        readonly property real ke: mo.rotulo ? Math.min((caja.z - 60) / mo.rotulo.w, 1.9) : 1
+        readonly property real lw: mo.rotulo ? mo.rotulo.w * ke : 1
+        readonly property real lh: mo.rotulo ? mo.rotulo.h * ke : 1
+        readonly property vector4d letra: Qt.vector4d(caja.x + (caja.z - lw) / 2, caja.y + (caja.w - lh) / 2 - 8, lw, lh)
+        fragmentShader: "armado_titulo.frag.qsb"
+    }
+    Escena {
+        de: "golpe"; a_: imA; b_: imB
+        readonly property real semilla: mo.n
+        readonly property vector4d caja: mo.dePie ? Qt.vector4d(455, 60, 240, 400) : Qt.vector4d(255, 64, 640, 360)
+        readonly property real anchoL: mo.dePie ? 480 : 720
+        readonly property real altoL: mo.dePie ? 556 : 536
+        fragmentShader: "armado_golpe.frag.qsb"
     }
     // las tomas, sueltas, entran a su fila; la fila se cierra en un hilo y el hilo se abre en el video
     Item {

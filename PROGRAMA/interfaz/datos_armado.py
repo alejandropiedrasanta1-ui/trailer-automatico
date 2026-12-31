@@ -258,7 +258,7 @@ class Datos:
         self._visto_juez = 0          # …contado aquí: lo que dice el registro cada 20 s puede ir por delante
         self._de = ""                 # «VERTICAL »: el ritmo y la cuenta del vertical llegan como los de «1min»
         self.al_ritmo = {}            # etiqueta -> los cortes que caen al ritmo, los que cuenta el armado
-        self.haciendo, self.guion, self._que = {}, {}, ""
+        self.haciendo, self.guion, self._que, self._con_rotulo = {}, {}, "", False
         self._pedidas = set()         # {(etiqueta, plano)} las imágenes que se adelantaron en la fila
         self._con_novios = {}         # etiqueta -> las imágenes de esa línea de las que ya se preguntó dónde están los novios
 
@@ -521,6 +521,8 @@ class Datos:
             self._manda(haciendo=hace)
             if re.search("encuadr", hace.get("x") or "", re.I):
                 self._novios()
+            if not self._con_rotulo:                     # (31-dic, mejora 3308) el nombre, dibujado antes de que le toque a «los títulos»
+                self._pide_rotulo()
 
     def _novios(self):
         """(25-dic) Isla cierra el cuadro sobre los novios («encuadrando a quien habla…»): dónde están, en unas tomas repartidas por la línea que se
@@ -1417,11 +1419,17 @@ class Datos:
             self.render = dict(self.render, hechos=hechos, **({"p": 1.0} if self.render.get("e") == etq else {}))
             self._manda(render=dict(self.render))
         self._manda(final=list(self.final))
-        if len(self.final) == 1:                         # (esto corre en el hilo de la ventana: el nombre se lee aquí y se dibuja allá)
-            try:
-                self._pide(4, self._hace_rotulo, str(self.v.trabajo_qml.raiz.property("evento") or ""))
-            except Exception:
-                pass
+        if len(self.final) == 1:
+            self._pide_rotulo()
+
+    def _pide_rotulo(self):
+        """El nombre del evento, a dibujar. (Corre en el hilo de la ventana: el nombre se lee aquí y se dibuja allá.)"""
+        try:
+            texto = str(self.v.trabajo_qml.raiz.property("evento") or "")
+            self._con_rotulo = bool(texto)
+            self._pide(4, self._hace_rotulo, texto)
+        except Exception:
+            pass
 
     def _hace_rotulo(self, serie, texto):
         """El nombre del evento en letra de invitación, para el final («MIS XV» -> «Mis XV»), en una imagen: cargar esa letra en la
