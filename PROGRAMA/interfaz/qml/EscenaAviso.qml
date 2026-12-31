@@ -410,14 +410,14 @@ Item {
 
     // ================================================== (31-dic) lo que se baja: cae a trocitos y lo va llenando
     Item {
-        id: cae
+        id: bajada
         visible: es.cual === "baja"
         width: es.u(300); height: es.u(180); anchors.centerIn: parent
         readonly property real lleno: Math.min(1, 0.62 * es.f(420, 1900) + (es.eligio === 0 ? 0.38 * es.pasa(es.g(0.05, 0.7)) : 0))
         Rectangle { id: vaso; x: es.u(92); y: es.u(58); width: es.u(116); height: width; radius: es.u(30); antialiasing: true; color: es.hueco; opacity: es.sale(es.f(40, 400)); scale: 1 + 0.07 * Math.sin(Math.PI * es.g(0.6, 1)) }
         Item { x: vaso.x; y: vaso.y; width: vaso.width; height: vaso.height; scale: vaso.scale
-            Rectangle { x: es.u(9); width: parent.width - es.u(18); height: Math.max(0, (parent.height - es.u(18)) * cae.lleno); y: parent.height - es.u(9) - height; radius: Math.min(es.u(22), height / 2); antialiasing: true; color: es.prende; visible: height > 1 }
-            IslaIcono { anchors.centerIn: parent; nombre: "destello"; tam: es.u(54); grosor: 1.6; color: cae.lleno > 0.56 ? "black" : "white"; gesto: es.t > 700 } }
+            Rectangle { x: es.u(9); width: parent.width - es.u(18); height: Math.max(0, (parent.height - es.u(18)) * bajada.lleno); y: parent.height - es.u(9) - height; radius: Math.min(es.u(22), height / 2); antialiasing: true; color: es.prende; visible: height > 1 }
+            IslaIcono { anchors.centerIn: parent; nombre: "destello"; tam: es.u(54); grosor: 1.6; color: bajada.lleno > 0.56 ? "black" : "white"; gesto: es.t > 700 } }
         Repeater {
             model: es.cual === "baja" ? 12 : 0
             Rectangle {
