@@ -848,7 +848,7 @@ def _info_foto(ruta):
         d["horizontal"] = im.width >= im.height
         if np is None:
             g = im.convert("L")
-            d["brillo"] = round(sum(g.getdata()) / (255.0 * g.width * g.height), 3)
+            d["brillo"] = round(sum(g.get_flattened_data()) / (255.0 * g.width * g.height), 3)
             return d
         a = np.asarray(im, dtype=np.float32) / 255.0
         g = a @ np.array((0.299, 0.587, 0.114), dtype=np.float32)

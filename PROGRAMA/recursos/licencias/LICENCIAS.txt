@@ -22,7 +22,6 @@ Aquí están todas, con su autor, de dónde salen y su texto completo. Si las co
      setuptools 84.2.1 ................................................ MIT
      threadpoolctl 3.8.0 .............................................. BSD-3-Clause
      typing_extensions 4.16.0 ......................................... PSF-2.0
-     pywin32 312 ...................................................... PSF-2.0
      PyInstaller (el arranque) ........................................ GPL-2.0-or-later WITH Bootloader-exception
 
 2. LAS REDES QUE VAN DENTRO
@@ -3813,42 +3812,6 @@ Aquí están todas, con su autor, de dónde salen y su texto completo. Si las co
   LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
   OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
   PERFORMANCE OF THIS SOFTWARE.
-
-■ pywin32 312  —  hablar con Windows (solo Windows)
-  Licencia: PSF-2.0
-
-  --- win32/License.txt
-
-  Unless stated in the specific source file, this work is
-  Copyright (c) 1994-2008, Mark Hammond
-  All rights reserved.
-
-  Redistribution and use in source and binary forms, with or without
-  modification, are permitted provided that the following conditions
-  are met:
-
-  Redistributions of source code must retain the above copyright notice,
-  this list of conditions and the following disclaimer.
-
-  Redistributions in binary form must reproduce the above copyright
-  notice, this list of conditions and the following disclaimer in
-  the documentation and/or other materials provided with the distribution.
-
-  Neither name of Mark Hammond nor the name of contributors may be used
-  to endorse or promote products derived from this software without
-  specific prior written permission.
-
-  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS
-  IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
-  TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
-  PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE REGENTS OR
-  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
-  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
-  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
-  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ■ PyInstaller  —  el arranque del programa
   Licencia: GPL-2.0-or-later WITH Bootloader-exception

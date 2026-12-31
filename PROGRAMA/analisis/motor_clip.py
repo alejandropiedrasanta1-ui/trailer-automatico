@@ -204,7 +204,7 @@ def main():
         if modelo is not None:
             return
         from transformers import CLIPModel, CLIPProcessor
-        mod = CLIPModel.from_pretrained(a.modelo, torch_dtype=tipo).to(disp).eval()
+        mod = CLIPModel.from_pretrained(a.modelo, dtype=tipo).to(disp).eval()
         proc = CLIPProcessor.from_pretrained(a.modelo)
         if a.estetica and os.path.isfile(a.estetica):
             # predictor de estetica de LAION (improved-aesthetic-predictor, sac+logos+ava1-l14-linearMSE): 5 lineales
@@ -215,7 +215,7 @@ def main():
         if a.siglip and os.path.isdir(a.siglip):
             try:
                 from transformers import AutoModel, AutoProcessor
-                sig = AutoModel.from_pretrained(a.siglip, torch_dtype=tipo).to(disp).eval()
+                sig = AutoModel.from_pretrained(a.siglip, dtype=tipo).to(disp).eval()
                 sig_proc = AutoProcessor.from_pretrained(a.siglip)
             except Exception:
                 sig = sig_proc = None

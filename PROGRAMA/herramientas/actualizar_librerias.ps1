@@ -1,5 +1,6 @@
 # actualizar_librerias.ps1 - (25-dic-2026, la persona: «actualiza las librerías y código a lo más nuevo y moderno») Pone de una vez las
-# librerías ya probadas aparte y guarda lo de antes para volver. Toca SOLO: el Python con que se prueba y se compila (python del PATH) y el
+# librerías ya probadas aparte y guarda lo de antes para volver. Toca SOLO: el Python con que se prueba (python del PATH;
+# el de compilar es otro y se hace solo, compilar\windows\python_limpio.ps1) y el
 # de las IAs de esta PC (DATOS\ia_local\venv). El programa instalado no cambia hasta compilar; los motores que bajan los clientes
 # (compilar\ia\motor*.txt), hasta publicarlos. El motor de la IA grande (llama.cpp) solo con -Solo llama: FALTA MEDIRLO (el 25-dic, con el
 # equipo al 100 %, no llegó a encender en el turno de la tarjeta).
@@ -29,7 +30,7 @@ if (-not $Datos) {                              # como rutas.casa_instalada(): c
     $Datos = if ($casa -and (Test-Path (Join-Path $casa "TrailerAutomatico.casa"))) { Join-Path $casa "Datos" } else { Join-Path $env:LOCALAPPDATA "TrailerAutomatico" }
 }
 $PYTHONES = @{
-    python   = @{ que = "El Python con que se compila"; exe = (Get-Command python).Source; req = Join-Path $prog "compilar\requisitos.txt" }
+    python   = @{ que = "El Python con que se prueba"; exe = (Get-Command python).Source; req = Join-Path $prog "compilar\requisitos.txt" }
     ia_local = @{ que = "El Python de las IAs de esta PC"; exe = Join-Path $Datos "ia_local\venv\Scripts\python.exe"; req = Join-Path $prog "compilar\ia\ia_local.txt" }
 }
 # llama.cpp: el zip oficial de ggml-org en GitHub y su suma; las librerías de CUDA 13.5 (cudart) ya están en zips\ desde el 8-dic

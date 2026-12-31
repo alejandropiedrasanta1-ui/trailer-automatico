@@ -93,9 +93,9 @@ LIBRERIAS = (
     (("setuptools",), "la arrastra otra librería", "", ()),
     (("threadpoolctl",), "la arrastra otra librería", "", ()),
     (("typing_extensions",), "la arrastra otra librería", "", ()),
-    (("pywin32",), "hablar con Windows (solo Windows)", "", ()),
+    # (30-dic) sin pywin32: nadie lo usaba, lo metía el Python de la PC (compilar/windows/python_limpio.ps1). Si vuelve, «compilado» lo para
 )
-SOLO_ESTOS_TEXTOS = {"pywin32": r"licenses[/\\]win32[/\\]License\.txt$"}         # lo demás de pywin32 no va en el programa
+SOLO_ESTOS_TEXTOS = {}                                                            # {librería: qué textos}, si solo va dentro una parte de ella
 # (25-dic) lo que NO puede volver al programa aunque su licencia deje: {librería: por qué}, y las direcciones que no puede llevar escritas
 # ningún archivo compilado. MediaPipe mandaba a Google, cada minuto, que en esa IP se leían caras; con caras de bodas, nada sale de la PC
 PROHIBIDAS = {"mediapipe": "manda métricas de uso a Google y no se puede apagar: sus redes las corre analisis/malla_cara.py",

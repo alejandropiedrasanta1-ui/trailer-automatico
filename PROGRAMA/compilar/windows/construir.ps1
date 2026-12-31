@@ -29,12 +29,15 @@ function Paso($m) { Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $t0), $m) }
 Paso "Version $ver"
 # (23-dic) una zona de pruebas puesta en esta consola no entra en el compilado: las pruebas en seco escribirían en ella y la
 # autoprueba miraría otros datos. Para probar las plantillas con ESA zona sin tocarla: TRAILER_SECO_DE=<carpeta de datos>
-foreach ($v in "TRAILER_DATOS", "TRAILER_BASE", "TRAILER_SALIDA", "TRAILER_SIN_DAVINCI", "TRAILER_PRUEBA_ARRASTRE") {
+foreach ($v in "TRAILER_DATOS", "TRAILER_BASE", "TRAILER_SALIDA", "TRAILER_SIN_DAVINCI", "TRAILER_PRUEBA_ARRASTRE", "PYTHONPATH") {
     if (Test-Path "Env:$v") { Paso "  sin $v (era de una prueba)"; Remove-Item "Env:$v" }
 }
 $puesta = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TrailerAutomatico" -ErrorAction SilentlyContinue).DisplayVersion
 if ($puesta -eq $ver) { Write-Warning "La $ver ya está instalada en esta PC: si el programa cambió, sube config\version.txt" }
 New-Item -ItemType Directory -Force $trabajo, $salida | Out-Null
+# (30-dic) todo lo de aquí corre con un Python aparte que solo tiene lo de compilar\requisitos.txt: con el de la PC entraba lo que hubiera en él
+$py = & "$win\python_limpio.ps1" -Trabajo $trabajo
+Paso "Python: $py"
 
 if (-not $SoloInstalador) {
 # (8-dic, la persona: «animaciones que al compilarse se pierden, o análisis») nada del programa se queda fuera: desde
@@ -42,14 +45,14 @@ if (-not $SoloInstalador) {
 # (23-dic) va lo PRIMERO (el motor de las IAs se copiaba a DATOS antes de saber si era el viejo) y antes trae al worktree
 # lo que git no guarda: la música, los SFX, las fuentes y las plantillas con licencia (en la principal no hace nada)
 Paso "Que no se pierda nada (lo sin commit y lo que git no guarda)"
-python "$prog\herramientas\revisar_compilado.py" traer
+& $py "$prog\herramientas\revisar_compilado.py" traer
 if ($LASTEXITCODE -ne 0) { throw "No se pudo traer la música, los SFX, las fuentes y las plantillas con licencia" }
-python "$prog\herramientas\revisar_compilado.py" antes
+& $py "$prog\herramientas\revisar_compilado.py" antes
 if ($LASTEXITCODE -ne 0) { throw "Se perdería trabajo (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual." }
 
 Paso "Icono"
-python "$icono\icono.py" "$icono\icono.ico"
-python "$prog\herramientas\hacer_portada.py"      # recursos\portada.bmp: lo que se ve al instante al abrir el programa
+& $py "$icono\icono.py" "$icono\icono.ico"
+& $py "$prog\herramientas\hacer_portada.py"      # recursos\portada.bmp: lo que se ve al instante al abrir el programa
 
 # (8-dic, mejora 97, la persona: «aplica el 97») TODAS las plantillas en seco con el evento analizado de esta PC: los
 # videos del programa (1, 3, 15 y 30 min y el vertical), cada plantilla preparada y las automáticas. Sin DaVinci ni
@@ -58,7 +61,7 @@ python "$prog\herramientas\hacer_portada.py"      # recursos\portada.bmp: lo que
 # COPIA del último del programa instalado o de la zona de TRAILER_SECO_DE (hasta el 21-dic no probaba nada y seguía).
 if ($env:TRAILER_SIN_PRUEBAS -ne "1") {
     Paso "Pruebas en seco de todas las plantillas (~3,5 min)"
-    python "$prog\herramientas\probar_en_seco.py"
+    & $py "$prog\herramientas\probar_en_seco.py"
     if ($LASTEXITCODE -ne 0) { throw "Una plantilla falla en seco (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual; TRAILER_SIN_PRUEBAS=1 lo salta." }
 }
 
@@ -67,11 +70,11 @@ $env:TRAILER_PROGRAMA = $prog
 $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
 $env:TRAILER_FFMPEG = if ($ff) { Split-Path $ff.Source } else { "" }
 if (Test-Path "$dist\TrailerAutomatico") { Remove-Item "$dist\TrailerAutomatico" -Recurse -Force }
-python -m PyInstaller --noconfirm --log-level WARN --distpath $dist --workpath "$trabajo\work" "$win\trailer.spec"
+& $py -m PyInstaller --noconfirm --log-level WARN --distpath $dist --workpath "$trabajo\work" "$win\trailer.spec"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller fallo" }
 $app = Join-Path $dist "TrailerAutomatico"
 Paso "El compilado lleva todo el programa"
-python "$prog\herramientas\revisar_compilado.py" despues $app
+& $py "$prog\herramientas\revisar_compilado.py" despues $app
 if ($LASTEXITCODE -eq 3) { throw "El programa compilado lleva algo que no puede ir en un programa que se vende (lista arriba)" }
 if ($LASTEXITCODE -ne 0) { throw "Al programa compilado le faltan archivos (lista arriba)" }
 
@@ -105,9 +108,9 @@ with zipfile.ZipFile(zipr, 'w') as z:
             z.write(p, rel, zipfile.ZIP_STORED if f.lower().endswith(guardar) else zipfile.ZIP_DEFLATED)
 print('%.0f MB' % (os.path.getsize(zipr) / 1e6))
 "@ | Set-Content $zpy -Encoding utf8
-python $zpy $app $zip
+& $py $zpy $app $zip
 if ($LASTEXITCODE -ne 0) { throw "No se pudo comprimir" }
-python $zpy $app (Join-Path $trabajo "programa_publico.zip") publico
+& $py $zpy $app (Join-Path $trabajo "programa_publico.zip") publico
 if ($LASTEXITCODE -ne 0) { throw "No se pudo comprimir la version publica" }
 }
 $zip = Join-Path $trabajo "programa.zip"

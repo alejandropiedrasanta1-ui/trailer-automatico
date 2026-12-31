@@ -1,6 +1,8 @@
 # Librerías del programa en Windows, con su versión EXACTA (Python 3.14.11, winget Python.Python.3.14): las que van dentro del instalador
 # y las que hacen falta para probar y compilar. Al día el 25-dic-2026. Se ponen con PROGRAMA/herramientas/actualizar_librerias.ps1 (que
 # guarda lo de antes para volver) o con: python -m pip install -r PROGRAMA/compilar/requisitos.txt
+# (30-dic) El instalador de Windows se compila con un Python aparte que SOLO tiene esto (compilar/windows/python_limpio.ps1): lo que no esté
+# aquí no entra en el programa, y lo que el programa importe tiene que estar aquí.
 # Los motores de IA van aparte (compilar/ia/motor.txt, motor_voz.txt, ia_local.txt) y la Mac también (compilar/mac/requisitos_mac.txt).
 # Python 3.15 TODAVÍA NO: onnxruntime no tiene rueda para 3.15 en ninguna de sus variantes (mirado el 25-dic).
 
