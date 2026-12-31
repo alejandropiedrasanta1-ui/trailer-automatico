@@ -8180,20 +8180,20 @@ def app():
                         t += dur
                     filas.append("%d. %s%s" % (i + 1, motor.nombre_en_cola(e), "  ·  %d videos, ~%d min" % (
                         m[0], max(1, round(dur / 60.0))) if dur else ""))
-                texto = "Esperan turno:\n\n%s\n\nSe arman solos, uno tras otro, cuando termina bien el armado de antes." % (
-                    "\n".join(filas))
+                # (31-dic: con su escena, a la vista solo cuáles son y a qué hora acaban; cómo va la cola, tras la flecha)
+                texto, mas = "\n".join(filas), "Se arman solos, uno tras otro, cuando termina bien el armado de antes."
                 if all(medidas) and t > time.time() + 60:
-                    texto += " Todo listo hacia las %s%s." % (time.strftime("%H:%M", time.localtime(t)),
+                    texto += "\n\nTodo listo hacia las %s%s." % (time.strftime("%H:%M", time.localtime(t)),
                                                              "" if time.localtime(t).tm_yday == time.localtime().tm_yday
                                                              else " de mañana")
                 if libre and sala:
-                    texto += "\n\nAhora hay material en la sala de espera: pulsa Empezar y la cola sigue después."
+                    mas += "\n\nAhora hay material en la sala de espera: pulsa Empezar y la cola sigue después."
             else:
-                texto = ("La cola está vacía.\n\nMientras arma, suelta en la ventana la carpeta de OTRO evento: queda "
-                         "en la cola y se arma solo al terminar. O agrégala aquí.")
+                texto, mas = "La cola está vacía.", ("Mientras arma, suelta en la ventana la carpeta de OTRO evento: queda "
+                                                     "en la cola y se arma solo al terminar. O agrégala aquí.")
             botones = ["Agregar evento…"] + (["Empezar ahora"] if cola and libre and not sala else []) + (
                 ["Cambiar el orden"] if len(cola) > 1 else []) + (["Vaciar la cola"] if cola else []) + ["Cerrar"]
-            r = self._popup("Cola de eventos\n\n" + texto, tuple(botones), "info", icono="capas", mas="",
+            r = self._popup(texto, tuple(botones), "info", "Cola de eventos", icono="capas", mas=mas,
                             escena={"es": "cola", "n": len(cola), "fotos": [], "empieza": botones.index("Empezar ahora") if "Empezar ahora" in botones
                                     else -1} if cola else None)      # (fotos: [] = las del programa; las de este evento no son las de los que esperan)
             elegido = botones[r] if 0 <= r < len(botones) else "Cerrar"

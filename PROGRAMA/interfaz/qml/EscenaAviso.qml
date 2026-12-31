@@ -424,7 +424,7 @@ Item {
                 required property int index
                 readonly property real va: es.f(180 + index * 120, 640 + index * 120)
                 width: es.u(17 + (index * 5) % 9) * (1 - 0.4 * va); height: width; radius: es.u(6); antialiasing: true; color: es.prende
-                x: es.u(150 + (1 - va) * (((index * 47) % 150) - 75)) - width / 2; y: es.u(es.mix(-26, 66, va * va)); rotation: 130 * va * (index % 2 ? 1 : -1)
+                x: es.u(150 + (1 - va) * (((index * 47) % 150) - 75)) - width / 2; y: es.u(es.mix(-12, 66, va * va)); rotation: 130 * va * (index % 2 ? 1 : -1)
                 opacity: Math.min(1, va * 5) * (1 - es.lim1((va - 0.86) / 0.14)); visible: opacity > 0.01
             }
         }

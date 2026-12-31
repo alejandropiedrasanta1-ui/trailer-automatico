@@ -40,6 +40,17 @@ class Guion:
                                             icono="descarga", escena={"es": "version"}, mas="Se instala sola y se vuelve a abrir.\n\nElige dónde se instala todo · Prueba gratis de 3 días")),
             ("cancelar", lambda: w._si("", "Sí, cancelar", "Seguir", "aviso", "¿Cancelar?", escena={"es": "cancela", "parte": 0.6}, mas="Lo ya armado se queda en DaVinci.")),
             # (25-dic, «agrega más motion graphics») los que faltaban para ver el gesto de cada emblema (IslaGestoEmblema.qml)
+            # (31-dic) la llave, lo que se baja, la cola, la carpeta y cerrar mientras arma
+            ("gracias", lambda: w._popup("¡Gracias por tu compra!", titulo="Listo: licencia activada", escena={"es": "clave", "hace": "activa"})),
+            ("soltar", lambda: w._si("Tu clave queda libre para otra computadora.", "Soltar", "Cancelar", "aviso", "¿Soltar este equipo?", escena={"es": "clave", "hace": "suelta"})),
+            ("baja", lambda: w._popup("Van 3 de 31 GB. Sigue usando el programa.", ("Entendido", "Ahora no"), "info", "Bajando la inteligencia artificial", escena={"es": "baja"})),
+            ("cola", lambda: w._popup("1. BODA ANA Y JOSÉ  ·  62 videos, ~48 min\n2. XV DE SOFÍA  ·  40 videos, ~35 min\n\nTodo listo hacia las 18:40.",
+                                      ("Agregar evento…", "Empezar ahora", "Cambiar el orden", "Vaciar la cola", "Cerrar"), "info", "Cola de eventos",
+                                      mas="Se arman solos, uno tras otro, cuando termina bien el armado de antes.",
+                                      escena={"es": "cola", "n": 2, "fotos": [], "empieza": 1})),
+            ("falta", lambda: w._popup("Arrastra aquí la carpeta del evento.", ("Agregar carpeta", "Ahora no"), "aviso", titulo="Falta un video", escena={"es": "carpeta", "falta": "video"})),
+            ("quitar", lambda: w._si("Tus archivos no se borran.", "Quitar", "Dejarla", "aviso", titulo="¿Quitar «BODA ANA Y JOSÉ»?", escena={"es": "carpeta", "hace": "saca"})),
+            ("cerrar", lambda: w._si("Si cierras ahora, el armado se detiene donde va.", "Cerrar", "Seguir trabajando", "aviso", titulo="Todavía está trabajando", escena={"es": "cancela", "parte": 0.6})),
             ("cache", lambda: w._si("", "Borrar", "Cancelar", titulo="¿Liberar 7.5 GB?", escena={"es": "borra"}, mas="Tus videos y tu material no se tocan.")),
             ("celular", self.celular),
             ("antivirus", lambda: w._popup("Agrégame a sus excepciones.", ("Copiar y abrir", "Ya lo hice", "Después"), "aviso", "Kaspersky puede bloquearme",
