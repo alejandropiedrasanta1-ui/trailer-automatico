@@ -26,6 +26,8 @@ import hashlib
 import json
 import math
 import os
+import re
+import select
 import shutil
 import subprocess
 import sys
@@ -75,6 +77,107 @@ def _vigilar():
             if time.monotonic() - t > TRABADO_S and p.poll() is None:
                 p.trabado = True
                 p.kill()
+
+
+# (31-dic, VISTO en macOS 26, tres de tres con probar_motor_propio.py --veces 20: hora y media sin moverse) el ffmpeg que se cae mientras usa la tarjeta de
+# Apple puede quedarse «saliendo» para siempre (ps lo da como E): ni está ni acaba, su tubo sigue abierto y quien le escribía o lo leía no volvía nunca, ni
+# matándolo. En Mac se espera por ratos, mirando si sigue ahí de verdad. (En Windows el tubo se rompe con el proceso: como siempre)
+MUERTO_S = 3.0                 # lo que se le espera al tubo de un ffmpeg que ya no está (puede quedar algo suyo por leer)
+
+
+def _se_acabo(p, desde):
+    """¿Ya no hay a quién esperar? desde: cuándo fue la última vez que se movió."""
+    if getattr(p, "trabado", False):
+        return True
+    ya = time.monotonic()
+    if ya - max(desde, getattr(p, "mirado", 0)) <= MUERTO_S:
+        return False
+    if p.poll() is not None:
+        return True
+    p.mirado = ya
+    if sys.platform != "darwin":
+        return False
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(p.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    except Exception:
+        return False
+    # (dos veces seguidas: uno sano también pasa por ahí un instante, al acabar)
+    antes, p.saliendo = getattr(p, "saliendo", False), bool(re.search(rb"[EZ]", r.stdout)) or not r.stdout.strip()
+    return antes and p.saliendo
+
+
+def _escribirle(p, datos):
+    """Un cuadro entero al ffmpeg. OSError si ya no está."""
+    v = memoryview(datos).cast("B")
+    if os.name == "nt":
+        return p.stdin.write(v)
+    fd, n, desde = p.stdin.fileno(), 0, time.monotonic()
+    os.set_blocking(fd, False)
+    while n < len(v):
+        try:
+            n += os.write(fd, v[n:n + 1048576])
+            desde = time.monotonic()
+        except BlockingIOError:
+            if not _se_mueve(fd, select.POLLOUT) and _se_acabo(p, desde):
+                raise BrokenPipeError("el codificador ya no está") from None
+
+
+def _se_mueve(fd, que):
+    """Un cuarto de segundo, como mucho, a que ese tubo tenga algo o sitio."""
+    q = select.poll()
+    q.register(fd, que)
+    return bool(q.poll(250))
+
+
+def _leerle(p, v):
+    """Lo que haya, en v; 0 = se acabó."""
+    if os.name == "nt":
+        return p.stdout.readinto(v)
+    crudo, n, desde = p.stdout.raw, 0, time.monotonic()
+    os.set_blocking(crudo.fileno(), False)
+    while n < len(v):
+        x = crudo.readinto(v[n:])
+        if x is None:                                # (nada por ahora)
+            if n:
+                break
+            if not _se_mueve(crudo.fileno(), select.POLLIN) and _se_acabo(p, desde):
+                break
+        elif not x:
+            break
+        else:
+            n += x
+    return n
+
+
+def _que_acabe(p, tope=900):
+    """Espera a que ese ffmpeg termine; si lo cortaron por quedarse quieto y ni así se va, OSError."""
+    fin, cortado = time.monotonic() + tope, None
+    while True:
+        try:
+            return p.wait(0.5)
+        except subprocess.TimeoutExpired:
+            cortado = cortado or time.monotonic()
+            if time.monotonic() - cortado > MUERTO_S and _se_acabo(p, cortado):
+                raise OSError("ni cortándolo se va") from None
+            if time.monotonic() > fin:
+                p.trabado = True
+                p.kill()
+
+
+def _renglones(p):
+    """Lo que va diciendo, renglón a renglón."""
+    if os.name == "nt":
+        yield from p.stdout
+        return
+    queda, trozo = b"", memoryview(bytearray(4096))
+    while True:
+        n = _leerle(p, trozo)
+        if not n:
+            break
+        *filas, queda = (queda + bytes(trozo[:n])).split(b"\n")
+        yield from (f + b"\n" for f in filas)
+    if queda:
+        yield queda
 
 
 @contextlib.contextmanager
@@ -402,7 +505,7 @@ class Fuente:
             v, n = memoryview(a).cast("B"), 0
             while n < len(v):
                 with _esperando(self.p):
-                    x = self.p.stdout.readinto(v[n:])
+                    x = _leerle(self.p, v[n:])
                 if not x:
                     self.acabo = True
                     break
@@ -426,7 +529,8 @@ class Fuente:
             self._abrir("")
             return self._leer(i)
         if self.ultimo is None:
-            self.p.wait()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.p.wait(10)
             raise RuntimeError("%s no dio ni un cuadro (%s)" % (os.path.basename(self.c["ruta"]), b"".join(
                 x for x in self.err if x).decode("utf-8", "replace")[-300:].strip()))
         return self.guard[max(self.guard)] if self.guard else self.ultimo
@@ -1209,7 +1313,7 @@ def _directo(m, c, a, b, ruta, cod, paso, cancelado, ahora=None):
         h.start()
         try:
             with _esperando(p):
-                for x in p.stdout:
+                for x in _renglones(p):
                     if cancelado():
                         raise Cortado()
                     if x.startswith(b"frame="):
@@ -1220,7 +1324,8 @@ def _directo(m, c, a, b, ruta, cod, paso, cancelado, ahora=None):
                             hechos = q
                             if ahora is not None:
                                 ahora.cuadro((a, b), a + q - 1, None)
-                p.wait(900)
+                with contextlib.suppress(OSError):   # (ni cortándolo se va: abajo se ve que no acabó)
+                    _que_acabe(p)
             h.join(5)
         finally:
             if p.poll() is None:
@@ -1286,11 +1391,11 @@ def _hacer_tramo(m, a, b, ruta, cod, paso, cancelado, ahora=None):
                 ahora.cuadro((a, b), f, im)
             if mide and f == (a + b) // 2:
                 mira = im.copy()
-            con_el(lambda im=im: p.stdin.write(memoryview(im).cast("B")))
+            con_el(lambda im=im: _escribirle(p, im))
             fu.soltar(f)
             paso(1)
         con_el(p.stdin.close)
-        con_el(lambda: p.wait(900))
+        con_el(lambda: _que_acabe(p))
         h.join(5)
         if p.returncode != 0:
             raise SinCodificador("no se pudo codificar (%s)" % b"".join(x for x in err if x).decode("utf-8", "replace")[-300:].strip())
