@@ -2740,6 +2740,13 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3307, "La emoción de las caras, con la IA grande", True,
+          "(31-dic, MEDIDO en 384 caras de tres eventos: de 200 caras serias, la chica daba por emocionadas 52 y la grande 13; de 48 que ríen o lloran, "
+          "40 y 43) quien solo mira hacia abajo ya no cuenta como un momento de emoción. Lo ya analizado se queda como está. Apagada, la chica, como antes")
+registrar(3305, "Las caras, también de cerca", True,
+          "(31-dic, MEDIDO en 472 cuadros de dos bodas: 970 caras mirando el cuadro entero y 246 más por trozos, casi todas de verdad: la novia con velo, el novio de "
+          "perfil, los invitados del fondo) con ellas un título no tapa a nadie y el vertical encuentra más veces a la protagonista. Para saber quién es "
+          "cada persona se sigue mirando entero: de perfil se confunden. Apagada, como antes")
 registrar(3304, "Un baile, sin sus segundos borrosos o vacíos", True,
           "(30-dic, la persona: «solo para los videos de 15 y de 30 minutos y tampoco abusar, ya que es un momento especial») donde un baile sale borroso, tapado o "
           "sin nadie, otra toma de video de ese mismo rato encima: dos como mucho por baile, cortas, sin fotos y con su música de corrido. Que salgan de espaldas "

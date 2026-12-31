@@ -114,7 +114,8 @@ def medir_imagen(img):
     caras_v = []
     try:
         import caras
-        for x, y, cw, ch, _pts, _p in caras.detectar(img, alto_min=0.03):
+        vistas = caras.detectar(img, alto_min=0.03)
+        for x, y, cw, ch, _pts, _p in vistas + caras.mas_de_cerca(img, vistas, 0.03):       # (3305) la novia con velo también es una cara
             caras_v.append([round(max(0.0, x / w), 4), round(max(0.0, y / h), 4),
                             round(min(1.0, (x + cw) / w), 4), round(min(1.0, (y + ch) / h), 4)])
     except Exception:

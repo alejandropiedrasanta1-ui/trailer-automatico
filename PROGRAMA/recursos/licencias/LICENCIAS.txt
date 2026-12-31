@@ -27,6 +27,7 @@ Aquí están todas, con su autor, de dónde salen y su texto completo. Si las co
 2. LAS REDES QUE VAN DENTRO
      Beat This! ....................................................... MIT
      HSEmotion ........................................................ Apache-2.0
+     HSEmotion, la grande ............................................. Apache-2.0
      YuNet ............................................................ MIT
      SFace ............................................................ Apache-2.0
      predictor de estética de LAION ................................... Apache-2.0
@@ -3861,6 +3862,17 @@ Aquí están todas, con su autor, de dónde salen y su texto completo. Si las co
   Pesos:       el mismo repositorio, models/affectnet_emotions/onnx/enet_b0_8_best_vgaf.onnx.
   Licencia:    Apache-2.0. Su LEEME dice que el código se puede usar sin límite en lo académico y en lo comercial; de los pesos no dice
                nada aparte: están en el mismo repositorio, bajo el mismo LICENSE. Leído en su sitio el 25-dic-2026.
+  Datos:       AffectNet (Universidad de Denver), que se entrega para investigación y enseñanza no comercial. El autor de los pesos no
+               les pone ese límite.
+  Cambios:     ninguno: es el archivo tal cual.
+  Texto completo (LICENSE de github.com/sb-ai-lab/EmotiEffLib): «Apache License 2.0», en el apartado 5.
+
+■ HSEmotion, la grande  —  Emoción de las caras
+  Qué es:      HSEmotion / EmotiEffLib, de Andrey Savchenko: EfficientNet-B2 que da ocho emociones de una cara.
+  Código:      https://github.com/sb-ai-lab/EmotiEffLib  (revisión 8de2d590c5d6174cd6c381848db64da54daff46f; antes, av-savchenko/hsemotion)
+  Pesos:       el mismo repositorio, models/affectnet_emotions/onnx/enet_b2_8.onnx.
+  Licencia:    Apache-2.0. Su LEEME dice que el código se puede usar sin límite en lo académico y en lo comercial; de los pesos no dice
+               nada aparte: están en el mismo repositorio, bajo el mismo LICENSE. Leído en su sitio el 31-dic-2026.
   Datos:       AffectNet (Universidad de Denver), que se entrega para investigación y enseñanza no comercial. El autor de los pesos no
                les pone ese límite.
   Cambios:     ninguno: es el archivo tal cual.

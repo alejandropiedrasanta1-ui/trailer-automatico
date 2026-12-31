@@ -48,6 +48,14 @@ EMO_MODELO = "enet_b0_8_best_vgaf.onnx"
 ESTETICA = "sac+logos+ava1-l14-linearMSE.pth"
 # HSEmotion (8 clases, AffectNet): Anger, Contempt, Disgust, Fear, Happiness, Neutral, Sadness, Surprise
 EMO_PESO = (0.15, 0.0, 0.0, 0.2, 1.0, 0.0, 0.85, 0.6)
+# (31-dic, mejora 3307) la hermana grande (EfficientNet-B2). La chica llamaba «tristeza» a quien solo mira hacia abajo. MEDIDO en 384 caras de
+# las bodas 62 y 72 y del XV 19-dic, etiquetadas a ojo antes de pasarlas por ninguna: desde 0,35 la chica da 40 de 48 con emoción, 52 de 200
+# serias y 22 de 72 borrosas; la grande, 43, 13 y 3 (y mejora en cada boda por separado). El «asco» en una fiesta es una risa o un llanto que
+# arruga la cara. Los cinco llantos vistos en 3.805 cuadros pasan el corte, pero no salen más altos que una sonrisa
+EMO_GRANDE = "enet_b2_8.onnx"
+EMO_GRANDE_LADO = 260
+EMO_GRANDE_PESO = (0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.5, 0.6)
+EMO_GRANDE_ESCALA = (0.35, 3.93)  # responde más bajo (casi nunca pasa de 0,55): desde el corte se estira, y 0,9 es tan raro como con la chica
 # probabilidad (entre todas las frases) desde la que se marca un momento clave. (30-nov, XV 21-nov) con 0,55 marco
 # «pastel» en gente de pie junto a una mesa alta (0,56); el vals de la festejada dio 0,71 y 0,98. Con las frases de
 # ahora, en las 370 tomas y fotos: unas tortugas como «primer baile» 0,65 y un señor bailando solo 0,68; lo bueno (vals
@@ -1072,7 +1080,8 @@ def _emo_sesion():
     with _candado:
         if "s" not in _emo_ses:
             import rendimiento
-            _emo_ses["s"] = rendimiento.sesion_onnx(_modelo(EMO_MODELO), 1, HILOS)     # (4-dic) DirectML si rinde
+            _emo_ses["grande"] = _activa(3307) and os.path.isfile(_modelo(EMO_GRANDE))
+            _emo_ses["s"] = rendimiento.sesion_onnx(_modelo(EMO_GRANDE if _emo_ses["grande"] else EMO_MODELO), 1, HILOS)     # (4-dic) DirectML si rinde
         return _emo_ses["s"]
 
 
@@ -1087,6 +1096,9 @@ def emocion_de(img):
     cajas = caras.detectar(img)
     if not cajas:
         return None
+    s = _emo_sesion()
+    grande = _emo_ses["grande"]
+    lado = EMO_GRANDE_LADO if grande else 224
     h, w = img.shape[:2]
     recortes, pesos = [], []
     for x, y, cw, ch, _, _ in cajas[:6]:
@@ -1098,17 +1110,19 @@ def emocion_de(img):
         # (15-dic, mejora 1469) contra el lado corto, como caras.detectar: en un video vertical el alto es el largo
         if x1 - x0 < 24 or y1 - y0 < 24 or ch < EMO_CARA_MIN * (min(h, w) if _activa(1469) else h):
             continue
-        c = np.asarray(Image.fromarray(img[y0:y1, x0:x1]).resize((224, 224), Image.BILINEAR), np.float32) / 255.0
+        c = np.asarray(Image.fromarray(img[y0:y1, x0:x1]).resize((lado, lado), Image.BILINEAR), np.float32) / 255.0
         c = (c - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
         recortes.append(c.transpose(2, 0, 1))
         pesos.append(ch / float(h))
     if not recortes:
         return None
-    s = _emo_sesion()
     sal = s.run(None, {s.get_inputs()[0].name: np.asarray(recortes, np.float32)})[0]
     sal = sal - sal.max(axis=1, keepdims=True)
     pr = np.exp(sal) / np.exp(sal).sum(axis=1, keepdims=True)
-    por_cara = pr @ np.asarray(EMO_PESO, np.float32)
+    por_cara = pr @ np.asarray(EMO_GRANDE_PESO if grande else EMO_PESO, np.float32)
+    if grande:
+        corte, por = EMO_GRANDE_ESCALA
+        por_cara = np.where(por_cara <= corte, por_cara, np.minimum(1.0, corte + por * (por_cara - corte)))
     # la cara mas grande pesa mas (la de primer plano es la que se ve), pero una emocion fuerte de fondo tambien cuenta
     pesos = np.asarray(pesos) / max(pesos)
     return round(float(max(por_cara * (0.6 + 0.4 * pesos))), 3)

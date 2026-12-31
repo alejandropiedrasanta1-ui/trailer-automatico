@@ -48,6 +48,7 @@ try:                              # parecido con la huella media de la festejada
     from caras import PROTA as PARECIDO_PROTA
 except Exception:
     PARECIDO_PROTA = 0.36
+PARECIDO_DE_CERCA = 0.10          # y este más si la cara solo se ve de cerca (caras.mas_de_cerca)
 PROTAS_POR_TIPO = {"boda": 2}     # como escenas_ia: en una boda, los dos novios
 SFACE_BASTA = 0.5                 # si SFace la reconocio en al menos esta parte de los cuadros, no se pregunta a la IA
 # (MEDIDO, VERTICAL 15 min del XV: 2,1 s por plano con dos preguntas por plano largo = 8 min para 267 planos) una sola
@@ -973,7 +974,8 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
         for t, img in cuadros:
             h, w = img.shape[:2]
             fila = []
-            for x, y, cw, ch, pts, _p in (caras.detectar(img, CARA_MIN) if con_caras else []):
+            vistas = caras.detectar(img, CARA_MIN) if con_caras else []
+            for x, y, cw, ch, pts, _p in vistas:
                 prota = 0
                 if ps is not None and len(ps) and ch >= HUELLA_MIN * h:
                     try:
@@ -986,6 +988,20 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
                 x, y, cw, ch = float(x), float(y), float(cw), float(ch)
                 fila.append([round((x + cw / 2.0) / w, 4), round(max(0.0, x) / w, 4), round(min(w, x + cw) / w, 4),
                              round((y + ch / 2.0) / h, 4), round(ch / float(h), 4), prota])
+            # (31-dic, mejora 3305) de perfil o con velo no se la veía: mirando de cerca sale. Solo entra ELLA, y con más parecido que de
+            # costumbre (MEDIDO en 183 tomas de las bodas 62 y 72, mirando cada cara: con 0,03 más, 26 cuadros nuevos y dos de una dama por la
+            # novia; con 0,10, esas dos fuera). Los demás no mueven la franja
+            if con_caras and ps is not None and len(ps) and not any(c[5] for c in fila):
+                for x, y, cw, ch, pts, _p in caras.mas_de_cerca(img, vistas, max(CARA_MIN, HUELLA_MIN)):
+                    try:
+                        v = caras.huella(img, pts)
+                        ella = max(float(np.dot(v, p)) for p in ps) >= PARECIDO_PROTA + PARECIDO_DE_CERCA
+                    except Exception:
+                        ella = False
+                    if ella:
+                        x, y, cw, ch = float(x), float(y), float(cw), float(ch)
+                        fila.append([round((x + cw / 2.0) / w, 4), round(max(0.0, x) / w, 4), round(min(w, x + cw) / w, 4),
+                                     round((y + ch / 2.0) / h, 4), round(ch / float(h), 4), 1])
             res["t"].append(round(float(t), 3))
             res["caras"].append(fila)
         reconocida = sum(1 for f in res["caras"] if any(c[5] for c in f))

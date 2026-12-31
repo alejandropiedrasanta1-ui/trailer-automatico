@@ -1,0 +1,11 @@
+LAS FRASES DE LAS DOS IA GIGANTES (analisis/ia_tomas.py): archivo propio
+========================================================================
+
+Qué es:      las frases del programa («los novios se besan»…) pasadas a números, para compararlas con lo que ven las dos IA gigantes. Lo
+             hace herramientas/frases_juntas.py. Es de CINEMA PRODUCTIONS.
+Licencia:    la del programa: no es de otros.
+Datos:       los números los calcularon SigLIP 2 gigante (Google, Apache-2.0) y CLIP bigG (LAION, MIT).
+Archivos:    nombre, bytes y sha256 (herramientas/licencias.py avisa si uno cambia)
+             frases_juntas.npz  793931  0486c872e8a3bdaafc02ee899e34a99d4b7d1f390e2576ac2fe89ac9616aa08b
+
+Este texto tiene que viajar con el programa: no borrar este archivo.

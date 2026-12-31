@@ -53,6 +53,7 @@ CON_ARCFACE = not AFINADA and os.environ.get("TRAILER_ARCFACE") != "0" and os.pa
 VERSION = 3 if AFINADA else 2 if CON_ARCFACE else 1
 LADO = 640                       # YuNet mira la imagen en 640 x 640 (se rellena con negro lo que falte)
 PUNTAJE_MIN = 0.80               # confianza minima de que es una cara
+DE_CERCA = 1280                  # (3305, mas_de_cerca) y otra vez con el lado largo a esto, por trozos de LADO x LADO
 ALTO_MIN = 0.045                 # la cara debe medir al menos esto del alto de la imagen (las del fondo no dicen nada)
 # Desde qué parecido (coseno) dos huellas son la misma persona. Cada huella tiene los suyos, MEDIDOS con ella: no se copian de una a otra.
 #   MISMA    dos caras, o una cara con la media de una persona, al agrupar    UNIR   un grupo partido con un protagonista (_unir_partidos)
@@ -124,6 +125,48 @@ def detectar(img, alto_min=None):
     # novia con su corona en ~20, invitados de frente); en lo horizontal no cambia nada (el alto ya es el lado corto)
     base = min(h, img.shape[1]) if _con_1469() else h
     return [b for b in out if b[3] >= (ALTO_MIN if alto_min is None else alto_min) * base]
+
+
+def mas_de_cerca(img, vistas, alto_min=None):
+    """(31-dic, mejora 3305) Las caras que `detectar` no vio (vistas: lo que dio, con el mismo alto_min) y que salen llevando la imagen a DE_CERCA
+    de lado largo y mirándola por trozos: a 640 se van las de perfil, las de velo y las pequeñas. MEDIDO en 472 cuadros de las bodas 62 y
+    72: 970 caras de una vez y 246 más, casi todas de verdad (bajar el puntaje trae nucas, manos y violines). Estirar un cuadro de 768 o
+    de 960 vale casi como leerlo más grande (98 y 99 %). Cada trozo, 1 ms en la tarjeta. NO sirven para agrupar personas: de perfil las
+    huellas se parecen todas y se hace un grupo de gente distinta (probado: a la novia le entraban su mamá y su abuela)."""
+    if not _activa(3305):
+        return []
+    base = min(img.shape[:2]) if _con_1469() else img.shape[0]
+    out = []
+    for b in sorted(_por_trozos(img), key=lambda b: -b[5]):
+        if b[3] >= (ALTO_MIN if alto_min is None else alto_min) * base and all(_encima(b, o) < 0.3 for o in list(vistas) + out):
+            out.append(b)
+    return out
+
+
+def _por_trozos(img):
+    """Las caras de la imagen llevada a DE_CERCA de lado largo, trozo a trozo. Una cara partida por el borde de un trozo no vale: sale entera
+    en el de al lado."""
+    import numpy as np
+    from PIL import Image
+    h, w = img.shape[:2]
+    esc = DE_CERCA / float(max(h, w))
+    nw, nh = max(1, int(round(w * esc))), max(1, int(round(h * esc)))
+    grande = np.asarray(Image.fromarray(img).resize((nw, nh), Image.BICUBIC)) if (nw, nh) != (w, h) else img
+
+    def cortes(n):
+        return [0] if n <= LADO else [0, n - LADO] if n <= 1.7 * LADO else [0, (n - LADO) // 2, n - LADO]
+    out = []
+    for y0 in cortes(nh):
+        for x0 in cortes(nw):
+            trozo = grande[y0:y0 + LADO, x0:x0 + LADO]
+            lienzo = np.zeros((LADO, LADO, 3), np.float32)
+            lienzo[:trozo.shape[0], :trozo.shape[1]] = trozo
+            for cx, cy, ww, hh, pts, p in _yunet(_sesion(YUNET), lienzo, PUNTAJE_MIN):
+                x, y = cx - ww / 2, cy - hh / 2
+                if (x < 3 and x0) or (y < 3 and y0) or (x + ww > LADO - 3 and x0 + LADO < nw) or (y + hh > LADO - 3 and y0 + LADO < nh):
+                    continue
+                out.append(((x + x0) / esc, (y + y0) / esc, ww / esc, hh / esc, [((a + x0) / esc, (b + y0) / esc) for a, b in pts], p))
+    return out
 
 
 def _yunet(s, lienzo, minimo):
