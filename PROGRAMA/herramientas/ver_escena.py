@@ -77,6 +77,9 @@ def grabar(nombre, dia, de, a, datos=INSTALADO):
               "derivados_calidad.json", "caras_altos.json"):
         if os.path.isfile(os.path.join(an, j)):
             shutil.copy2(os.path.join(an, j), os.path.join(aqui, j))
+        elif j == "nombres.json":                        # (31-dic: un evento que ya traía sus nombres no cambia ninguno)
+            with open(os.path.join(aqui, j), "w", encoding="utf-8") as f:
+                f.write("[]")
     # los cuadros de cada toma, con su fecha (dice cuándo la miró la IA): solo los de este evento
     with open(os.path.join(aqui, "material.json"), encoding="utf-8") as f:
         items = json.load(f).get("items") or []
