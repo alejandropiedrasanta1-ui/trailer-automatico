@@ -2227,7 +2227,9 @@ class _Obra(threading.Thread):
         if self.mur is None or not self._hay_cuadros(t):
             return
         # (2823) con menos de un décimo contestado era una pared vacía (VISTO, el primer minuto): mientras, «La IA mira» toma a toma
-        if self.mur_llega and (self.ya or not _mejora(2823) or not self.mur_k[1] or self.mur_k[0] >= 0.1 * self.mur_k[1]):
+        # (31-dic, VISTO en la boda 82: 80 s de página vacía) y con los cuadros ya puestos: lo contestado llega después que la cuenta
+        if self.mur_llega and len(self.mur_e) >= (8 if self.ya or self.mur_k[0] >= self.mur_k[1] else 24) and (
+                self.ya or not _mejora(2823) or not self.mur_k[1] or self.mur_k[0] >= 0.1 * self.mur_k[1]):
             self._llega("mural", self.mur_llega)
             self.mur_llega = 0.0
         fin = time.perf_counter() + self.MURAL_S

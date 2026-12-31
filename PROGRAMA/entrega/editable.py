@@ -25,6 +25,7 @@ import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
+import ffmpeg_vivo
 import rutas
 
 ALTO_PROXY = 540
@@ -86,9 +87,8 @@ def _codifica(c, extra):
     """¿Codifica de verdad en este equipo? (25-dic, VISTO sin tarjeta NVIDIA: ningún proxy) ffmpeg trae «h264_nvenc» en su lista
     en cualquier PC: se prueba con 3 cuadros."""
     try:
-        return subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=960x540:r=30",
-                               "-frames:v", "3", "-pix_fmt", "yuv420p", "-c:v", c] + list(extra) + ["-f", "null", "-"], capture_output=True,
-                              timeout=40, creationflags=rutas.SIN_VENTANA).returncode == 0
+        return ffmpeg_vivo.correr(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=960x540:r=30",
+                                   "-frames:v", "3", "-pix_fmt", "yuv420p", "-c:v", c] + list(extra) + ["-f", "null", "-"], 40).returncode == 0
     except Exception:
         return False
 
@@ -583,17 +583,17 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
             for cmd in rapidas + [orden]:
                 cmd.insert(cmd.index("-i"), "-noautorotate")
         for rapida in rapidas:
-            r = subprocess.run(rapida, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
+            r = ffmpeg_vivo.correr(rapida, 7200, text=True)
             if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
                 if giro and "transpose_cuda" in " ".join(rapida) and not _de_pie(tmp):
                     continue                             # (mejora 1342) no quedó de pie: el camino de siempre
                 rutas.reemplazar(tmp, destino)
                 return destino
-        r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
+        r = ffmpeg_vivo.correr(orden, 7200, text=True)
         if r.returncode != 0 and c != "libx264":         # la GPU no pudo (formato raro): con el procesador
             i = orden.index(c)                            # (con las opciones de x264: con las de la GPU tampoco salía)
             orden[i:i + 1 + len(extra)] = [X264[0]] + X264[1]
-            r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
+            r = ffmpeg_vivo.correr(orden, 7200, text=True)
         if r.returncode != 0 or not os.path.exists(tmp):
             log("Aviso: no se pudo hacer el proxy de %s (%s)" % (os.path.basename(original), (r.stderr or "")[-120:]))
             return None

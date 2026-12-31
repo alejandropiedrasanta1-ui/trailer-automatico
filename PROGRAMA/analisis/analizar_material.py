@@ -6593,11 +6593,24 @@ def _segunda_mirada(cache, lista, log):
         sum(1 for v in res if v is None)))
 
 
+def _segun_acaban(ex, hace, lista):
+    """Lo que devuelve cada uno, en cuanto acaba. (31-dic, VISTO en la boda 82) en el orden de la lista, con las largas primero, las cortas ya vistas
+    esperaban dos minutos a la más larga: la página no tenía nada que enseñar, y al cancelar se perdían."""
+    from concurrent.futures import as_completed
+    van = [ex.submit(hace, x) for x in lista]
+    try:
+        for f in as_completed(van):
+            yield f.result()
+    finally:                                      # («Cancelar» o un fallo: las que no han empezado, no empiezan)
+        for f in van:
+            f.cancel()
+
+
 def _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, n_cuadros, t0):
     import time
-    n, copiados = 0, 0
+    copiados = 0
     with ThreadPoolExecutor(max(vision_ia.TOMAS_A_LA_VEZ, vision_ia.a_la_vez() * 2)) as ex:
-        for n, (d, inst) in enumerate(ex.map(una, largos), 1):
+        for d, inst in _segun_acaban(ex, una, largos):
             if inst is not None:
                 copiados += getattr(inst, "copiados", 0)     # (mejora 2599) los de en medio que no se preguntaron
                 # (7-dic) también si la IA grande se cayó y no volvió: esta toma la vio solo la ligera (vision_ia.Instantes)

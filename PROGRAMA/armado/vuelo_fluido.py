@@ -14,6 +14,7 @@ import time
 import cv2
 import numpy as np
 
+import ffmpeg_vivo
 import firme
 import firme_archivo
 import rutas
@@ -97,7 +98,7 @@ def hacer(ruta, llega, segundos, fuente, dura, salida, tarjeta=()):
            "-bf", "0", "-g", str(max(8, int(round(r / 2)))), "-tag:v", "hvc1"] + color + [
            "-timecode", firme_archivo._tc_mas(s["tc"] or "00:00:00:00", max(0, L - nv), r), "-movflags", "+faststart", tmp]
     lee = subprocess.Popen(ent, stdout=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
-    pon = subprocess.Popen(sal, stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
+    pon = subprocess.Popen(sal, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, creationflags=rutas.SIN_VENTANA)
     from concurrent.futures import ThreadPoolExecutor
     hay, chico, flujo, sig, tam, puestos = {}, {}, {}, i0, w * h * 3, 0
     W = 960
@@ -113,8 +114,8 @@ def hacer(ruta, llega, segundos, fuente, dura, salida, tarjeta=()):
                 rutas.revisar_parada()
                 if k < n:
                     while sig <= hasta[k]:
-                        q = lee.stdout.read(tam)
-                        if len(q) < tam:
+                        q = ffmpeg_vivo.leer_entero(lee, tam)
+                        if q is None:
                             break
                         p = np.frombuffer(q, np.uint16)
                         hay[sig] = (p[:w * h].reshape(h, w), p[w * h:w * h * 5 // 4].reshape(h // 2, w // 2), p[w * h * 5 // 4:].reshape(h // 2, w // 2))
@@ -128,17 +129,16 @@ def hacer(ruta, llega, segundos, fuente, dura, salida, tarjeta=()):
                     van.append(ex.submit(_mezcla, {i: hay[i] for i in range(de[k], hasta[k] + 1) if i in hay}, dict(flujo), float(pos[k]), float(v[k]), h, w))
                 while van and (len(van) > 5 or k == n):
                     for c in van.pop(0).result():
-                        pon.stdin.write(c.tobytes())
+                        ffmpeg_vivo.escribirle(pon, c.tobytes())
                     puestos += 1
                 for i in [i for i in hay if k + 1 < n and i < de[k + 1]]:
                     hay.pop(i, None), chico.pop(i - 1, None), flujo.pop(i - 1, None)
             while van:
                 for c in van.pop(0).result():
-                    pon.stdin.write(c.tobytes())
+                    ffmpeg_vivo.escribirle(pon, c.tobytes())
                 puestos += 1
         pon.stdin.close()
-        pon.stderr.read()
-        bien = pon.wait(120) == 0 and puestos > nv and firme_archivo.entero(tmp, puestos)
+        bien = ffmpeg_vivo.que_acabe(pon, 120) == 0 and puestos > nv and firme_archivo.entero(tmp, puestos)
     except BaseException:
         pon.kill()
         lee.kill()

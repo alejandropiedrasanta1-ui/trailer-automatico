@@ -316,6 +316,11 @@ jobs:
         env:
           VECES: ${{ inputs.veces }}
         run: python3 PROGRAMA/herramientas/probar_motor_propio.py --mini ${VECES:+--solo apple,fallos --veces "$VECES"} --salida prueba/motor --ffmpeg "$RUNNER_TEMP/ff" 2>&1 | tee prueba/motor.txt; exit "${PIPESTATUS[0]}"
+      - name: La tarjeta que se cae en una toma firme, un proxy o el vuelo del dron
+        if: ${{ !cancelled() }}
+        env:
+          VECES: ${{ inputs.veces }}
+        run: python3 PROGRAMA/herramientas/probar_tarjeta_cae.py --veces "${VECES:-4}" --ffmpeg "$RUNNER_TEMP/ff" 2>&1 | tee prueba/tarjeta_cae.txt; exit "${PIPESTATUS[0]}"
       # (31-dic) cortarla a la mitad y quedarse sin sitio solo se pueden mirar con el paquete de verdad: la muestra, de 13 MB, acaba antes
       - name: Un paquete de IA pequeno, puesto por el programa
         if: ${{ !cancelled() && inputs.veces == '' }}

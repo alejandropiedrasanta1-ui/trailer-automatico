@@ -10,11 +10,13 @@ toma está en el a - `desde` del archivo.
 import os
 import queue
 import subprocess
+import tempfile
 import threading
 
 import cv2
 import numpy as np
 
+import ffmpeg_vivo
 import firme
 import rutas
 
@@ -28,6 +30,7 @@ _MANERAS = {
     "hevc_amf": [["-quality", "quality", "-rc", "cqp", "-qp_i", "18", "-qp_p", "19"], ["-b:v", "130M"]],
 }
 _COD = {"n": None, "a": None}
+PROCESADOR = {"n": "libx265", "a": ["-preset", "veryfast", "-crf", "16", "-x265-params", "log-level=error:bframes=0"]}
 ALAVEZ = 3                                         # cuadros que se corrigen a la vez en cada archivo
 _GIRA = {90: cv2.ROTATE_90_COUNTERCLOCKWISE, 270: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180}      # como se ve al reproducirla
 _COD_LLAVE = threading.Lock()
@@ -48,15 +51,14 @@ def codificador():
         for n in orden:
             for a in _MANERAS.get(n, ()):
                 try:
-                    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=30", "-frames:v", "3",
-                                        "-pix_fmt", "p010le", "-c:v", n, "-profile:v", "main10"] + a + ["-f", "null", "-"],
-                                       capture_output=True, timeout=90, creationflags=rutas.SIN_VENTANA)
+                    r = ffmpeg_vivo.correr(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=30", "-frames:v", "3",
+                                            "-pix_fmt", "p010le", "-c:v", n, "-profile:v", "main10"] + a + ["-f", "null", "-"], 90)
                     if r.returncode == 0:
                         _COD.update(n=n, a=a)
                         return n, a
                 except Exception:
                     continue
-        _COD.update(n="libx265", a=["-preset", "veryfast", "-crf", "16", "-x265-params", "log-level=error:bframes=0"])
+        _COD.update(PROCESADOR)
         return _COD["n"], _COD["a"]
 
 
@@ -83,8 +85,8 @@ def entero(archivo, cuadros, tarjeta=()):
     """Si el archivo se lee de principio a fin sin un error y con todos sus cuadros: DaVinci no saca el video si uno esta roto."""
     try:
         en = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] if tarjeta and _COD["n"] == "hevc_nvenc" else list(tarjeta)      # (sin bajarlos de ella)
-        r = subprocess.run(["ffmpeg", "-v", "error", "-xerror"] + en + ["-i", archivo, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null",
-                            "-"], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+        r = ffmpeg_vivo.correr(["ffmpeg", "-v", "error", "-xerror"] + en + ["-i", archivo, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null",
+                                "-"], 600)
         n = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of",
                             "csv=p=0", archivo], capture_output=True, text=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
         if tarjeta and (r.returncode or r.stderr.strip()):       # ¿el archivo, o la tarjeta ocupada? lo dice el procesador
@@ -136,8 +138,9 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         sal = ["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", "%dx%d" % (ow, oh), "-r", ritmo, "-i", "-",
                "-f", "null", "-"]
     tam = w * h * 3
+    queja = tempfile.TemporaryFile()                 # (a un archivo: el tubo de uno que se quedó «saliendo» no se acaba nunca)
     lee = subprocess.Popen(ent, stdout=subprocess.PIPE, bufsize=0, creationflags=rutas.SIN_VENTANA)
-    pon = subprocess.Popen(sal, stdin=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, creationflags=rutas.SIN_VENTANA)
+    pon = subprocess.Popen(sal, stdin=subprocess.PIPE, stderr=queja, bufsize=0, creationflags=rutas.SIN_VENTANA)
     cola, listos, puestos = queue.Queue(3), queue.Queue(3), [0]
 
     def leer():
@@ -146,7 +149,7 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
                 q = bytearray(tam)
                 v, o = memoryview(q), 0
                 while o < tam:
-                    r = lee.stdout.readinto(v[o:])
+                    r = ffmpeg_vivo.leerle(lee, v[o:])
                     if not r:
                         break
                     o += r
@@ -215,7 +218,7 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
             k, planos = x
             for _ in range(int(repite[k]) if repite is not None else 1):
                 for c in planos:
-                    pon.stdin.write(memoryview(c).cast("B"))
+                    ffmpeg_vivo.escribirle(pon, c)
             puestos[0] += 1
     except (OSError, ValueError):
         bien = False
@@ -225,10 +228,12 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
         pon.stdin.close()
     except OSError:
         pass
-    err = pon.stderr.read()
-    pon.wait()
+    fue = ffmpeg_vivo.se_fue(pon)
     lee.kill()
-    lee.wait()
+    leida = ffmpeg_vivo.se_fue(lee, 20)
+    queja.seek(0)
+    err = queja.read()
+    queja.close()
     if probar:
         return puestos[0] == n
     if not bien or pon.returncode or puestos[0] != n or not entero(tmp, int(sum(repite)) if repite is not None else n, tarjeta):
@@ -238,6 +243,12 @@ def hacer(ruta, salida, T, curva, lectura, S, z, alto, repite=None, ritmo=None, 
             pass
         if err:
             print("firme_archivo: %s" % err.decode("utf-8", "replace").strip()[-300:], flush=True)
+        cae = not fue and cod != PROCESADOR["n"]
+        if cae or not leida and tarjeta:             # (31-dic, Mac) la tarjeta lo dejó «saliendo»: esta se hace con el procesador, y las demás también
+            print("firme_archivo: la tarjeta dejó un ffmpeg a medias; sigue el procesador.", flush=True)
+            if cae:
+                _COD.update(PROCESADOR)
+            return hacer(ruta, salida, T, curva, lectura, S, z, alto, repite, ritmo, desde, (), hilos, probar, plan)
         return False
     try:
         os.replace(tmp, salida)
