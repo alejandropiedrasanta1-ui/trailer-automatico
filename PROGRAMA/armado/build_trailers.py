@@ -20396,6 +20396,11 @@ def main():
                              ", ".join("%d:%02d %s" % (s_nv // 60, s_nv % 60, m_nv) for s_nv, _i, m_nv in n_nv[3][:6]) if n_nv[3] else "",)))
                 except Exception as ex:
                     aviso("%s: lo que el juez no había visto, sin mirar (%s)" % (ver["sufijo"], ex))
+            if _mejora(3304) and TIPO_EVENTO != "otro" and not VERTICAL:      # (30-dic) lo borroso o vacío de un baile: poco, y solo en 15 y 30 min
+                try:
+                    __import__("baile_limpio").repasar(ver, zonas, plan, fps, _hora, print)
+                except Exception as ex:
+                    aviso("%s: los bailes, sin repasar lo borroso (%s)" % (ver["sufijo"], ex))
             lentos, estab = plan.marcar_efectos(zonas, fps, LENTOS.get(ver["sufijo"], 2),
                                                 LENTO_NATURAL.get(ver["sufijo"], 0.0),
                                                 (ritmo.ULTIMO.get("partes") if ritmo and golpes else None))

@@ -2740,6 +2740,10 @@ registrar(3163, "Nadie sin cabeza, tampoco en lo grabado", True,
           "(27-dic, VISTO en una plantilla: el papá y la novia entrando a la iglesia, del cuello para abajo; así se grabó) en los trozos que el video va a usar "
           "se mide si a la gente que manda se le ve la cabeza, y si no, entra otro. Los detalles, la gente de espaldas y los planos del lugar no cuentan. "
           "Apagada, solo lo que diga la IA grande")
+registrar(3304, "Un baile, sin sus segundos borrosos o vacíos", True,
+          "(30-dic, la persona: «solo para los videos de 15 y de 30 minutos y tampoco abusar, ya que es un momento especial») donde un baile sale borroso, tapado o "
+          "sin nadie, otra toma de video de ese mismo rato encima: dos como mucho por baile, cortas, sin fotos y con su música de corrido. Que salgan de espaldas "
+          "no se toca. Apagada, el baile va siempre tal como se grabó")
 registrar(3303, "La fiesta de noche también se mira", True,
           "(30-dic, MEDIDO en una boda: el primer baile, el vals y la entrada, enfocados, sin que la IA los mirara porque de noche la medida del enfoque se "
           "equivoca) lo que quedó así de un análisis viejo se mira una vez en la sala de espera, nunca al armar; y si la IA vio bien un cuadro, una nota "
