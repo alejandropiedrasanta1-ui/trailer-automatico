@@ -2862,12 +2862,20 @@ LUGAR_CEREMONIA_MIN = 3       # tomas de ceremonia (con su GPS) para decir «la 
 LUGAR_ENTRE_MIN = 45.0        # una toma sin GPS entre dos del mismo sitio, a menos de esto una de otra, se grabó allí
 
 
-def _momento_por_el_lugar(items):
+SALON_VECES = 4               # en el sitio de la fiesta, tantas tomas de fiesta por cada una «de ceremonia»: allí no hubo ceremonia
+SALON_FOTOS_MIN = 60.0        # una foto (sin GPS) entre dos videos del salón, a menos de esto uno de otro, se hizo allí
+
+
+def _momento_por_el_lugar(items, fotos=False):
     """(25-dic, mejora 3084; VISTO en la boda 62: 4 videos y 25 fotos de las 15:32 a las 15:44 —los papás poniéndole el velo a la
     novia, la salida de la casa y el carro— eran «CEREMONIA»; la iglesia empieza a las 15:51) ANTES DE LLEGAR AL LUGAR DE LA
     CEREMONIA NO HAY CEREMONIA: si el GPS de una toma es el del sitio donde se arreglan, y la ceremonia fue en otro, esa toma es de los
     preparativos aunque la novia ya lleve el velo. Las fotos, sin GPS, siguen al video más cercano (_por_lo_visto). No se toca
-    si allí hubo tanta ceremonia como preparativos (una boda civil en casa) ni una toma con anillos, votos o altar. -> cuántas."""
+    si allí hubo tanta ceremonia como preparativos (una boda civil en casa) ni una toma con anillos, votos o altar. -> cuántas.
+    (31-dic, VISTO en la boda 82: los papás bendiciendo a los novios en el salón, 17:44 a 18:25, eran «CEREMONIA» y salían antes que los
+    votos; el GPS ya decía el viaje de las 17:31 a las 17:43, pero la IA ve «altar» en la mesa adornada y ocho fotos sin GPS ganaban a los
+    videos) en EL SALÓN —el sitio de después, casi todo fiesta y sin anillos, votos ni firma— ni el «altar» ni las fotos (fotos: con las
+    cámaras ya en hora) son de la ceremonia."""
     if not _mejora(3084):
         return 0
     try:
@@ -2913,14 +2921,25 @@ def _momento_por_el_lugar(items):
                 i["ia"] = dict(i.get("ia") or {}, momento="IGLESIA",
                                momento_1=(i.get("ia") or {}).get("momento_1") or (i.get("ia") or {}).get("momento"))
                 n += 1
+    rito = {g for (d, i), g in zip(vs, de) if d > de_ceremonia[-1]
+            and ((i.get("ia") or {}).get("detalle") or {}).get("clave") in ("anillos", "votos", "firma")}
+    salon = {g for g, c in cuenta.items() if g != donde and g not in rito and c["FIESTA"] >= SALON_VECES * max(1, c["IGLESIA"])}
+    for i in items if fotos and salon else ():
+        d = _dt(i) if i.get("tipo") == "foto" and i.get("reloj") != "dudoso" and momento(i) == "IGLESIA" else None
+        k = next((k for k, x in enumerate(firmes) if x[0] > d), 0) if d is not None else 0
+        if k and firmes[k][2] in salon and firmes[k - 1][2] == firmes[k][2] and firmes[k - 1][0] > de_ceremonia[-1] and \
+                (firmes[k][0] - firmes[k - 1][0]).total_seconds() <= 60.0 * SALON_FOTOS_MIN:
+            i["ia"] = dict(i["ia"], momento="FIESTA", momento_1=i["ia"].get("momento_1") or i["ia"].get("momento"))
+            n += 1
     for (d, i), g in zip(vs, de):
         # antes, en el sitio donde se arreglan: preparativos; después, en el de la fiesta (o de vuelta en casa): fiesta
         otro = "MAQUILLAJE" if d < medio else "FIESTA" if d > de_ceremonia[-1] else None
         if g is None or g == donde or otro is None or momento(i) != "IGLESIA" or cuenta[g][otro] <= cuenta[g]["IGLESIA"]:
             continue
         ia = i["ia"]
-        if (ia.get("detalle") or {}).get("clave") in ("anillos", "votos", "beso", "firma") or \
-                {"altar", "bancas"} & set(ia.get("etiquetas") or ()):
+        if not (g in salon and otro == "FIESTA") and (
+                (ia.get("detalle") or {}).get("clave") in ("anillos", "votos", "beso", "firma") or
+                {"altar", "bancas"} & set(ia.get("etiquetas") or ())):
             continue
         i["ia"] = dict(ia, momento=otro, momento_1=ia.get("momento_1") or ia.get("momento"), en_casa=otro == "MAQUILLAJE")
         n += 1
@@ -3998,7 +4017,7 @@ def clasificar(items, base, log=print):
         avisos = [a for a in avisos if not any(a.startswith(c + ": el reloj estaba mal; la puse en hora por el SONIDO")
                                                for c in malas)]
     avisos += desmentidas
-    _momento_por_el_lugar(items)                         # (3084) otra vez: ya están en hora las cámaras que no lo estaban
+    _momento_por_el_lugar(items, fotos=True)             # (3084) otra vez: ya están en hora las cámaras que no lo estaban
     # (29-dic, mejora 3292) sin GPS, por el rato del viaje. SOLO aquí, con todas las cámaras ya en hora: antes, la fiesta de una cámara
     # atrasada tres horas caía entre su casa y la iglesia, y se quedaba en «preparativos»
     _antes_del_viaje(items)
@@ -4092,7 +4111,7 @@ def clasificar(items, base, log=print):
         for it in items:
             if it.get("tipo") != "video" or int(float(it.get("rotacion") or 0)) % 360 == 0:
                 continue
-            o = orientacion.medir(it["ruta"], it.get("dur"))
+            o = orientacion.medir(it["ruta"], it.get("dur"), de_cabeza=abs(int(float(it["rotacion"]))) % 360 == 180)
             it["girar"] = o.get("girar")
             vista_derecha = not _vista_al_reves(it)      # (2776) la IA ya la vio enderezada: su «de cabeza» es de verdad
             if it["girar"] == 180 and not vista_derecha:

@@ -271,11 +271,29 @@ def _imagenes(k, ruta, dur):
     return [x for x in map(_imagen, jpegs) if x is not None]
 
 
-def _fuerza(img):
-    """Evidencia de caras DERECHAS en la imagen: suma de alto (% del cuadro) x puntaje de las caras seguras."""
+def _derechas_en(img):
+    """(evidencia, cuántas): las caras seguras que se ven DERECHAS; la evidencia es la suma de alto (% del cuadro) x puntaje."""
     import caras
     h = float(img.shape[0])
-    return float(sum(100.0 * float(b[3]) / h * float(b[5]) for b in caras.detectar(img) or [] if b[5] >= CARA_MIN))
+    vistas = [100.0 * float(b[3]) / h * float(b[5]) for b in caras.detectar(img) or [] if b[5] >= CARA_MIN]
+    return float(sum(vistas)), len(vistas)
+
+
+def _fuerza(img):
+    """Evidencia de caras DERECHAS en la imagen (_derechas_en)."""
+    return _derechas_en(img)[0]
+
+
+def _en_los_giros(img, todos=False):
+    """La evidencia en los 4 giros (0, 90, 180, 270 antihorarios). Con DOS o más caras derechas y muy claras no se mira de lado, pero
+    boca abajo SIEMPRE. todos: los cuatro, sin atajo.
+    (31-dic, VISTO en la boda 82: la toma 015, entera de cabeza, pasó al video de 1 min) antes bastaba UNA cara «derecha» para no mirar
+    más, y en una imagen de cabeza el detector ve alguna falsa (la del padre, de perfil, 17,7 % del alto) al lado de cinco de verdad.
+    MEDIDO en 656 cuadros derechos girados a propósito: de cabeza y dados por derechos, 40 -> 1; de lado, 15 -> 2; ni una falsa alarma más."""
+    import numpy as np
+    f0, n = _derechas_en(np.ascontiguousarray(img))
+    clara = not todos and n >= 2 and f0 >= FUERZA_CUADRO * VENTAJA * 2
+    return [f0] + [0.0 if clara and q != 2 else _fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in (1, 2, 3)]
 
 
 def _por_ia(img):
@@ -309,13 +327,8 @@ _mejora = rutas.mejora
 
 def _voto(img):
     """(giro | None, fuerza del ganador) de un cuadro del video terminado."""
-    import numpy as np
-    # (1.9.34) con caras DERECHAS muy claras el cuadro esta derecho: no hace falta mirar los otros 3 giros (eran
-    # 3/4 del tiempo de esta revision)
-    f0 = _fuerza(np.ascontiguousarray(img))
-    if f0 >= FUERZA_CUADRO * VENTAJA * 2:
-        return (None, 0.0)
-    f = [f0] + [_fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in range(1, 4)]
+    # (1.9.34) con caras DERECHAS muy claras no se miran todos los giros: eran 3/4 del tiempo de esta revision
+    f = _en_los_giros(img)
     orden = sorted(range(4), key=lambda q: -f[q])
     if f[orden[0]] >= FUERZA_CUADRO and f[orden[0]] >= VENTAJA * max(f[orden[1]], 0.5):
         return (orden[0] * 90, f[orden[0]])
@@ -524,15 +537,12 @@ def _en_duda(votos):
 
 def _votar(imgs):
     """(votos, fuerza, imágenes que votaron): cada cuadro con caras claras vota el giro en que se ven derechas."""
-    import numpy as np
     fuerza, votos, con = [0.0] * 4, [], []
     pronto = _mejora(2776)
     for img in imgs:
         if pronto and votos == [0, 0]:                # (2776) dos cuadros derechos y ninguno girado: no hace falta mirar más
             break
-        f = [_fuerza(np.ascontiguousarray(img)), 0.0, 0.0, 0.0]
-        if not pronto or f[0] < FUERZA_CUADRO * VENTAJA * 2:       # (con caras derechas muy claras, como _voto)
-            f[1:] = [_fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in (1, 2, 3)]   # q x 90 grados antihorarios
+        f = _en_los_giros(img, todos=True)            # (q x 90 grados antihorarios; son pocas tomas: sin atajos)
         fuerza = [a + b for a, b in zip(fuerza, f)]
         orden = sorted(range(4), key=lambda q: -f[q])
         if f[orden[0]] >= FUERZA_CUADRO and f[orden[0]] >= VENTAJA * max(f[orden[1]], 0.5):
@@ -562,14 +572,21 @@ def _a_medias(ia, imgs):
     return len(ia) < min(3, len(imgs)) and not any(ia.count(g) >= 2 for g in ia)
 
 
-def medir(ruta, dur, usar_ia=True, de_fondo=False):
+def _por_el_atajo(c, de_cabeza):
+    """(31-dic) Lo medido antes de mirar siempre los cuatro giros (_en_los_giros) que pudo salir mal: dada por derecha aunque alguna cara
+    dijo otra cosa, o la que el archivo marca de cabeza. Se mira una vez más, ~1 s de procesador (son una o dos por evento)."""
+    return c.get("como") == "caras" and c.get("girar") == 0 and "todos" not in c and (de_cabeza or any(c.get("votos") or ()))
+
+
+def medir(ruta, dur, usar_ia=True, de_fondo=False, de_cabeza=False):
     """{"girar", "como", "fuerza"} de la toma (ver arriba). Lo medido queda guardado. de_fondo (mejora 2594): la llama el
     hilo de adelantar(); si la IA no contesta no se guarda nada y se vuelve a decidir al clasificar. Sin usar_ia (2776), por
-    las caras solas: tienen que decirlo todas."""
+    las caras solas: tienen que decirlo todas. de_cabeza: el archivo la marca a 180 (_por_el_atajo)."""
     k = _clave(ruta)
     ev = None if de_fondo else _decidiendo.get(k)
     if ev is not None:
         ev.wait(PREVIO_ESPERA_S)                  # la está decidiendo el hilo de fondo
+    otra_vez = None                               # lo que ya se había decidido, si se mira otra vez (_por_el_atajo)
     with _candado:
         c = _leer()
         if k and k in c:
@@ -577,11 +594,16 @@ def medir(ruta, dur, usar_ia=True, de_fondo=False):
                 _guardar()
             # (23-dic, mejora 2776) la que quedó en duda con 1-3 caras (la boda 62: los novios bailando, de cabeza) se mira
             # una vez en más cuadros: ~1 s, sin encender ninguna IA
-            if c[k].get("girar") is not None or not _en_duda(c[k].get("votos")) or "mas" in c[k] or not _mejora(2776):
+            if not _por_el_atajo(c[k], de_cabeza) and (
+                    c[k].get("girar") is not None or not _en_duda(c[k].get("votos")) or "mas" in c[k] or not _mejora(2776)):
                 return c[k]
             usar_ia = False
+            if _por_el_atajo(c[k], de_cabeza):
+                otra_vez = dict(c[k], todos=1)
     imgs = _imagenes(k, ruta, dur)
-    res = {"girar": None, "como": "", "fuerza": [0.0] * 4, "votos": []}
+    if otra_vez and not imgs:
+        return otra_vez                           # (el disco no está: no se guarda, se mira la próxima vez)
+    res = {"girar": None, "como": "", "fuerza": [0.0] * 4, "votos": [], "todos": 1}
     muda = False                                  # se le preguntó a la IA y no contestó lo bastante
     if imgs:
         # (MEDIDO) sumando las caras de los 5 cuadros, YuNet veia «caras» en flores y adornos girados (ramo y zapatos
@@ -625,6 +647,8 @@ def medir(ruta, dur, usar_ia=True, de_fondo=False):
                 gana = None
             if gana is not None and ia.count(gana) >= 2:
                 res.update(girar=gana, como="ia")
+    if otra_vez and res["girar"] is None:         # las caras no dicen nada nuevo: lo que ya estaba decidido
+        res = otra_vez
     if de_fondo and (muda or not imgs or (not usar_ia and res["girar"] is None)):
         return res
     with _candado:

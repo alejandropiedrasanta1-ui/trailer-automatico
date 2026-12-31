@@ -518,6 +518,31 @@ def _girar_180(it, volver=None):
     return antes
 
 
+def _la_toma(it):
+    """(la toma original, si es la ya firme, los grados que tiene puestos) de un clip: con las tres iguales, dos planos se ven igual de
+    girados. None si no se puede saber."""
+    try:
+        ruta = it.GetMediaPoolItem().GetClipProperty("File Path") or ""
+        suya = motor.rutas.toma_original(ruta)[0]
+        return (os.path.normcase(suya), suya != ruta, round(float(it.GetProperty("RotationAngle") or 0.0)) % 360) if suya else None
+    except Exception:
+        return None
+
+
+def _hermanos(tl, it, vistos):
+    """(31-dic, VISTO en la boda 82: del video de 1 min se giró un plano de la 015 y otro de la misma toma, a los 0:23, salió de cabeza) Los
+    demás planos de esa toma en la línea, puestos igual: el celular marca la toma ENTERA, así que si uno está boca abajo lo están todos,
+    aunque en ellos no se vea ninguna cara."""
+    de = _la_toma(it)
+    out = []
+    for pista in range(1, int(tl.GetTrackCount("video") or 0) + 1) if de else ():
+        for x in tl.GetItemListInTrack("video", pista) or []:
+            if (x.GetStart(), x.GetName()) not in vistos and _la_toma(x) == de:
+                vistos.add((x.GetStart(), x.GetName()))
+                out.append(x)
+    return out
+
+
 def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, terminar, evento):
     """Gira en la línea las tomas que el video terminado enseña boca abajo y renderiza otra vez SOLO esos videos."""
     por_linea ={j["TimelineName"]: j for j in jobs}
@@ -572,9 +597,15 @@ def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, ter
                 # (1.9.28) el TRAMO entero del plano en segundos del video: para saber despues si sigue marcado
                 p0 = (it.GetStart() - inicio) / fps
                 p1 = (it.GetEnd() - inicio) / fps
-                girados.append((it, _girar_180(it), (p0, p1)))
+                # (antes de girarla: después ya no está puesta como sus hermanos)
+                de, hermanos = _la_toma(it), _hermanos(tl, it, vistos)
+                girados.append((it, _girar_180(it), (p0, p1), de))
                 log("TOMA AL REVÉS: giro «%s» (%d:%02d) en %s y renderizo ese video otra vez." % (
                     it.GetName(), int(a // 60), int(a % 60), nombre))
+                for x in hermanos:
+                    x0, x1 = (x.GetStart() - inicio) / fps, (x.GetEnd() - inicio) / fps
+                    girados.append((x, _girar_180(x), (x0, x1), de))
+                    log("TOMA AL REVÉS: y su otro plano de %d:%02d, que es la misma toma." % (int(x0 // 60), int(x0 % 60)))
             if not girados:
                 continue
             r.OpenPage("deliver")
@@ -590,8 +621,10 @@ def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, ter
         # se giro, y despues salio marcado 23:42-23:47, el MISMO plano; como solo se miraba ±1 s del primer aviso, quedo
         # girado y de cabeza en el video) si DESPUES del giro algo de ese plano sigue marcado, la medida no es de fiar:
         # vuelve a como estaba
-        mal = [(it, antes) for it, antes, (p0, p1) in girados
-               if any(x <= p1 + 0.5 and p0 - 0.5 <= y for x, y, _ in siguen)]
+        malas = [(it, de) for it, _antes, (p0, p1), de in girados
+                 if any(x <= p1 + 0.5 and p0 - 0.5 <= y for x, y, _ in siguen)]
+        # (31-dic) y con ella sus otros planos: se giraron por lo que se vio en ese
+        mal = [(it, antes) for it, antes, _p, de in girados if any(it is x or (de and de == d) for x, d in malas)]
         if mal:                                       # girada sigue «al revés»: la medida falló; vuelve a como estaba
             with motor.CANDADO:
                 r = motor.conectar_resolve(log)

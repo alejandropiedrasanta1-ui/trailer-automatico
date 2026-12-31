@@ -630,8 +630,14 @@ FRASE_BAILA = 0.5              # la pista bailando, aunque el detalle no lo diga
 # SigLIP 2 grande siguen con los de arriba. MEDIDO en las bodas 62, 72 y 82 y el XV 19-dic: el novio con su mamá 3,3 a 7,5 y varias
 # parejas <= -1,3 en las 7; lo que más se le parece, 3,1 (el ramo) o con -1,0 (caminan)
 CORTES_JUNTAS = {"MAMA_MAS": 3.2, "MAMA_ALGO": 3.2, "MAMA_GRUPO": -1.2, "BRINDIS_DE_PIE": 0.4, "PRIMER_ALGO": 0.25}
-FRASE_SUB_JUNTAS = {("FIESTA", "bendición de la familia"): ("bendice", 0.4, 0.3, 1.0), ("FIESTA", "liga"): ("liga", 0.6, 0.0, 0.0),
+FRASE_SUB_JUNTAS = {("FIESTA", "bendición de la familia"): ("bendice", 0.3, 0.2, 1.0), ("FIESTA", "liga"): ("liga", 0.6, 0.0, 0.0),
                     ("FIESTA", "ramo"): ("ramo", 0.6, 0.3, 1.0), ("IGLESIA", "votos"): ("votos", 9.0, 0.7, 1.0)}
+
+
+# (31-dic, VISTO en el armado de la boda 82: la bendición con pétalos en el salón quedó en la IGLESIA, como «lectura», y los votos salían
+# después de ella en el de 15 min) con las gigantes esta frase sola ya dice que es en la fiesta: 0,79 a 1,00 en 18 de 20 bendiciones de la
+# familia; en 180 tomas de iglesia de cuatro eventos, 0,61 lo más alto (con SigLIP 2 grande una misa llega a 0,88: con ella no se puede)
+BENDICE_FIESTA = 0.7
 
 
 def _corte(fr, nombre):
@@ -792,6 +798,8 @@ def _subs_con_testigos(items, tipo, frases=None):
         det = ia.get("detalle") or {}
         base = FASE_MOM.get(det.get("fase")) or (it.get("momento") if it.get("momento") in MOMENTOS else None)
         fr = frases.get(id(it)) or {}
+        if fr.get("_juntas") and fr["bendice"] >= BENDICE_FIESTA:
+            base = "FIESTA"
         if fr and it.get("momento") == "FIESTA" and (
                 fr["bendice"] >= (FRASE_SUB_JUNTAS if fr.get("_juntas") else FRASE_SUB)[("FIESTA", "bendición de la familia")][1]
                 or fr["incienso"] >= FRASE_INCIENSO):

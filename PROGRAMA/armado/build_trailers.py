@@ -868,6 +868,11 @@ EN_VIVO_CLAVES = ("vals", "baile", "discurso", "brindis", "habla", "bendicion", 
 # donde se habla de corrido (el oido oye mas voz que musica) el momento pesa mas y NUNCA se recorta: si no cabe
 # entero en el capitulo, va otro
 EN_VIVO_HABLA = 0.45
+# (31-dic, VISTO en el plan de 15 min de la boda 82: los papás rezando por los novios en el salón, 023, perdían su sitio en vivo contra el
+# tercer baile; REGLA de la persona, 2373: «las palabras, los votos, bendiciones y sermones: es lo más importante») la bendición de la
+# familia, si en ella alguien habla de corrido, también tiene su lugar: el tiempo que dejan los demás (delante, le
+# quitaba el sitio al primer baile), con las oraciones que quepan ENTERAS. No es la «bendicion» de la misa, que ya va con la prédica
+BENDICION_VIVO = "bendición de la familia"
 # (1.9.34, propuesta 2 elegida: «momentos clave que no faltan») si el material los tiene, estos entran como momento en
 # vivo ANTES que cualquier otro (uno de cada uno, en este orden), aunque haya tramos mas bonitos
 EN_VIVO_CLAVE_ORDEN = ("entrada", "vals", "votos", "anillos", "brindis", "pastel", "sorpresa", "discurso", "baile",
@@ -5640,6 +5645,9 @@ class Planificador:
                         continue                     # (mejora 2654) el juez ya lo miró y casi todo está mal
                     hay = [k for k in EN_VIVO_CLAVE_ORDEN
                            if any(x0 <= t <= x0 + l and k in str(c).lower() for t, c in claves)]
+                    if set(hay) <= {"discurso"} and con_voz and v.get("momento") == "FIESTA" and \
+                            (v.get("der") or {}).get("sub") == BENDICION_VIVO:        # (lo que se reza se oye como un discurso)
+                        hay = [BENDICION_VIVO]
                     # (3-dic) solo va EN VIVO lo que tiene razón para sonar (voz de corrido, baile); lo demás es toma
                     # de apoyo y se arma en planos normales con la música
                     # (VISTO: sin esto las tomas largas de apoyo daban solo 2 planos cortos y la ceremonia pasó de 47 %
@@ -5686,7 +5694,7 @@ class Planificador:
             if c is not None:
                 orden_c.append(c)
                 ya.add(id(c))
-        orden_c += [c for c in cand if id(c) not in ya]
+        orden_c += sorted((c for c in cand if id(c) not in ya), key=lambda c: c[4] == [BENDICION_VIVO])
         piezas, puesto, tomas, horas = [], 0, set(), []
         pend_ap = []                             # (mejora 2533) los momentos puestos que esperan sus tomas de apoyo
         n_mom = 0                                # (mejora 2373) momentos puestos (una coreografía en partes cuenta uno)
@@ -5703,7 +5711,7 @@ class Planificador:
                                      for q in (g_c if g_c else [(v, x, x + l)])):
                 continue
             # (mejora 2373) una coreografía tiene los mismos lugares de más que lo que se dice
-            if n_mom >= n_max + ((1 if self.sufijo == "15min" else 3) if (habla_c or g_c) else 0) and not (
+            if hay != [BENDICION_VIVO] and n_mom >= n_max + ((1 if self.sufijo == "15min" else 3) if (habla_c or g_c) else 0) and not (
                     # (23-dic, mejora 2783; VISTO en el de 30 min de la boda 62: el lanzamiento del ramo y dos bailes —180 s
                     # limpios— no entraban por ser «más de 5 momentos» y la fiesta se llenaba con las mismas tomas nueve y
                     # diez veces) mientras lo suelto del capítulo no lo llene sin repetir, lo que tiene razón para sonar va
@@ -5781,7 +5789,7 @@ class Planificador:
                     if (fin_v - ini_v) * fps >= int(mn * fps):
                         x, lf = ini_v, int((fin_v - ini_v) * fps)       # (lo usado se anota en _pieza, con esta)
             p = self._pieza(v, x, lf)
-            p.update({"en_vivo": True, "sincro": True, "clave_vivo": hay[0] if hay else ""})
+            p.update({"en_vivo": True, "sincro": True, "clave_vivo": "bendicion" if hay == [BENDICION_VIVO] else hay[0] if hay else ""})
             if (v["ruta"], x) in mudos:
                 p["apoyo_largo"] = True              # (mejora 2651) nada se oye: el juez la puede cambiar (juez_plan._fijo)
             # show de baile (lo que vio la IA o la musica manda sobre la voz): limpio; si no (un discurso, un
