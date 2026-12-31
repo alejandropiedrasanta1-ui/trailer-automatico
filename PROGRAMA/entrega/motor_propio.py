@@ -227,14 +227,19 @@ def codificador():
     for n in orden:
         for manera in _MANERAS.get(n, ()):
             _COD["args"] = manera
+            # (sin subprocess.run: al pasarse de tiempo lo mata y espera a que se vaya, y en Mac puede no irse nunca. 31-dic, VISTO)
             try:
-                r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=24", "-frames:v", "3", "-pix_fmt",
-                                    "nv12"] + _args_cod(n, 24) + ["-f", "null", "-"], capture_output=True, timeout=120, creationflags=NADA)
-                if r.returncode == 0:
+                p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=24", "-frames:v", "3",
+                                      "-pix_fmt", "nv12"] + _args_cod(n, 24) + ["-f", "null", "-"], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NADA)
+            except OSError:
+                continue
+            try:
+                if _que_acabe(p, 40 if sys.platform == "darwin" else 120) == 0:
                     _COD["n"] = n
                     return n
-            except Exception:
-                continue
+            except OSError:                          # (ni contesta ni se va: a esa tarjeta ya no se le pregunta más)
+                break
     _COD.update(n="libx265", args=None)
     return "libx265"
 

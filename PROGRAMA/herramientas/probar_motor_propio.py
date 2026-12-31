@@ -404,7 +404,7 @@ def con_fallo(como, l, sale, real, ref, sin_letra, cuando=0.35):
     import motor_propio as mp
     if real:
         hay(real)                                    # (deja puestas sus opciones)
-    codec, args = real or "hevc_nvenc", list(mp._COD["args"] if real else mp._MANERAS["hevc_nvenc"][0])
+    codec, args = real or "hevc_nvenc", list(mp._COD["args"] if real and mp._COD["args"] else mp._MANERAS[real or "hevc_nvenc"][0])
     n, dicho, barra, ventana = Notas(), [], [], []
     antes = (mp.subprocess, mp.TRABADO_S, mp.RESPIRO_S)
     mp._COD.update(n=codec, args=args, visto=set(), fallos=0)
@@ -533,6 +533,8 @@ def hay(codec):
             return True, ""
     finally:
         os.environ.pop("TRAILER_CODIFICADOR", None)
+    if sys.platform == "darwin":                     # (preguntárselo otra vez a mano podría no volver)
+        return False, "la tarjeta de este equipo no contesta"
     if codec not in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout:
         return False, "este ffmpeg no lo trae"
     mp._COD["args"] = None
