@@ -63,6 +63,11 @@ HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.
       # si están en DATOS/ia/modelos (no se bajan solas: plan() va por el manifiesto, no por esta lista)
       "siglip_grande": ("models--google--siglip2-so400m-patch14-384", ("model.safetensors", "config.json",
                                                                         "tokenizer.json")),
+      # (31-dic, mejora 3306) las dos gigantes juntas (ia_tomas._juntas_carpetas): solo si están en DATOS/ia/modelos
+      "siglip_gigante": ("models--google--siglip2-giant-opt-patch16-384", ("model.safetensors.index.json", "config.json",
+                                                                              "preprocessor_config.json")),
+      "clip_bigg": ("models--laion--CLIP-ViT-bigG-14-laion2B-39B-b160k", ("model.safetensors.index.json", "config.json",
+                                                                            "preprocessor_config.json")),
       "xclip_grande": ("models--microsoft--xclip-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
       # (17-dic, mejora 2355) DINOv3 grande: el repo pide la aprobación de Meta; solo si está en DATOS/ia/modelos
       # (17-dic, mejora 2356) VideoPrism LvT grande (Apache 2.0): el formato de transformers está en refs/pr/2 del repo

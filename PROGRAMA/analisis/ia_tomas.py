@@ -63,6 +63,12 @@ CLAVE_MIN_POR = {"entrada": 0.85}
 # 14 bien y 4 falsos (contando «vals» en los novios bailando, que en la boda es el primer baile). CLIP queda si no está
 # la grande (la base ya se midió peor: 1 de 6)
 CLAVE_MIN_SIG = 0.60
+# (31-dic, mejora 3306; la persona: «usa los modelos más grandes… solo entran si aciertan igual o más») lo mismo con las dos IA GIGANTES
+# juntas (SigLIP 2 gigante + CLIP bigG, _juntas_carpetas). MEDIDO por el motor (cuadros a LADO_CLIP) contra la verdad a ojo de las bodas
+# 62, 72 y 82 y el XV 19-dic: ciertos de cada 100 que marca 63 · 48 · 83 · 78 -> 68 · 51 · 87 · 77; de los que hay, encuentra
+# 39 · 38 · 64 · 44 -> 41 · 38 · 67 · 52. En las bodas la «entrada» va con el mismo corte (con 0,85 se perdían 15 de 22 en la 72); en unos
+# XV se queda en CLAVE_MIN_POR
+CLAVE_MIN_JUNTAS = 0.53
 # (15-dic, mejora 1541 de las 1000, #141 «la 12B condiciona a CLIP en su toma») la 12B mira la toma entera y dice su
 # momento clave (vision_ia.detalle «clave»); CLIP mira cada 2 s. Si dijo «ninguno», los pasos que ELLA podía nombrar en
 # ese tipo de evento solo cuentan desde CLAVE_12B_SUBE (lo que no está en su lista —aplausos, abrazo, bendición, lazo,
@@ -317,6 +323,8 @@ VISTA_MIN = 0.10
 # de IntelliSearch, a 0,10 la palabra de su tipo sale en 26 de 33 (la base 24) con 42 palabras en total (la base 36);
 # arregla «letrero» en la caja de tarjetas y suma niños, micrófono y fotos enmarcadas. A 0,05: 28/33 pero 55 palabras
 VISTA_MIN_GRANDE = 0.10
+# (31-dic, mejora 3306) con la gigante, 0,07: en las 4 (bodas 62, 72 y 82, XV 19-dic) ciertas 73 -> 75 % y encuentra 83 -> 108 de 170
+VISTA_MIN_JUNTAS = 0.07
 
 _m = {"proc": None, "probado": 0.0, "textos": None, "momentos": None}
 _candado = threading.Lock()
@@ -385,6 +393,101 @@ def _siglip_snapshot():
         if g:
             return g
     return ip.modelo("siglip")
+
+
+# (31-dic, mejora 3306) LAS DOS GIGANTES JUNTAS: SigLIP 2 gigante (google/siglip2-giant-opt-patch16-384) y CLIP bigG (LAION), en una
+# sola huella (motor_clip.juntas), para los momentos clave, el momento del día, la festejada, lo que se ve, la calidad, la belleza y las
+# frases de los capítulos. Las acciones NO: medida, su segunda voz acierta menos con ellas (71 -> 59 % en la boda 62, 69 -> 51 % en la
+# 72), así que SigLIP 2 grande sigue mirando y dejando su huella (huellas_sig.json); la de las gigantes va aparte (huellas_juntas.json) y
+# lo ya analizado con la grande sigue igual, con su huella y sus cortes. Sus frases son fijas y van ya calculadas (frases_juntas.npz):
+# solo se carga la parte que mira
+LARGO_JUNTAS = 2816
+ESCALA_JUNTAS = 104.09375        # la media de las dos escalas (motor_clip.ESCALAS_JUNTAS): la huella y las frases son de largo 1
+SESGO_JUNTAS = -15.984375        # el de la gigante, para VISTAS (sus frases van solo con la parte de la gigante)
+JUNTAS_TARJETA_GB = 15.0         # la tarjeta más chica (una de 16 GB dice 15,9)
+JUNTAS_LIBRE_GB = 8.5            # lo que piden libre al cargarse, con lo demás del motor ya puesto (MEDIDO: 7,7 de pico; el motor, 12 en total)
+
+
+def _juntas_carpetas():
+    """(carpeta de SigLIP 2 gigante, carpeta de CLIP bigG), o None: apagada, sin tarjeta para ellas, sin sus archivos o sin sus frases."""
+    if not (_activa(3306) and _activa(2359) and _activa(2360) and _activa(2361) and tarjeta_para_grandes()):
+        return None
+    try:
+        if (__import__("rendimiento").vram_cuda_gb() or 0) < JUNTAS_TARJETA_GB:
+            return None
+        ip = __import__("ia_propia")
+        g, b = ip.modelo("siglip_gigante"), ip.modelo("clip_bigg")
+    except Exception:
+        return None
+    return (g, b) if g and b and _textos_juntas() else None
+
+
+def _hay_sitio_juntas(espera_s=20.0):
+    """¿Entran ahora en la tarjeta? Espera un poco a que se suelte lo que se acaba de cerrar (la IA grande)."""
+    if _m.get("juntas_puestas"):
+        return True
+    fin = time.time() + espera_s
+    while True:
+        try:
+            libre = __import__("rendimiento").vram_libre_gb()
+        except Exception:
+            libre = None
+        if libre is None or libre >= JUNTAS_LIBRE_GB:
+            return True
+        if time.time() >= fin:
+            return False
+        time.sleep(1.0)
+
+
+def soltar_juntas():
+    """Las saca de la tarjeta (antes de la IA grande): el motor sigue con lo demás."""
+    if _m.pop("juntas_puestas", None):
+        _pedir({"suelta_juntas": 1}, 60.0)
+
+
+def frases_de_las_juntas():
+    """(las frases que se comparan con las dos, las de VISTAS): lo que tiene que traer frases_juntas.npz (herramientas/frases_juntas.py)."""
+    import frases_capitulo as fc
+    todas = [f for _, f in FRASES + FRASES_2560 + MOMENTOS] + [x for par in CALIDAD for x in par]
+    todas += list(FESTEJADA_SI + FESTEJADA_NO + FESTEJADA_NO_1444 + FESTEJADA_NO_1551 + FESTEJADA_NO_SIG)
+    todas += [f for d in (fc.GRUPOS, fc.PAREJAS) for g in d.values() for f in g] + list(fc.DE_PIE)
+    return list(dict.fromkeys(todas)), [f for _, f in VISTAS]
+
+
+def _textos_juntas():
+    """Como _textos_siglip, para las gigantes juntas ({} si falta alguna frase: entonces no se usan)."""
+    if _m.get("juntas_textos") is None:
+        import numpy as np
+        import frases_capitulo
+        t = frases_capitulo._juntas()
+        try:
+            _m["juntas_textos"] = {
+                "frases": np.stack([t[f] for _, f in FRASES]), "mas": np.stack([t[f] for _, f in FRASES_2560]),
+                "momentos": np.stack([t[f] for _, f in MOMENTOS]), "calidad": np.stack([t[x] for par in CALIDAD for x in par]),
+                "vistas": np.stack([t["vista:" + f] for _, f in VISTAS]), "escala": ESCALA_JUNTAS, "sesgo": SESGO_JUNTAS,
+                "festejada": np.stack([t[f] for f in FESTEJADA_SI + _festejada_no() + FESTEJADA_NO_SIG]), "juntas": 1}
+        except (KeyError, ValueError):
+            _m["juntas_textos"] = {}
+    return _m["juntas_textos"]
+
+
+# (31-dic, mejora 3306) la CALIDAD con las gigantes, llevada a la escala de la de SigLIP 2 grande (misma media y mismo reparto en 6.300
+# cuadros de cuatro eventos): CAL_BIEN y CAL_PESO de build_trailers siguen valiendo
+CAL_JUNTAS = (0.845, 1.145)
+# y la BELLEZA (la «nota» 1-10) sale de esas mismas frases en vez de LAION, llevada a la escala de LAION (media 4,25 y desvío 0,34 en los
+# mismos cuadros): nota_bella y los demás cortes no cambian. MEDIDO, cuántas veces pone la buena delante de la mala: fotos de la boda 82
+# (73, a ciegas) 0,68 -> 0,79 y sus cuadros (85) 0,77 -> 0,87; fotos de la 62 0,60 -> 0,66; cuadros del XV 19-dic 0,78 -> 0,81
+NOTA_JUNTAS = (4.505, 0.225)
+
+
+def _calidad_juntas(sg, st):
+    """(calidad 0-1, belleza 1-10) de cada cuadro con las gigantes."""
+    import numpy as np
+    cal = sg @ st["calidad"].T * st["escala"]
+    dif = cal[:, 0::2] - cal[:, 1::2]
+    k, o = CAL_JUNTAS
+    a, b = NOTA_JUNTAS
+    return (1.0 / (1.0 + np.exp(-(dif * k + o)))).mean(axis=1), np.clip(a + b * dif.mean(axis=1), 1.0, 10.0)
 
 
 def _xclip_grande():
@@ -590,6 +693,10 @@ def _arrancar_ya(log=None, solo_acciones=False):
                 flo = __import__("florence")._snapshot()
         except Exception:
             flo = None
+        jun = _juntas_carpetas()                 # (mejora 3306) se cargan solo cuando `mirar` las pide
+        _m["juntas"] = jun is not None
+        _m.pop("juntas_puestas", None)
+        _m.pop("juntas_falla", None)
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
@@ -598,6 +705,7 @@ def _arrancar_ya(log=None, solo_acciones=False):
                              + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else [])
                              + (["--dino", dno] if dno else []) + (["--florence", flo] if flo else [])
                              + (["--dino3", dn3] if dn3 else [])
+                             + (["--gigante", jun[0], "--bigg", jun[1]] if jun else [])
                              # (mejora 2356) las acciones con X-CLIP grande + VideoPrism + SigLIP 2
                              + (["--videoprism", vpr, "--mezcla_acciones"] if vpr else [])
                              + (["--solo_acciones"] if vpr and solo_acciones and _activa(2567) else [])
@@ -734,6 +842,7 @@ def _textos_festejada():
 # SigLIP corrido 3: 25/5 · 23/3 · 18/0 · 14/0 (sin correr 30/14: casi todo 1,0; corrido 2: 29/8 · 25/5 · 23/3 · 20/1).
 # Con una escala baja (18) acertaba en 0,5 pero dejaba todo entre 0,35 y 0,6: los cortes altos no se alcanzaban nunca
 FESTEJADA_SIG_CORRIDO = 3.0
+FESTEJADA_JUNTAS_CORRIDO = 0.0    # (31-dic, mejora 3306) con las gigantes: el mismo reparto en 0,5 · 0,8 · 0,9 · 0,95 (y separan igual)
 # y solo para SigLIP, la niña de las flores (VISTO en la entrada del XV 13-dic: la niña de vestido blanco con su canasta
 # por el pasillo daba 0,4-0,9; con estas dos, 0,0-0,04, los niños bailando 0,01-0,24 y la quinceañera sentada con la
 # oficiante sigue en 0,88-0,97). En los 57 cuadros: 25/3 · 21/2 · 14/0 · 11/0 (sigue ganando a CLIP en cada corte)
@@ -759,8 +868,10 @@ def festejada_de(hs, det=None, sg=None):
     sg: las huellas de SigLIP 2 grande de los mismos cuadros (mejora 2361), en vez de CLIP."""
     import numpy as np
     if sg is not None:
-        t, st = _textos_festejada_sig(), _textos_siglip()
-        if t is None or st is None:
+        juntas = sg.shape[1] == LARGO_JUNTAS                 # (mejora 3306) cada huella, con las frases de su modelo
+        st = _textos_juntas() if juntas else _textos_siglip()
+        t = (st or {}).get("festejada") if juntas else _textos_festejada_sig()
+        if t is None or not st:
             return None
         x = (sg @ t.T) * float(st.get("escala") or 100.0)
         n = len(FESTEJADA_SI)
@@ -768,7 +879,8 @@ def festejada_de(hs, det=None, sg=None):
         def lse(a):
             m = a.max(axis=1, keepdims=True)
             return (m + np.log(np.exp(a - m).sum(axis=1, keepdims=True)))[:, 0]
-        f = 1.0 / (1.0 + np.exp(-(lse(x[:, :n]) - lse(x[:, n:]) - FESTEJADA_SIG_CORRIDO)))
+        f = 1.0 / (1.0 + np.exp(-(lse(x[:, :n]) - lse(x[:, n:])
+                                  - (FESTEJADA_JUNTAS_CORRIDO if juntas else FESTEJADA_SIG_CORRIDO))))
         if _festejada_12b(det) and _tope_12b(det):
             f = np.minimum(f, FESTEJADA_TOPE_12B)
         return f
@@ -900,14 +1012,18 @@ def vistas_de(sg, st):
     p = 1.0 / (1.0 + np.exp(-(np.asarray(sg, np.float32) @ np.asarray(st["vistas"], np.float32).T
                               * float(st["escala"]) + float(st["sesgo"]))))
     pm = p.max(axis=0)
-    u = VISTA_MIN_GRANDE if _m.get("sig_grande") else VISTA_MIN
+    u = VISTA_MIN_JUNTAS if st.get("juntas") else VISTA_MIN_GRANDE if _m.get("sig_grande") else VISTA_MIN
     return [[VISTAS[k][0], round(float(pm[k]), 3)] for k in np.argsort(-pm) if pm[k] >= u]
 
 
-def _clip(imgs, con_sig=None, con_dino=None, con_dino3=None):
+def _clip(imgs, con_sig=None, con_dino=None, con_dino3=None, con_juntas=None):
     """(huellas N x 768, notas N) de imagenes RGB (arrays) o (None, None). con_sig: una lista donde quedan las huellas
-    de SigLIP 2 (si esta cargado); con_dino, las de DINOv2 (mejora 2304)."""
+    de SigLIP 2 (si esta cargado); con_dino, las de DINOv2 (mejora 2304); con_juntas, las de las dos gigantes (3306)."""
     import numpy as np
+    juntas = con_juntas is not None and bool(_m.get("juntas"))
+    if juntas and not _hay_sitio_juntas():               # se pregunta una vez: hasta que el motor se encienda otra vez, la grande
+        _m["juntas"], juntas = False, False
+        _m["juntas_falla"] = "no quedan %.1f GB libres" % JUNTAS_LIBRE_GB
     from PIL import Image
     hs, ns = [], []
     for k in range(0, len(imgs), LOTE):
@@ -922,7 +1038,8 @@ def _clip(imgs, con_sig=None, con_dino=None, con_dino3=None):
         # (17-dic, auditoría) DINOv3 grande solo cuando se pide su huella (el análisis): el armado pide imágenes con
         # DaVinci abierto y no la usa (1,2 GB de tarjeta de más)
         r = _pedir(dict({"imgs": lote, "dino": con_dino is not None or con_dino3 is not None},
-                        **({"lote": 1} if _activa(2564) else {})))       # (mejora 2564) se preparan en la tarjeta
+                        **({"lote": 1} if _activa(2564) else {}),       # (mejora 2564) se preparan en la tarjeta
+                        **({"juntas": 1} if juntas else {})))
         if not r:
             return None, None
         hs.append(_vectores(r["emb"]))
@@ -933,6 +1050,12 @@ def _clip(imgs, con_sig=None, con_dino=None, con_dino3=None):
             con_dino.append(_vectores(r["emb3"]))
         if con_dino3 is not None and r.get("emb4"):          # (mejora 2355) DINOv3 grande
             con_dino3.append(_vectores(r["emb4"]))
+        if juntas and r.get("emb5"):
+            _m["juntas_puestas"] = True
+            con_juntas.append(_vectores(r["emb5"]))
+        elif juntas:                                     # no entraron en la tarjeta: lo que falta, con SigLIP 2 grande
+            _m["juntas"], juntas = False, False
+            _m["juntas_falla"] = r.get("juntas_falla")
     return (np.concatenate(hs) if hs else None), ns
 
 
@@ -1280,6 +1403,27 @@ def _dino3_ruta():
 _DINO3_MEMO = {"de": None, "h": None}
 
 
+def _juntas_ruta():
+    return os.path.join(rutas.ANALISIS, "huellas_juntas.json")
+
+
+_JUNTAS_MEMO = {"de": None, "h": None}
+
+
+def leer_huellas_juntas():
+    """(31-dic, mejora 3306) Las huellas de las dos gigantes juntas (huellas_juntas.json, N x 2816): solo del material analizado con ellas."""
+    ruta = _juntas_ruta()
+    try:
+        st = os.stat(ruta)
+        de = (ruta, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return Huellas()
+    with _HUELLAS_CANDADO:
+        if _JUNTAS_MEMO["de"] != de:
+            _JUNTAS_MEMO["h"], _JUNTAS_MEMO["de"] = _leer_huellas_disco(ruta, LARGO_JUNTAS), de
+        return Huellas(_JUNTAS_MEMO["h"])
+
+
 def _sig_ruta():
     return os.path.join(rutas.ANALISIS, "huellas_sig.json")
 
@@ -1377,8 +1521,8 @@ def _lote_fotos(fotos, ex):
     if not leidas:
         return {}
     imgs = [r[0][0][1] for _d, r in leidas]
-    sigs, dinos, dinos3 = [], [], []
-    hs, notas = _clip(imgs, sigs, dinos, dinos3)
+    sigs, dinos, dinos3, junt = [], [], [], []
+    hs, notas = _clip(imgs, sigs, dinos, dinos3, junt)
     if hs is None or len(hs) != len(imgs):
         return {}
     n = len(imgs)
@@ -1388,12 +1532,13 @@ def _lote_fotos(fotos, ex):
             return None
         m = np.concatenate(lista)
         return m if len(m) == n else None
-    sg, d2, d3 = juntas(sigs), juntas(dinos), juntas(dinos3)
+    sg, d2, d3, jn = juntas(sigs), juntas(dinos), juntas(dinos3), juntas(junt)
     out = {}
     for i, (d, (cuadros, paso)) in enumerate(leidas):
         out[id(d)] = {"cuadros": cuadros[:1], "paso": paso, "hs": hs[i:i + 1], "notas": list(notas[i:i + 1]),
                       "sigs": [sg[i:i + 1]] if sg is not None else [], "dinos": [d2[i:i + 1]] if d2 is not None else [],
-                      "dinos3": [d3[i:i + 1]] if d3 is not None else []}
+                      "dinos3": [d3[i:i + 1]] if d3 is not None else [],
+                      "juntas": [jn[i:i + 1]] if jn is not None else []}
     return out
 
 
@@ -1415,15 +1560,16 @@ def mirar(d, clip=True, emo=True, pre=None):
                 emos.append(None)
     res["emo"] = [round(e, 3) if e is not None else 0.0 for e in emos]
     hs = None
-    dinos, dinos3 = [], []
-    sg_claves = sg_mom = sg_todo = None
+    dinos, dinos3, junt = [], [], []
+    sg_claves = sg_mom = sg_todo = jn = None
     if clip:
         sigs = []
         if pre and pre.get("hs") is not None:        # (17-dic) ya mirada con las demás fotos de su lote
             hs, notas = pre["hs"], pre["notas"]
             sigs, dinos, dinos3 = list(pre["sigs"]), list(pre["dinos"]), list(pre["dinos3"])
+            junt = list(pre.get("juntas") or [])
         else:
-            hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3)
+            hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3, junt)
         st = _textos_siglip() if sigs else None
         if hs is not None and st is not None and sum(len(x) for x in sigs) == len(cuadros):
             # (1.9.28) SigLIP 2, solo la CALIDAD (pares buena / mala). MEDIDO en 256 cuadros de la boda 14-nov: lo peor
@@ -1443,6 +1589,17 @@ def mirar(d, clip=True, emo=True, pre=None):
             vistas = vistas_de(sg, st)
             if vistas:
                 res["vistas"] = vistas
+        jt = _textos_juntas() if hs is not None and junt and sum(len(x) for x in junt) == len(cuadros) else None
+        if jt:                                       # (31-dic, mejora 3306) las dos gigantes juntas, en lugar de la grande
+            jn = np.concatenate(junt)
+            res["juntas"] = 1
+            sg_claves = sg_mom = (jn, jt)
+            cal, notas = _calidad_juntas(jn, jt)
+            res["cal"], notas = [round(float(x), 3) for x in cal], [float(x) for x in notas]
+            res.pop("vistas", None)
+            vistas = vistas_de(jn, jt)
+            if vistas:
+                res["vistas"] = vistas
         if hs is not None:
             det = _detalle(d)                    # (al volver a mirar, la 12B ya puede haber dicho lo suyo)
             res["nota"] = [round(n, 2) if n is not None else None for n in notas]
@@ -1451,8 +1608,8 @@ def mirar(d, clip=True, emo=True, pre=None):
                 res["gente"] = [round(float(x), 3) for x in g]
                 res["gente_v"] = gente_v()
             _poner_cabina(res, hs)               # (mejora 2377)
-            fsig = sg_todo is not None and _activa(2361)
-            f = festejada_de(hs, det, sg_todo if fsig else None)
+            fsig = (jn is not None or sg_todo is not None) and _activa(2361)
+            f = festejada_de(hs, det, (jn if jn is not None else sg_todo) if fsig else None)
             if f is None and fsig:
                 fsig, f = False, festejada_de(hs, det)
             if f is not None:
@@ -1491,7 +1648,8 @@ def mirar(d, clip=True, emo=True, pre=None):
     sgh = None
     if hs is not None and sg_todo is not None and len(sg_todo) == len(cuadros):
         sgh = ([t for t, _ in cuadros], sg_todo)
-    return res, (None if hs is None else ([t for t, _ in cuadros], hs)), dn, dn3, sgh
+    jnh = ([t for t, _ in cuadros], jn) if hs is not None and jn is not None else None
+    return res, (None if hs is None else ([t for t, _ in cuadros], hs)), dn, dn3, sgh, jnh
 
 
 def _marca(x, campo, valor):
@@ -1575,7 +1733,7 @@ def claves_de(ts, hs, det=None, tipo=None, fuera=None, sig=None, mas=None):
                                          float(st.get("escala") or 100.0)), FRASES + FRASES_2560)
         else:
             pr = _suave(sg @ st["frases"].T, float(st.get("escala") or 100.0))
-        minimo = CLAVE_MIN_SIG
+        minimo = CLAVE_MIN_JUNTAS if st.get("juntas") else CLAVE_MIN_SIG
     else:
         txt, _mom = _textos()
         if txt is None:
@@ -1586,6 +1744,8 @@ def claves_de(ts, hs, det=None, tipo=None, fuera=None, sig=None, mas=None):
     nombra = None
     if dice == "ninguno":
         nombra = _nombra_la_12b(tipo or _tipo_evento())
+    # (mejora 3306) con las gigantes, en una boda la entrada va con el corte de todas
+    por = {} if sig is not None and sig[1].get("juntas") and (tipo or _tipo_evento()) == "boda" else CLAVE_MIN_POR
     out = []
     for j, t in enumerate(ts):
         if juntas is not None:
@@ -1596,7 +1756,7 @@ def claves_de(ts, hs, det=None, tipo=None, fuera=None, sig=None, mas=None):
             if not et:
                 continue
             p = float(pr[j, k])
-        base = max(minimo, CLAVE_MIN_POR.get(et, 0.0))
+        base = max(minimo, por.get(et, 0.0))
         umbral = base
         suyos = CLAVE_12B.get(et, ()) if juntas is None or et not in CLAVE_SIN_12B else ()
         if dice == "ninguno" and suyos and (nombra is None or any(s in nombra for s in suyos)):
@@ -1829,7 +1989,7 @@ def _refestejada(tomas, log=print):
     if not con_h or not _arrancar(log):
         return len(solo_emo)
     n, cuenta, tipo = 0, {}, _tipo_evento()
-    sg_todas = None
+    sg_todas = jn_todas = None
     for d, que, (ts, hs) in con_h:
         rutas.revisar_parada()
         hs = np.asarray(hs, dtype=np.float32)
@@ -1837,7 +1997,16 @@ def _refestejada(tomas, log=print):
         # (17-dic, mejoras 2359-2361) lo que salió de SigLIP 2 grande se rehace con SU huella (huellas_sig.json); si no
         # está o no se carga la grande, con CLIP como antes y sin la marca
         sg = sgt = None
-        if x.get("clave_sig") or x.get("festejada_sig"):
+        if x.get("juntas"):                      # (mejora 3306) lo de las gigantes, con la suya
+            if jn_todas is None:
+                jn_todas = leer_huellas_juntas()
+            try:
+                h2 = jn_todas.get(_clave(d["ruta"]))
+            except OSError:
+                h2 = None
+            if h2 is not None and len(h2[0]) == len(ts) and _textos_juntas():
+                sg, sgt = np.asarray(h2[1], dtype=np.float32), _textos_juntas()
+        elif x.get("clave_sig") or x.get("festejada_sig"):
             if sg_todas is None:
                 sg_todas = leer_huellas_sig()
             try:
@@ -1963,6 +2132,7 @@ def analizar(tomas, log=print):
     dinos = {}                                   # (mejora 2304) las de DINOv2, en huellas_dino.json
     dinos3 = {}                                  # (mejora 2355) las de DINOv3 grande, en huellas_dino3.json
     sigs_h = {}                                  # (17-dic) las de SigLIP 2 grande, en huellas_sig.json
+    junt_h = {}                                  # (31-dic, mejora 3306) las de las dos gigantes, en huellas_juntas.json
 
     def uno(d):
         rutas.revisar_parada()
@@ -2034,6 +2204,11 @@ def analizar(tomas, log=print):
                         sigs_h[_clave(d["ruta"])] = r[4]
                     except OSError:
                         pass
+                if len(r) > 5 and r[5] is not None:
+                    try:
+                        junt_h[_clave(d["ruta"])] = r[5]
+                    except OSError:
+                        pass
             if len(huellas) >= 40:
                 _guardar_huellas(huellas)
                 huellas = {}
@@ -2046,6 +2221,9 @@ def analizar(tomas, log=print):
             if len(sigs_h) >= 40:
                 _guardar_huellas(sigs_h, _sig_ruta())
                 sigs_h = {}
+            if len(junt_h) >= 40:
+                _guardar_huellas(junt_h, _juntas_ruta())
+                junt_h = {}
             if n == len(faltan) or time.time() - dicho >= 6.0:
                 dicho = time.time()
                 log("  IA de las tomas %d/%d" % (n, len(faltan)))
@@ -2057,6 +2235,15 @@ def analizar(tomas, log=print):
         _guardar_huellas(dinos3, _dino3_ruta())
     if sigs_h:
         _guardar_huellas(sigs_h, _sig_ruta())
+    if junt_h:
+        _guardar_huellas(junt_h, _juntas_ruta())
+    con_ellas = sum(1 for d in faltan if (d.get("ia_tomas") or {}).get("juntas"))
+    if con_ellas:
+        log("  Con SigLIP 2 gigante y CLIP bigG juntas: %d de %d." % (con_ellas, hechos))
+    elif _m.get("juntas_falla"):
+        log("  SigLIP 2 gigante y CLIP bigG no entraron en la tarjeta (%s): miró SigLIP 2 grande." % _m["juntas_falla"])
+    if clip:
+        soltar_juntas()                          # antes de la IA grande y del detalle: las tres no caben en 16 GB
     if clip and _m.get("sig_grande") and _activa(2561) and _activa(2567):
         try:                                     # (mejora 2567) con SigLIP 2 aún cargado, las frases de las acciones:
             import acciones                      # así el motor que las mira ya no lo carga solo para leerlas

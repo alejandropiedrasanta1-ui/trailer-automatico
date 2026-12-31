@@ -188,6 +188,28 @@ def p_siglip_grande():
     return _siglip("siglip_grande")
 
 
+def p_siglip_gigante():
+    """(31-dic, mejora 3306) SigLIP 2 gigante y CLIP bigG miran juntas: una prueba para las dos, con sus frases ya calculadas."""
+    import frases_capitulo
+    g, b = _ip().modelo("siglip_gigante"), _ip().modelo("clip_bigg")
+    if not g or not b:
+        return False, "falta una de las dos"
+    m = _clip("--gigante", g, "--bigg", b)
+    r = m.pide({"imgs": [b64(f) for f in FOTOS], "dino": False, "juntas": 1})
+    m.fin()
+    if not r.get("emb5"):
+        return False, "no entraron: %s" % r.get("juntas_falla")
+    import ia_tomas
+    h, t = ia_tomas._vectores(r["emb5"]), frases_capitulo._juntas()
+    boda, otra = t["a photo of a bride and groom at the altar" if "a photo of a bride and groom at the altar" in t else
+                   "a photo of the bride and groom together"], t["a photo of animals, plants or nature"]
+    n = int((h @ boda > h @ otra).sum())
+    return n >= 6, "ven la boda en %d de %d" % (n, len(h))
+
+
+p_clip_bigg = p_siglip_gigante
+
+
 def p_dinov3_grande():
     from PIL import Image
     a = os.path.join(tempfile.gettempdir(), "corrida_%d.jpg" % os.getpid())
@@ -401,6 +423,9 @@ def p_sam21_tiny():
         return False, "la perdió: %s" % (r,)
     mueve = (r[-1][0] + r[-1][2] - r[0][0] - r[0][2]) / 2 * w
     return abs(mueve - 120) < 25, "la siguió %.0f px (se movió 120)" % mueve
+
+
+p_sam21_grande = p_sam21_tiny          # (31-dic) motor_local usa la grande si está
 
 
 def p_da3_mono_large():

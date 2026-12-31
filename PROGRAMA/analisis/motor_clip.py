@@ -16,6 +16,10 @@ Habla por lineas JSON (stdin -> stdout):
 (1.9.28) Con --siglip <snapshot> carga tambien SigLIP 2 (google/siglip2-base-patch16-224, Apache 2.0) y cada pedido de
 «imgs» devuelve ademas "emb2" (su huella de cada imagen): los momentos clave y la calidad salen de SigLIP 2, que entiende
 mejor el texto (probabilidad propia por frase: sigmoide(escala x coseno + sesgo)).
+(31-dic, mejora 3306) Con --gigante y --bigg, un pedido de «imgs» con "juntas": 1 devuelve ademas "emb5": SigLIP 2 gigante y CLIP bigG
+juntas en una huella de 2816 (peso_juntas: el coseno por ESCALA_JUNTAS es la media de lo que dice cada una). Solo se cargan sus partes
+que MIRAN, la primera vez que se piden; sus frases van ya calculadas (recursos/modelos/frases_juntas.npz). {"suelta_juntas": 1} las saca
+de la tarjeta.
 Se apaga solo si el programa que lo arranco ya no existe (--padre).
 
     python motor_clip.py --modelo <carpeta del snapshot> --libs <carpeta con PIL> --padre <pid>
@@ -70,6 +74,21 @@ def _tensor(f):
         if getattr(f, campo, None) is not None:
             return getattr(f, campo)
     return f
+
+
+ESCALAS_JUNTAS = (108.1875, 100.0)        # la escala (logit_scale) de SigLIP 2 gigante y la de CLIP bigG
+
+
+def peso_juntas(k):
+    """Lo que pesa cada una (0 la gigante, 1 bigG) en la huella junta, de largo 1."""
+    return (ESCALAS_JUNTAS[k] / sum(ESCALAS_JUNTAS)) ** 0.5
+
+
+def textos_de(m, p, frases, clip):
+    """La huella de texto de unas frases, como la pide este motor (CLIP o SigLIP)."""
+    e = p(text=list(frases), return_tensors="pt", padding=True, truncation=True) if clip else \
+        p(text=[t.lower() for t in frases], return_tensors="pt", padding="max_length", max_length=64, truncation=True)
+    return _tensor(m.get_text_features(**e))
 
 
 def _vista(m, clip=True):
@@ -179,6 +198,8 @@ def main():
     ap.add_argument("--videoprism", default="")
     ap.add_argument("--mezcla_acciones", action="store_true")
     ap.add_argument("--solo_acciones", action="store_true")    # (22-dic, mejora 2567) CLIP y SigLIP 2, solo si los piden
+    ap.add_argument("--gigante", default="")          # (31-dic, mejora 3306) SigLIP 2 gigante y CLIP bigG, juntas
+    ap.add_argument("--bigg", default="")
     ap.add_argument("--florence", default="")         # (17-dic, mejora 2329) Florence-2 de DATOS/ia (ia_propia)
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
@@ -231,6 +252,7 @@ def main():
     dn3 = {"m": None, "falla": False}         # (mejora 2355)
     vp = {"m": None, "tok": None, "textos": None, "t": None, "falla": False}     # (mejora 2356) VideoPrism
     sa = {"textos": None, "t": None, "falla": False}                            # (mejora 2356) SigLIP en las acciones
+    ju = {"g": None, "b": None, "pg": None, "falla": False}                    # (mejora 3306) las dos gigantes juntas
     # (mejoras 2562 y 2564) los hilos que abren los JPG; falla / falla_imgs: por qué dejó de ir por tandas (como antes)
     pozo = {"p": None, "falla": False, "falla_imgs": False}
     # (6-dic, la persona: «optimiza los modelos para que no gasten tanto… para laptops»; MEDIDO en el modo liviano: este
@@ -492,19 +514,50 @@ def main():
                 out[i] = v
         return torch.stack(out)
 
+    def para_clip(x):
+        h, w = x.shape[-2:]
+        alto, ancho = (224, int(224 * w / h)) if h <= w else (int(224 * h / w), 224)
+        y = achicar(x, alto, ancho, "bicubic")
+        a0, b0 = (alto - 224) // 2, (ancho - 224) // 2
+        return norma(y[:, :, a0:a0 + 224, b0:b0 + 224], (0.48145466, 0.4578275, 0.40821073),
+                     (0.26862954, 0.26130258, 0.27577711)).to(tipo)
+
+    def soltar_juntas():
+        if ju["g"] is not None or ju["b"] is not None:
+            ju["g"] = ju["b"] = None
+            vaciar()
+
+    def juntas(ims):
+        """(31-dic, mejora 3306) La huella de las dos gigantes juntas (N x 2816), o None: sin NVIDIA, sin sus carpetas o si no
+        entraron en la tarjeta (entonces ese archivo se queda con SigLIP 2 grande)."""
+        if disp != "cuda" or ju["falla"] or not (os.path.isdir(a.gigante) and os.path.isdir(a.bigg)):
+            return None
+        try:
+            if ju["g"] is None or ju["b"] is None:
+                from transformers import CLIPVisionModelWithProjection, SiglipVisionModel
+                with open(os.path.join(a.gigante, "preprocessor_config.json"), encoding="utf-8") as f:
+                    ju["pg"] = json.load(f)
+                ju["g"] = SiglipVisionModel.from_pretrained(a.gigante, dtype=tipo).to(disp).eval()
+                ju["b"] = CLIPVisionModelWithProjection.from_pretrained(a.bigg, dtype=tipo).to(disp).eval()
+            pg, sub = ju["pg"], subir(ims)
+            lado, modo = int(pg["size"]["height"]), {2: "bilinear", 3: "bicubic"}[int(pg["resample"])]
+            g = por_grupos(sub, lambda x: norma(achicar(x, lado, lado, modo), tuple(pg["image_mean"]),
+                                                tuple(pg["image_std"])).to(tipo), lambda y: ju["g"](pixel_values=y))
+            b = por_grupos(sub, para_clip, lambda y: ju["b"](pixel_values=y))
+            partes = [torch.nn.functional.normalize(x.float(), dim=-1) * peso_juntas(k) for k, x in enumerate((g, b))]
+            r = torch.cat(partes, dim=1)
+            return r if bool(torch.isfinite(r).all()) else None
+        except Exception as ex:
+            ju["falla"] = str(ex)[:200] or "?"      # sin memoria de video o el modelo dañado: sigue SigLIP 2 grande
+            soltar_juntas()
+            vaciar()
+            return None
+
     def huellas_lote(ims, con_dino):
         """(22-dic, mejora 2564) (CLIP, SigLIP 2, DINOv2, DINOv3) de las imágenes, como siempre pero preparadas en la
         tarjeta: abrirlas, achicarlas y normalizarlas para cada IA en el procesador costaba 14 ms por cuadro con la
         tarjeta esperando (MEDIDO: 447 ms por pedido de 32). La misma cuenta que PIL salvo el último decimal."""
         sub = subir(ims)
-
-        def para_clip(x):
-            h, w = x.shape[-2:]
-            alto, ancho = (224, int(224 * w / h)) if h <= w else (int(224 * h / w), 224)
-            y = achicar(x, alto, ancho, "bicubic")
-            a0, b0 = (alto - 224) // 2, (ancho - 224) // 2
-            return norma(y[:, :, a0:a0 + 224, b0:b0 + 224], (0.48145466, 0.4578275, 0.40821073),
-                         (0.26862954, 0.26130258, 0.27577711)).to(tipo)
         f = por_grupos(sub, para_clip, lambda y: modelo.get_image_features(pixel_values=y))
         f2 = None
         if sig is not None:
@@ -619,6 +672,11 @@ def main():
             continue
         if p.get("fin"):
             break
+        if p.get("suelta_juntas"):
+            soltar_juntas()
+            sal.write('{"ok": 1}\n')
+            sal.flush()
+            continue
         if p.get("xclip") is not None:
             try:
                 with torch.inference_mode():
@@ -656,7 +714,7 @@ def main():
             continue
         try:
             with torch.inference_mode():
-                f2 = f3 = f4 = None
+                f2 = f3 = f4 = f5 = None
                 if p.get("voces") is None:
                     cargar_vista()                  # (mejora 2567: con --solo_acciones aún no están)
                 if p.get("voces") is not None:
@@ -699,6 +757,8 @@ def main():
                     if p.get("dino", True) and rapido is None:   # (17-dic) el armado no pide la de DINO: no se carga
                         f3 = dino(ims)
                         f4 = dino(ims, True)
+                    if p.get("juntas"):
+                        f5 = juntas(ims)
                 else:
                     ent = proc(text=p.get("textos") or [""], return_tensors="pt", padding=True, truncation=True)
                     f = modelo.get_text_features(input_ids=ent["input_ids"].to(disp),
@@ -711,6 +771,10 @@ def main():
                 res["emb3"] = a64(f3)
             if f4 is not None:
                 res["emb4"] = a64(f4)
+            if f5 is not None:
+                res["emb5"] = a64(f5)
+            elif p.get("juntas"):
+                res["juntas_falla"] = ju["falla"] or "?"
             if p.get("textos2") is not None:
                 res["escala"] = float(sig.logit_scale.exp().float().cpu())
                 res["sesgo"] = float(sig.logit_bias.float().cpu())

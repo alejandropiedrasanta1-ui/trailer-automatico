@@ -28,7 +28,7 @@ CODIGO = ("analisis", "armado", "entrega", "nucleo", "interfaz", "compilar")
 ALIAS = {"da3_mono_large": "Depth Anything 3", "lr_asd": "LR-ASD", "pe_core": "PE-Core", "melbandroformer": "RoFormer",
          "matanyone2": "MatAnyone", "sam3": "SAM 3", "xclip_grande": "X-CLIP", "xclip_grande_16": "X-CLIP",
          "xclip_k600": "X-CLIP", "videoprism_lvt": "VideoPrism", "deepfilternet": "DeepFilterNet",
-         "siglip_grande": "SigLIP 2 grande", "siglip": "SigLIP 2", "dinov3_grande": "DINOv3 grande", "dinov3": "DINOv3",
+         "siglip_grande": "SigLIP 2 grande", "siglip_gigante": "SigLIP 2 gigante", "clip_bigg": "CLIP bigG", "sam21_grande": "SAM 2.1", "siglip": "SigLIP 2", "dinov3_grande": "DINOv3 grande", "dinov3": "DINOv3",
          "florence_grande": "Florence-2 grande", "florence": "Florence-2", "whisper_grande": "Whisper large-v3",
          "gemma_12b": "12B", "gemma_12b_qat": "12B", "gemma": "E4B", "gemma_chica": "E2B", "transnetv2": "TransNetV2",
          "wavlm": "WavLM", "clip": "CLIP",

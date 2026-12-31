@@ -94,8 +94,8 @@ def puesta(ia, reg=None, paquete=()):
 def de_aqui():
     """Las que van en este equipo (su nivel) y se bajan sin cuenta."""
     import paquete_ia
-    n = paquete_ia.nivel()
-    return [ia for ia in lista() if n in ia["en"] and not ia.get("cerrado") and _piezas(ia)] if n else []
+    n = paquete_ia.niveles()
+    return [ia for ia in lista() if n & set(ia["en"]) and not ia.get("cerrado") and _piezas(ia)]
 
 
 def falta():

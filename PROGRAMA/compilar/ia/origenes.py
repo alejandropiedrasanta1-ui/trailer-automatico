@@ -35,7 +35,12 @@ SOBRA = re.compile(r"(^|/)(\.git|onnx/|openvino|flax_|tf_model|model\.onnx|rust_
 AJUSTE = {"d3_flash": dict(solo=["vllm-d3-flash-Q4_K_M.gguf", "mmproj-vllm-d3-flash-Q8_0.gguf"]), "d3_mini": dict(solo=["vllm-d3-mini-Q4_K_M.gguf", "mmproj-vllm-d3-mini-Q8_0.gguf"]),
           "gemma_12b_qat": dict(solo=["gemma-4-12B-it-qat-UD-Q4_K_XL.gguf", "mmproj-BF16.gguf", "mtp-gemma-4-12B-it.gguf", "MTP/mtp-gemma-4-12B-it.gguf"],
                                 nombres={"mtp-gemma-4-12B-it.gguf": "acelerador/mtp-gemma-4-12B-it.gguf", "MTP/mtp-gemma-4-12B-it.gguf": "acelerador/mtp-gemma-4-12B-it.gguf"}),
+          # sus pesos van tres veces en el repositorio (open_clip y .bin): solo los que lee transformers
+          "clip_bigg": dict(solo=["README.md", "config.json", "merges.txt", "preprocessor_config.json", "pytorch_model-00001-of-00002.safetensors",
+                                  "pytorch_model-00002-of-00002.safetensors", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "vocab.json"]),
           }
+# lo que un repositorio no trae y el programa necesita: {id: {archivo: el de esta carpeta}}
+PONE = {"clip_bigg": {"model.safetensors.index.json": "clip_bigg_index.json"}}
 LLAMA = "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/%s"
 
 
@@ -213,6 +218,10 @@ def hacer():
             for x in q["archivos"]:
                 x["nombre"] = "snapshots/%s/%s" % (rev, x["nombre"])
             q["escribe"] = {"refs/main": rev}
+        if not q.get("cerrado"):
+            for n, de in PONE.get(r["id"], {}).items():
+                with open(os.path.join(AQUI, de), encoding="utf-8") as f:
+                    q.setdefault("escribe", {})[n] = f.read()
         arranca = empaquetar.ARRANCA.get(r["carpeta"])
         if arranca:
             q["arranca"] = ["python/python.exe" if r["carpeta"].startswith("motor") else "llama-server.exe"] + arranca
@@ -222,26 +231,31 @@ def hacer():
         return list(ex.map(una, recetas))
 
 
+def al_instalador(ias):
+    """Al instalador: así su primera pantalla dice cuántas faltan en ese equipo y cuánto se baja, antes de copiar nada."""
+    import ia_origen
+    dice = ";".join("%s|%s|%d|%d|%s" % (i["id"], i["carpeta"], ia_origen._pesa(i), ia_origen.ocupa(i), ",".join(i["en"])) for i in ias if not i.get("cerrado"))
+    cs = os.path.join(PROG, "compilar", "windows", "Instalador.cs")
+    with open(cs, encoding="utf-8-sig", newline="") as f:
+        t = f.read()
+    t2 = re.sub(r'(IAS_DE_INTERNET = ")[^"]*(")', lambda m: m.group(1) + dice + m.group(2), t)
+    if t2 != t:
+        with open(cs, "w", encoding="utf-8-sig" if open(cs, "rb").read(3) == b"\xef\xbb\xbf" else "utf-8", newline="") as f:
+            f.write(t2)
+    print("al instalador:", len(dice.split(";")), "IA")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     ias = hacer()
     import ia_origen
     for i in ias:
         print("%-22s %6.2f GB  %-28s %d piezas%s" % (i["id"], ia_origen._pesa(i) / 1e9, ",".join(i["en"]), len(ia_origen._piezas(i)), "  ** " + i["cerrado"] if i.get("cerrado") else ""))
-    for n in ("w0", "w4", "w6", "w10", "w12"):
-        v = [i for i in ias if n in i["en"] and not i.get("cerrado")]
+    for n in ("w0", "w4", "w6", "w10", "w12", "w16"):
+        v = [i for i in ias if (n in i["en"] or n == "w16" and "w12" in i["en"]) and not i.get("cerrado")]
         print(n, "%d IA · se bajan %.1f GB · ocupan %.1f GB" % (len(v), sum(ia_origen._pesa(i) for i in v) / 1e9, sum(ia_origen.ocupa(i) for i in v) / 1e9))
     if "--mirar" not in sys.argv:
         with open(SALE, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"formato": 1, "ias": ias}, f, ensure_ascii=False, indent=1)
         print("escrito", SALE)
-        # y al instalador: así su primera pantalla dice cuántas faltan en ese equipo y cuánto se baja, antes de copiar nada
-        dice = ";".join("%s|%s|%d|%d|%s" % (i["id"], i["carpeta"], ia_origen._pesa(i), ia_origen.ocupa(i), ",".join(i["en"])) for i in ias if not i.get("cerrado"))
-        cs = os.path.join(PROG, "compilar", "windows", "Instalador.cs")
-        with open(cs, encoding="utf-8-sig", newline="") as f:
-            t = f.read()
-        t2 = re.sub(r'(IAS_DE_INTERNET = ")[^"]*(")', lambda m: m.group(1) + dice + m.group(2), t)
-        if t2 != t:
-            with open(cs, "w", encoding="utf-8-sig" if open(cs, "rb").read(3) == b"\xef\xbb\xbf" else "utf-8", newline="") as f:
-                f.write(t2)
-        print("al instalador:", len(dice.split(";")), "IA")
+        al_instalador(ias)

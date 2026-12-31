@@ -626,6 +626,19 @@ MAMA_GRUPO = 0.0               # …y no son varias parejas a la vez (0,0 o meno
 ANILLOS_PARTE = 0.6            # se dicen los votos de la mano: con los anillos en tantos cuadros, es el cambio de anillos
 FRASE_ENTRA = 0.4              # caminan hacia el altar por el pasillo
 FRASE_BAILA = 0.5              # la pista bailando, aunque el detalle no lo diga
+# (31-dic, mejora 3306) los mismos cortes para las tomas miradas con las dos IA gigantes juntas (frases_capitulo: «_juntas»); las de
+# SigLIP 2 grande siguen con los de arriba. MEDIDO en las bodas 62, 72 y 82 y el XV 19-dic: el novio con su mamá 3,3 a 7,5 y varias
+# parejas <= -1,3 en las 7; lo que más se le parece, 3,1 (el ramo) o con -1,0 (caminan)
+CORTES_JUNTAS = {"MAMA_MAS": 3.2, "MAMA_ALGO": 3.2, "MAMA_GRUPO": -1.2, "BRINDIS_DE_PIE": 0.4, "PRIMER_ALGO": 0.25}
+FRASE_SUB_JUNTAS = {("FIESTA", "bendición de la familia"): ("bendice", 0.4, 0.3, 1.0), ("FIESTA", "liga"): ("liga", 0.6, 0.0, 0.0),
+                    ("FIESTA", "ramo"): ("ramo", 0.6, 0.3, 1.0), ("IGLESIA", "votos"): ("votos", 9.0, 0.7, 1.0)}
+
+
+def _corte(fr, nombre):
+    """El corte `nombre` para esas frases: el de la IA con que se miró la toma."""
+    return CORTES_JUNTAS.get(nombre, globals()[nombre]) if (fr or {}).get("_juntas") else globals()[nombre]
+
+
 FASE_MOM = {"ceremonia": "IGLESIA", "recepcion": "FIESTA", "fiesta": "FIESTA", "preparativos": "MAQUILLAJE"}
 CLIP_MIN = 0.8
 
@@ -780,7 +793,8 @@ def _subs_con_testigos(items, tipo, frases=None):
         base = FASE_MOM.get(det.get("fase")) or (it.get("momento") if it.get("momento") in MOMENTOS else None)
         fr = frases.get(id(it)) or {}
         if fr and it.get("momento") == "FIESTA" and (
-                fr["bendice"] >= FRASE_SUB[("FIESTA", "bendición de la familia")][1] or fr["incienso"] >= FRASE_INCIENSO):
+                fr["bendice"] >= (FRASE_SUB_JUNTAS if fr.get("_juntas") else FRASE_SUB)[("FIESTA", "bendición de la familia")][1]
+                or fr["incienso"] >= FRASE_INCIENSO):
             base = "FIESTA"                                # «rocía agua bendita en la ceremonia», y es en la casa
         if base == "MAQUILLAJE":
             continue
@@ -819,7 +833,7 @@ def _subs_con_testigos(items, tipo, frases=None):
             if p[1] == "hora loca" and cuadros.get(("FIESTA", "baile libre"), 0) >= TESTIGO_PARTE * mirados:
                 f += 0.5                                   # la 12B no tiene esa palabra: que al menos vea bailar
             if escapan and p[1] in ("primer baile", "vals") and det.get("accion") not in ("bailan", "abrazan") and \
-                    de_clip < TESTIGO_CLIP and (fr.get("primer") or 0.0) < PRIMER_ALGO:
+                    de_clip < TESTIGO_CLIP and (fr.get("primer") or 0.0) < _corte(fr, "PRIMER_ALGO"):
                 f = min(f, SUB_VECINO / 2)                 # nadie baila: la familia de pie con las copas, la que espera su vals
             if escapan and p == dicho and p[1] in DICHO_BASTA:
                 f = max(f, SUB_FUERZA)
@@ -827,7 +841,7 @@ def _subs_con_testigos(items, tipo, frases=None):
             fuerza[p] = f
         baila = cuadros.get(("FIESTA", "baile libre"), 0) >= TESTIGO_PARTE * mirados
         if fr:
-            for p, (g, sola, ayuda, cuanto) in frase_sub.items():
+            for p, (g, sola, ayuda, cuanto) in ({**frase_sub, **FRASE_SUB_JUNTAS} if fr.get("_juntas") else frase_sub).items():
                 if p[0] != base:
                     continue
                 if fr[g] >= sola:
@@ -836,16 +850,17 @@ def _subs_con_testigos(items, tipo, frases=None):
                         p[1] == "votos" and cuadros.get(("IGLESIA", "anillos"), 0) >= ANILLOS_PARTE * mirados):
                     fuerza[p] = fuerza.get(p, 0.0) + cuanto
                     clip.setdefault(p, 0.01)               # la frase la ve: no hace falta que además la vea CLIP
-            if escapan and base == "FIESTA" and id(it) not in mandan and fr.get("_brindis", 0.0) >= BRINDIS_DE_PIE:
+            if escapan and base == "FIESTA" and id(it) not in mandan and fr.get("_brindis", 0.0) >= _corte(fr, "BRINDIS_DE_PIE"):
                 mandan[id(it)] = ("FIESTA", "brindis")
             if base == "FIESTA" and fr["incienso"] >= FRASE_INCIENSO:
                 p = ("FIESTA", "bendición de la familia")
                 fuerza[p] = fuerza.get(p, 0.0) + 1.0
                 clip.setdefault(p, 0.01)
-            if base == "FIESTA" and id(it) not in mandan and fr["_mama"] >= MAMA_MAS and fr["_grupo"] <= MAMA_GRUPO \
+            if base == "FIESTA" and id(it) not in mandan and fr["_mama"] >= _corte(fr, "MAMA_MAS") and \
+                    fr["_grupo"] <= _corte(fr, "MAMA_GRUPO") \
                     and det.get("quien") in ("novios", "novio") and det.get("accion") != "comen":
                 mandan[id(it)] = ("FIESTA", "baile con la mamá")
-            elif base == "FIESTA" and fr["_mama"] >= MAMA_ALGO and det.get("quien") in ("novios", "novio"):
+            elif base == "FIESTA" and fr["_mama"] >= _corte(fr, "MAMA_ALGO") and det.get("quien") in ("novios", "novio"):
                 for p in (("FIESTA", "primer baile"), ("FIESTA", "vals")):
                     fuerza.pop(p, None)
                 fuerza[("FIESTA", "baile con la mamá")] = 1.0

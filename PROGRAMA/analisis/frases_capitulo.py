@@ -12,12 +12,18 @@ la liga 0,95 y 0,99 (lo demás <= 0,27); el ramo 0,79-0,91.
 
     partes(items, tipo)  -> {id(item): {"bendice": 0.98, "pastel": 0.01, …, "_mama": 3.1, "_grupo": -1.9}}
 
-Los vectores solo valen para SigLIP 2 grande (1152 números): con otra huella no se dice nada.
-Para otra frase: su vector sale del modelo de texto de ia/modelos/siglip_grande (minúsculas, 64 fichas, largo 1).
+Cada huella se compara con las frases de SU modelo, según su largo: 1152 = SigLIP 2 grande (VECTORES, aquí abajo); 2816 = SigLIP 2
+gigante + CLIP bigG juntas (31-dic, mejora 3306: recursos/modelos/frases_juntas.npz, que hace herramientas/frases_juntas.py). Con
+otro largo no se dice nada.
+Para otra frase: su vector sale del modelo de texto de ia/modelos/siglip_grande (minúsculas, 64 fichas, largo 1), y se corre
+herramientas/frases_juntas.py para las gigantes.
 """
 import base64
+import os
 
 LARGO = 1152
+LARGO_JUNTAS = 2816
+ESCALA_JUNTAS = 104.09375      # la media de las dos escalas; el peso de cada una va dentro de su huella (motor_clip.peso_juntas)
 ESCALA = 109.894               # la del modelo (logit_scale)
 # lo que compite: en cada cuadro se reparte 1 entre todas; de un grupo cuenta la suma de sus frases
 GRUPOS = {
@@ -158,24 +164,45 @@ DE_PIE = (
 _M = {}
 
 
-def _matriz(frases):
+def _juntas():
+    """{frase: su huella de texto de las gigantes (2816)} de recursos/modelos/frases_juntas.npz, o {}."""
+    if "juntas" not in _M:
+        import numpy as np
+        import rutas
+        try:
+            with np.load(os.path.join(rutas.RECURSOS, "modelos", "frases_juntas.npz")) as z:
+                _M["juntas"] = dict(zip([str(x) for x in z["frases"]], z["emb"].astype(np.float32)))
+        except (OSError, ValueError, KeyError):
+            _M["juntas"] = {}
+    return _M["juntas"]
+
+
+def _matriz(frases, largo=LARGO):
     import numpy as np
-    k = tuple(frases)
+    k = (largo,) + tuple(frases)
+    if largo == LARGO_JUNTAS:
+        if k not in _M:
+            _M[k] = np.stack([_juntas()[x] for x in frases])
+        return _M[k]
     if k not in _M:
-        m = np.stack([np.frombuffer(base64.b64decode(VECTORES[x]), np.int8).astype(np.float32) for x in k])
+        m = np.stack([np.frombuffer(base64.b64decode(VECTORES[x]), np.int8).astype(np.float32) for x in frases])
         _M[k] = m / np.linalg.norm(m, axis=1, keepdims=True)
     return _M[k]
 
 
 def de_huella(m):
-    """{grupo: parte media 0-1} de las huellas de una toma (cuadros x 1152), y «_mama» / «_grupo»: cuánto más se parece a
+    """{grupo: parte media 0-1} de las huellas de una toma (cuadros x 1152 o x 2816), y «_mama» / «_grupo»: cuánto más se parece a
     «el novio baila con otra mujer» que a «los novios», y a «varias parejas» que a ella (mediana de la toma)."""
     import numpy as np
-    if m is None or not len(m) or m.shape[1] != LARGO:
+    if m is None or not len(m) or m.shape[1] not in (LARGO, LARGO_JUNTAS):
         return {}
+    largo = m.shape[1]
+    if largo == LARGO_JUNTAS and not _juntas():
+        return {}
+    escala = ESCALA_JUNTAS if largo == LARGO_JUNTAS else ESCALA
     grupos = list(GRUPOS)
-    x = (m @ _matriz([f for g in grupos for f in GRUPOS[g]]).T) * ESCALA
-    de_pie = np.concatenate([x, (m @ _matriz(DE_PIE).T) * ESCALA], axis=1)
+    x = (m @ _matriz([f for g in grupos for f in GRUPOS[g]], largo).T) * escala
+    de_pie = np.concatenate([x, (m @ _matriz(DE_PIE, largo).T) * escala], axis=1)
     x = np.exp(x - x.max(axis=1, keepdims=True))
     x /= x.sum(axis=1, keepdims=True)
     out, k = {}, 0
@@ -187,13 +214,15 @@ def de_huella(m):
         k += n
 
     def lado(q):
-        y = (m @ _matriz(PAREJAS[q]).T) * ESCALA
+        y = (m @ _matriz(PAREJAS[q], largo).T) * escala
         a = y.max(axis=1)
         return a + np.log(np.exp(y - a[:, None]).mean(axis=1))
     nov, ma, gr = lado("novios"), lado("mama"), lado("grupo")
     out["_mama"] = round(float(np.median(ma - nov)), 2)
     out["_grupo"] = round(float(np.median(gr - ma)), 2)
     out["_t"] = cuadros
+    if largo == LARGO_JUNTAS:
+        out["_juntas"] = 1                 # sus cortes son otros (derivados.CORTES_JUNTAS)
     de_pie = np.exp(de_pie - de_pie.max(axis=1, keepdims=True))
     out["_brindis"] = round(float((de_pie[:, -len(DE_PIE):].sum(axis=1) / de_pie.sum(axis=1)).mean()), 3)
     return out
@@ -201,10 +230,12 @@ def de_huella(m):
 
 def partes(items, huellas=None, clave=None):
     """{id(item): lo de de_huella, con «_ts» los segundos de sus cuadros} de los videos que tienen huella guardada."""
+    juntas = {}
     if huellas is None:
         import ia_tomas
         huellas = ia_tomas.leer_huellas_sig()
-    if not huellas:
+        juntas = ia_tomas.leer_huellas_juntas() if ia_tomas._activa(3306) and _juntas() else {}     # (31-dic) las gigantes, si las hay
+    if not huellas and not juntas:
         return {}
     if clave is None:
         import analizar_material
@@ -214,7 +245,8 @@ def partes(items, huellas=None, clave=None):
         if it.get("tipo") == "foto" or not it.get("ruta"):
             continue
         try:
-            h = huellas.get(clave(it["ruta"]))
+            k = clave(it["ruta"])
+            h = juntas.get(k) or huellas.get(k)
             r = de_huella(h[1]) if h else {}
         except Exception:                                  # el archivo ya no está, una huella rota: esa toma, sin dato
             continue

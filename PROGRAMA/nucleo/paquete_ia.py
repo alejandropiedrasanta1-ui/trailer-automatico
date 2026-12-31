@@ -90,7 +90,7 @@ def nivel():
       w4   NVIDIA de menos de 6 GB: las de w0, pero en la tarjeta  m16  Mac de 16 GB o más
       w6   NVIDIA de 6 GB o más, o con menos de 24 GB de memoria   m24  Mac de 24 GB o más
       w10  NVIDIA de 10 GB o más                                   None: aquí no arrancan
-      w12  NVIDIA de 12 GB o más
+      w12  NVIDIA de 12 GB o más (con 15 o más, también las de w16: niveles())
     TRAILER_IA_NIVEL lo fuerza (las pruebas)."""
     if os.environ.get("TRAILER_IA_NIVEL"):
         return os.environ["TRAILER_IA_NIVEL"]
@@ -173,9 +173,18 @@ def puesta(ia, reg=None):
     return any(all(_mide(*a) for a in grupo) for grupo in ia.get("tambien") or [])
 
 
-def de_aqui(ind):
+def niveles():
+    """{nivel()} y, con 15 GB de video o más, también «w16» (31-dic, mejora 3306): SigLIP 2 gigante y CLIP bigG, que en una de 12 no caben.
+    Como Instalador.cs, IAsDeAqui."""
     n = nivel()
-    return [ia for ia in ind["ias"] if n in ia["en"]] if n else []
+    if n == "w16" or n == "w12" and not os.environ.get("TRAILER_IA_NIVEL") and (__import__("rendimiento").vram_cuda_gb() or 0) >= 15:
+        return {"w12", "w16"}
+    return {n} if n else set()
+
+
+def de_aqui(ind):
+    n = niveles()
+    return [ia for ia in ind["ias"] if n & set(ia["en"])]
 
 
 def falta(ind):

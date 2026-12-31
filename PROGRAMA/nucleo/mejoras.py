@@ -2869,3 +2869,8 @@ registrar(3122, "Las tomas largas, también firmes", True,
 registrar(3180, "Las pausas de un discurso, con su ambiente", True,
           "(27-dic, MEDIDO: silencios de 5 a 9 segundos casi mudos en los votos) si quien habla en vivo calla más de dos segundos y medio, vuelve poco "
           "a poco el sonido del lugar, por debajo de su voz. Apagada, la pausa queda casi muda")
+registrar(3306, "Las tomas, con las dos IA gigantes juntas", True,
+          "(31-dic, la persona: «usa los modelos más grandes… solo entran si aciertan igual o más») SigLIP 2 gigante y CLIP bigG miran juntas cada "
+          "cuadro nuevo: momentos clave, momento del día, dónde salen los novios, lo que se ve, la calidad, la belleza y los capítulos. MEDIDO en una "
+          "boda que no se usó para elegirlas: de lo que marca es cierto 87 de 100 (antes 83), encuentra 67 (antes 64) y el momento del día 91 (antes "
+          "71). Pide una tarjeta de 16 GB; con menos, o apagada, SigLIP 2 grande como antes. Lo ya analizado no se vuelve a mirar")

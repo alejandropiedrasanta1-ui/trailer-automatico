@@ -47,6 +47,8 @@ HF = "https://huggingface.co/"
 WIN, MAC = ["w0", "w4", "w6", "w10", "w12"], ["m8", "m16", "m24"]
 TODOS, TARJETA = WIN + MAC, ["w6", "w10", "w12", "m16", "m24"]
 NORMAL, GRANDE = ["w10", "w12", "m16", "m24"], ["w12", "m24"]
+# (31-dic) «w16» no es un equipo aparte: es w12 con 15 GB de video o más (paquete_ia.niveles), donde caben las dos gigantes juntas
+MUY_GRANDE = ["w16"]
 # el oído (earshot, MIT) va dentro del motor, sin sus muestras de batería ni lo de hacer sonidos, que aquí no se usan
 OIDO_WIN = {"python/Lib/site-packages/earshot": "trabajo/oido/earshot",
             "python/Lib/site-packages/earshot-1.0.0.dist-info": "trabajo/oido/earshot-1.0.0.dist-info"}
@@ -92,6 +94,12 @@ RECETA = [
          solo=["gemma-4-12B-it-qat-UD-Q4_K_XL.gguf", "mmproj-BF16.gguf", "acelerador/mtp-gemma-4-12B-it.gguf"]),
     dict(id="siglip_grande", nombre="SigLIP 2 grande", para="busca cada momento por su nombre", licencia="Apache-2.0", de_quien="Google",
          origen=HF + "google/siglip2-so400m-patch14-384", rev="e8e487298228", en=NORMAL, carpeta="modelos/siglip_grande", fp16=True),
+    # (31-dic, mejora 3306) miran juntas; con menos tarjeta sigue SigLIP 2 grande, que además queda para las acciones
+    dict(id="siglip_gigante", nombre="SigLIP 2 gigante", para="reconoce cada momento con más acierto", licencia="Apache-2.0", de_quien="Google",
+         origen=HF + "google/siglip2-giant-opt-patch16-384", rev="a713301b", en=MUY_GRANDE, carpeta="modelos/siglip_gigante", fp16=True),
+    # su repositorio no trae el índice de los dos pedazos de sus pesos: sale de clip_bigg_index.json (hecho con sus cabeceras)
+    dict(id="clip_bigg", nombre="CLIP bigG", para="reconoce cada momento y lo bonito", licencia="MIT", de_quien="LAION",
+         origen=HF + "laion/CLIP-ViT-bigG-14-laion2B-39B-b160k", rev="743c27bd", en=MUY_GRANDE, carpeta="modelos/clip_bigg", fp16=True),
     dict(id="siglip", nombre="SigLIP 2", para="busca los momentos", licencia="Apache-2.0", de_quien="Google",
          origen=HF + "google/siglip2-base-patch16-224", rev="75de2d55ec2d", en=TODOS, carpeta="modelos/siglip", fp16=True),
     dict(id="clip", nombre="CLIP", para="puntúa lo bonito de cada cuadro", licencia="MIT", de_quien="OpenAI",
@@ -116,6 +124,8 @@ RECETA = [
          cambio="Solo su experto de personas, y los pesos de 32 a 16 bits, por Tráiler automático (herramientas/aligerar_ia.py)."),
     dict(id="sam21_tiny", nombre="SAM 2.1", para="sigue a la festejada", licencia="Apache-2.0", de_quien="Meta",
          origen=HF + "facebook/sam2.1-hiera-tiny", rev="de431c404385", en=TARJETA, carpeta="modelos/sam21_tiny", de="hf:facebook/sam2.1-hiera-tiny"),
+    dict(id="sam21_grande", nombre="SAM 2.1 grande", para="sigue a la festejada sin perderla", licencia="Apache-2.0", de_quien="Meta",
+         origen=HF + "facebook/sam2.1-hiera-large", rev="665f8e2a", en=["w10", "w12"], carpeta="modelos/sam21_grande"),
     dict(id="lr_asd", nombre="LR-ASD", para="ve quién está hablando", licencia="MIT", de_quien="Junhua Liao",
          origen="https://github.com/Junhua-Liao/LR-ASD", en=TODOS, carpeta="modelos/lr_asd", fuera=["lr_asd.zip", "finetuning_TalkSet.model"],
          mas={"libs": "libs_asd"}, tambien=[[["modelos/lr_asd/LR-ASD-main/weight/pretrain_AVA.model", 3426337], ["libs_asd/python_speech_features/base.py", 10904]]]),
@@ -581,9 +591,10 @@ def guardar(ind, en):
     os.makedirs(ia, exist_ok=True)
     shutil.copyfile(INDICE, os.path.join(ia, "indice.json"))
     shutil.copyfile(avisos(), os.path.join(ia, "AVISOS_IA.txt"))
-    van = {n: [x for x in ind["ias"] if n in x["en"]] for n in TODOS}
+    van = {n: [x for x in ind["ias"] if n in x["en"]] for n in TODOS + MUY_GRANDE}
+    van["w16"] = van["w12"] + van["w16"]            # todo lo de w12, y las gigantes
     lineas = ["formato=1", "ias=%d" % max(len(v) for v in van.values())]
-    lineas += ["windows=%d" % sum(x["puesto"] for x in van["w12"]), "mac=%d" % sum(x["puesto"] for x in van["m24"])]
+    lineas += ["windows=%d" % sum(x["puesto"] for x in van["w16"]), "mac=%d" % sum(x["puesto"] for x in van["m24"])]
     lineas += ["%s_%s=%d" % ("windows" if n[0] == "w" else "mac", n, sum(x["puesto"] for x in v)) for n, v in van.items()]
     lineas += ["ias_%s=%d" % (n, len(v)) for n, v in van.items()]
     with open(os.path.join(ia, "resumen.txt"), "w", encoding="utf-8", newline="\n") as f:

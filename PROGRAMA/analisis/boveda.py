@@ -55,7 +55,7 @@ TOLERA = 4096                                          # bytes que puede cambiar
 # Cachés de DATOS/analisis con una entrada por archivo del evento («nombre|tamaño[|…]») que cuestan tarjeta o DaVinci:
 # (archivo, clave del diccionario de dentro; None = el diccionario es la raíz)
 CACHES = (("huellas_tomas.json", "h"), ("huellas_sig.json", "h"), ("huellas_dino.json", "h"),
-          ("huellas_dino3.json", "h"), ("escenas.json", "clips"), ("orientacion.json", "datos"),
+          ("huellas_dino3.json", "h"), ("huellas_juntas.json", "h"), ("escenas.json", "clips"), ("orientacion.json", "datos"),
           ("vertical.json", "datos"))
 # (21-dic, mejora 2391; la persona: «deja en la carpeta de videos los metadatos necesarios para que ya no vuelvas a
 # analizarlos y solo armes y renderices») lo que la IA contesta MIENTRAS se arma: dónde está lo importante de cada aérea y
