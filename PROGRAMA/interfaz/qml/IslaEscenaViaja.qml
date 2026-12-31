@@ -10,13 +10,13 @@ IslaEscena {
     property int n: p ? p.vuelta * 2 : 0
     property real t: quieta ? 2 : 0
     function una(j) { return l.length ? String(l[(n * 3 + j * Math.max(1, Math.floor(l.length / 2))) % l.length]) : "" }
-    // empieza cuando sus dos fotos ya están
     readonly property bool listas: im1.status === Image.Ready && im2.status === Image.Ready
-    SequentialAnimation {
-        running: e.vivo && !e.quieta && e.l.length > 1; loops: Animation.Infinite; paused: running && !e.listas
-        NumberAnimation { target: e; property: "t"; from: 0; to: 4.4; duration: 4400 }
-        ScriptAction { script: { e.t = 0; e.n++ } }
-    }
+    // cada pasada empieza cuando sus fotos ya están (con «paused», en una Mac corría sin ellas y se quedaba a medias)
+    onListasChanged: _da()
+    onVivoChanged: if (vivo) _da(); else reloj.stop()
+    Component.onCompleted: _da()
+    function _da() { if (vivo && !quieta && listas && !reloj.running) reloj.restart() }
+    NumberAnimation { id: reloj; target: e; property: "t"; from: 0; to: 4.4; duration: 4400; onFinished: { e.t = 0; e.n++; Qt.callLater(e._da) } }
     Image { id: im1; visible: false; asynchronous: true; mipmap: true; sourceSize.width: 1100; source: e.una(0) }
     Image { id: im2; visible: false; asynchronous: true; mipmap: true; sourceSize.width: 1100; source: e.una(1) }
     ShaderEffect {

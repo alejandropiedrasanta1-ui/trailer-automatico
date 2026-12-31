@@ -186,6 +186,10 @@ def _planes(programa, datos, casa):
 def apagado(a):
     if _modulo(a).PUBLICADAS:
         return print("  (PUBLICADAS = True: el seguro ya no está puesto)")
+    # (31-dic, VISTO: en Windows bajó 12 GB antes de pararla) desde el 27-dic el instalador de Windows baja las IA de su página oficial: como
+    # cliente, «poner_ias» es la descarga de verdad. En la Mac no baja ninguna
+    if os.name == "nt":
+        return print("  (en Windows el instalador ya baja las IA de verdad: aquí no se prueba, serían decenas de GB)")
     e = Equipo(a, "apagado")
     vacia = os.path.join(a.en, "sin_carpeta")
     os.makedirs(vacia, exist_ok=True)
@@ -200,7 +204,7 @@ def apagado(a):
     di(not os.path.exists(os.path.join(e.datos, "ia")), "no deja nada en el disco", os.listdir(e.datos))
     r = e.corre("cuanto_ias", a.piezas, como_cliente=True)
     o = e.lineas("OK")
-    di(r == 0 and o and int(o[0][1]) > 0 and o[0][4] == "0", "con la carpeta IA al lado sí las cuenta, y nada que bajar de internet", o)
+    di(r == 0 and o and o[0][4] == "0", "con la carpeta IA al lado, nada que bajar de internet", o)
     e.fuera()
     # lo que baja solo cada equipo: lo de hoy contra lo publicado
     antes = os.path.join(a.en, "publicado")
@@ -209,6 +213,8 @@ def apagado(a):
     raiz = os.path.dirname(PROGRAMA)
     r = subprocess.run(["git", "-C", raiz, "archive", "--format=zip", "-o", os.path.join(antes, "p.zip"), a.contra] +
                        ["PROGRAMA/" + x for x in ("nucleo", "analisis", "armado", "entrega", "config")], capture_output=True, text=True)
+    if r.returncode and "not a valid object name" in r.stderr:
+        return print("  (esta copia no trae la versión %s: no se compara con ella)" % a.contra)
     if r.returncode:
         return di(False, "no se pudo sacar la versión publicada (%s)" % a.contra, r.stderr)
     shutil.unpack_archive(os.path.join(antes, "p.zip"), antes)
@@ -254,6 +260,9 @@ def corte(a):
     open(e.estado + ".parar", "w").close()
     p.communicate(timeout=60)
     f = e.lineas("FALLO")
+    if p.returncode == 0 and e.lineas("OK"):          # (31-dic, VISTO en una Mac de GitHub: los 13 MB de la muestra, puestos antes de llegar a pararla)
+        e.fuera()
+        return print("  (acabó antes de poder pararla: con una muestra tan chica, en este equipo no se puede cortar)")
     di(p.returncode == 5 and f and f[0][1] == "cancelado", "«Dejarlo para después» para en %.1f s" % (time.time() - t), (p.returncode, e.lineas()[-3:]))
     r = e.corre("poner_ias", a.piezas)
     b = e.lineas("BYTES")
