@@ -81,6 +81,8 @@ Item {
         if (!toca) return
         if (fase === "llena") paso.restart()
         else if (puestos > 0 && !puesta) _yaPone()
+        // (31-dic, VISTO) si le tocaba pasar mientras una escena la tapaba (ArmadoMomento), _pasa no hacía nada y al volver se quedaba quieta para siempre
+        else if ((fase === "entera" || fase === "plan") && !descansa.running) { descansa.interval = 900; descansa.restart() }
     }
     function _mira() {
         var e = datos.actual || "", L = e && datos.lineas ? datos.lineas[e] : null

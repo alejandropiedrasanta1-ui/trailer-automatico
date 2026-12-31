@@ -87,7 +87,7 @@ Item {
         return out
     }
     function _mira() {
-        if (dentro || !anda || !libre || aire.running || pide === "" || descansa.running || !repite && ya[etq + pide]) return
+        if (dentro || !anda || !libre || aire.running || pide === "" || descansa.running && descansa.de === pide || !repite && ya[etq + pide]) return
         var s = _cuales(pide)
         if (s.length < (pide === "une" ? 6 : pide === "intro" ? 4 : pide === "viaja" ? 2 : 1)) return
         lista = s; cual = pide; seguidas = 0; t = 0; ya[etq + pide] = 1; vez = n
@@ -98,19 +98,19 @@ Item {
     function _sale() { reloj.stop(); arranca.stop(); dentro = false }
     // empieza cuando su foto ya está (o al segundo y medio, si no llega: entonces no se enseña)
     Timer { id: arranca; interval: 60; repeat: true; property int van: 0; onRunningChanged: van = 0
-        onTriggered: { if (par.lista) { stop(); reloj.restart() } else if (++van > 25) { stop(); mo._sale() } } }
+        onTriggered: { if (par.lista) { stop(); par.cambia(); reloj.restart() } else if (++van > 25) { stop(); mo._sale() } } }
     NumberAnimation { id: reloj; target: mo; property: "t"; from: 0; to: mo.duran[mo.cual] || 4; duration: 1000 * (mo.duran[mo.cual] || 4); onFinished: mo._acaba() }
     function _acaba() {
         n++; seguidas++
         if (repite && cual === pide && anda && toca) {
             if (larga && seguidas < 4) { par.pon(_toma()); arranca.restart(); return }        // otra toma
             seguidas = 0
-            descansa.restart()                                                       // y un rato la línea, que también sigue
+            descansa.de = pide; descansa.restart()                                   // y un rato la línea, que también sigue (lo siguiente no espera)
         }
         dentro = false
         Qt.callLater(_mira)                                                          // si ya va otra cosa, la suya
     }
-    Timer { id: descansa; interval: 14000; onTriggered: mo._mira() }
+    Timer { id: descansa; property string de: ""; interval: 14000; onTriggered: mo._mira() }
     Timer { id: aire; interval: 900; onTriggered: mo._mira() }                       // que la línea acabe de posarse
 
     // las dos imágenes: la que se ve y la que entra
@@ -127,7 +127,13 @@ Item {
             if (u === url) return
             enB = !enB; url = u; (enB ? imB : imA).source = u
         }
-        onListaChanged: if (lista && url !== "") { cruza.to = enB ? 1 : 0; cruza.duration = mo.seguidas > 0 ? 300 : 1; cruza.restart() }
+        onListaChanged: cambia()
+        // (31-dic, VISTO) una foto que ya estaba en la memoria no avisa de que llegó: `lista` no cambia y se seguía viendo la de antes
+        function cambia() {
+            var a = enB ? 1 : 0
+            if (!lista || url === "" || mezcla === a || cruza.running && cruza.to === a) return
+            cruza.to = a; cruza.duration = mo.seguidas > 0 ? 300 : 1; cruza.restart()
+        }
         NumberAnimation { id: cruza; target: par; property: "mezcla" }
         Image { id: imA; asynchronous: true; mipmap: true }
         Image { id: imB; asynchronous: true; mipmap: true }
