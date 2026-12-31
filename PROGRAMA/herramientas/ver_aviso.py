@@ -3,6 +3,7 @@
 programa, sin DaVinci y sin robar el foco.
 
   python PROGRAMA/herramientas/ver_aviso.py hoja.jpg [isla] [--solo clave,baja]
+  python PROGRAMA/herramientas/ver_aviso.py avisos.mp4 [isla] [--solo …]      en movimiento, a 30 cuadros por segundo y a su paso
 Cada fila, una escena: cinco cuadros de cómo llega y cuatro de lo que hace al contestar. Dice en rojo lo que el QML avise. Una escena nueva se apunta en TODAS."""
 import argparse
 import os
@@ -52,10 +53,33 @@ def main():
         gira(70)
         im = v.grabWindow(); im.setDevicePixelRatio(1)
         return im
+    video = None
+    if a.salida.lower().endswith(".mp4"):
+        import subprocess
+        video = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "940x400", "-r", "30", "-i", "-", "-c:v", "libx264", "-crf", "17",
+                                  "-pix_fmt", "yuv420p", a.salida], stdin=subprocess.PIPE)
+        r.setProperty("scale", 1.0); v.resize(940, 400); r.setProperty("width", 940); r.setProperty("height", 400); es.setProperty("e", 1.44)
+
+    def graba(n=1):
+        gira(12)
+        im = v.grabWindow().convertToFormat(QImage.Format_ARGB32); im.setDevicePixelRatio(1)
+        im = im if (im.width(), im.height()) == (940, 400) else im.scaled(940, 400, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        for _ in range(n):
+            video.stdin.write(bytes(im.constBits()))
     for nombre in [x for x in (a.solo.split(",") if a.solo else TODAS) if x in TODAS]:
         cual, d, boton = TODAS[nombre]
         r.setProperty("d", d); r.setProperty("cual", cual); es.setProperty("eligio", -1); es.setProperty("r", 0.0); es.setProperty("t", 9000.0); gira(500)
         dura, fila = es.property("dura"), []
+        if video:
+            for k in range(int(dura * 0.03) + 1):
+                es.setProperty("t", min(dura, k / 0.03)); graba()
+            graba(12)
+            if boton is not None:
+                es.setProperty("eligio", boton)
+                for k in range(28):
+                    es.setProperty("r", min(1.0, k / 27.0)); graba()
+            graba(14)
+            continue
         for x in (0.12, 0.34, 0.56, 0.78, 1.0):
             es.setProperty("t", dura * x); fila.append((x, foto()))
         if boton is not None:
@@ -63,6 +87,11 @@ def main():
             for x in (0.2, 0.45, 0.7, 1.0):
                 es.setProperty("r", x); fila.append((x, foto()))
         filas.append((nombre, fila))
+    if video:
+        video.stdin.close()
+        video.wait()
+        print("video %s · %d avisos del QML" % (a.salida, len(set(mal))))
+        return 1 if mal else 0
     w, h = 320, 136
     o = QImage(w * 9, h * len(filas), QImage.Format_RGB32); o.fill(QColor("#333")); p = QPainter(o); p.setRenderHint(QPainter.SmoothPixmapTransform)
     for j, (nombre, fila) in enumerate(filas):

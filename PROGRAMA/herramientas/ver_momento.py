@@ -100,7 +100,11 @@ def main():
             if a.solo and a.solo != clave:
                 continue
             v, r, m = abre(cuerpo % (json.dumps(fotos), json.dumps(linea), json.dumps(cartas), pieza)); gira(700); fila, e = [], QElapsedTimer(); e.start()
-            for t in ts:
+            for k in range(int(11 / a.cada) if a.cada else 0):       # (once segundos, a su paso)
+                while e.elapsed() < k * a.cada * 1000:
+                    gira(2)
+                fila.append((m.property(cual), foto(v)))
+            for t in () if a.cada else ts:
                 while (m.property(cual) < t or t == ts[0] and m.property(cual) > t + 0.1) and e.elapsed() < 14000:
                     gira(6)
                 fila.append((m.property(cual), foto(v)))
@@ -111,7 +115,7 @@ def main():
             if a.solo and a.solo != clave:
                 continue
             r.setProperty("hace", que); fila, e, antes = [], QElapsedTimer(), 0; e.start()
-            for t in ([k * a.cada for k in range(1, int(4.2 / a.cada))] if a.cada else ts):
+            for t in ([k * a.cada for k in range(1, int(4.28 / a.cada))] * (3 if clave == "titulo" else 1) if a.cada else ts):
                 while t < antes and m.property("t") > t and e.elapsed() < 14000:      # (la pasada siguiente)
                     gira(6)
                 antes = t
