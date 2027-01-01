@@ -102,7 +102,10 @@ def main():
     print("tomas firmes con %s · proxies con %s" % (cod[0], editable._codificador()[0]), flush=True)
     if MAC:
         di("videotoolbox" in cod[0], "en Mac, la de Apple")
+    # (en las Mac de GitHub la de Apple solo hace HEVC: los proxies van allí con el procesador, que es el recambio y no tiene otro)
     tarjeta = editable._codificador() if MAC else ("libx265", ["-preset", "ultrafast", "-crf", "30", "-x265-params", "log-level=error"])
+    if MAC and "videotoolbox" not in tarjeta[0]:
+        tarjeta = (cod[0], ["-b:v", "6M", "-allow_sw", "1"])
     sana, tarda = en_plazo(lambda: firme(os.path.join(TMP, "sana.mov")), "una toma firme")
     di(sana, "sin caídas, la toma firme sale", "%.1f s" % tarda)
     modulos = (ffmpeg_vivo, A, V, editable)
